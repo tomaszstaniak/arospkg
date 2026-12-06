@@ -19,10 +19,10 @@ echo "build id $BUILD_ID  (PkgManager, raspi-aarch64 / ABIv1)"
 # system's, and the startup code linked in must match the headers.
 "$CC" -O2 -Wall -Wextra -std=gnu99 --sysroot="$SDK" $EXTRA_CFLAGS \
     -DPKG_BUILD_ID='"'"$BUILD_ID"'"' \
-    -DPKG_TOOLCHAIN='"'"$(echo "$RPI" | sed "s|^$HOME|~|")"'"' \
+    -DPKG_TOOLCHAIN='"'"${TC_NAME:-$(basename "$RPI")}"'"' \
     -DPKG_ABI='"v1"' \
     -DPKG_TARGET='"aarch64-aros-raspi"' \
-    -DPKG_SDK='"'"$(echo "$SDK" | sed "s|^$HOME|~|")"'"' \
+    -DPKG_SDK='"'"${SDK_NAME:-$(basename "$(dirname "$SDK")")/$(basename "$SDK")}"'"' \
     -DPKG_CC="\"clang $("$CC" -dumpversion)\"" \
     $TLS_CFLAGS -DPKG_TLS='"'"$TLS"'"' \
     -DLINKTEXT_EMBEDDED -I"$HERE/../third_party/zunekit" \

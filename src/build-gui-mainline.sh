@@ -21,9 +21,9 @@ echo "build id $BUILD_ID  (PkgManager, ABIv1 / mainline, additional)"
 # system's, and the startup code linked in must match the headers.
 "$CC" -O2 -Wall -Wextra -std=gnu99 --sysroot="$SDK" $EXTRA_CFLAGS \
     -DPKG_BUILD_ID='"'"$BUILD_ID"'"' \
-    -DPKG_TOOLCHAIN='"'"$(echo "$TC" | sed "s|^$HOME|~|")"'"' \
+    -DPKG_TOOLCHAIN='"'"${TC_NAME:-$(basename "$TC")}"'"' \
     -DPKG_ABI='"v1"' \
-    -DPKG_SDK='"'"$(echo "$SDK" | sed "s|^$HOME|~|")"'"' \
+    -DPKG_SDK='"'"${SDK_NAME:-$(basename "$(dirname "$SDK")")/$(basename "$SDK")}"'"' \
     -DPKG_CC="\"$("$CC" -dumpversion)\"" \
     -I"$SDK/include" $TLS_CFLAGS -DPKG_TLS='"'"$TLS"'"' \
     -DLINKTEXT_EMBEDDED -I"$HERE/../third_party/zunekit" \
