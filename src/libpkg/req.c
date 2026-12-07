@@ -84,22 +84,54 @@ int req_parse(const char *js, js_tok *t, int ntok, int el,
  * 1. The resident library list. If it is already open, its version is right
  *    there in the node and nothing has to be loaded to read it.
  *
- * 2. OpenLibrary(). This does run the library's init code, which is a real
- *    side effect and worth being deliberate about: it is exactly what the
- *    program we are about to install will do a moment later, and it is the
- *    only test that answers the question actually asked -- not "is there a
- *    file with this name" but "can this be opened at this version here".
+ * 2. The file in LIBS:, and the version its identification string names
+ *    ("freetype2.library 7.1 (14.11.2026)"), read from the file.
  *
- * 3. A file in LIBS: when neither worked. That distinguishes "nothing by this
- *    name on the machine" from "it is there and will not open", which are
- *    different things to tell a user even though both refuse.
+ * The library is never opened here. Opening runs its init code in the
+ * process that asks, and for a program started from a Shell that process is
+ * the Shell itself: a library that opens posixc.library in its init (as
+ * freetype2.library does) keeps a posixc base for the Shell process whose
+ * stdout is the redirection of the command that opened it. Programs the same
+ * Shell runs later can be handed that base and write into a file handle the
+ * Shell has already closed and freed. Reading the file has no such effect.
  *
- * What this cannot distinguish: OpenLibrary() failing for want of memory looks
- * the same as failing for absence. Rare, and it would be dishonest to report
- * absence with confidence -- so a machine short of memory can get a wrong
- * "not installed" here. Noted rather than handled.
+ * What this cannot tell: a file that is there but would not open (a broken
+ * library, or one missing a library it needs in turn). The install goes
+ * ahead and the program says so when it starts.
  */
 #ifdef __AROS__
+#define LIBSCAN 16384
+/* The version in the first "<name> <version>.<revision>" in the file, or -1.
+ * A library's identification string is near its start, so the read normally
+ * stops within the first block. */
+static long file_lib_version(const char *path, const char *name)
+{
+    static char buf[LIBSCAN + 128];
+    size_t nl = strlen(name), keep = 0, have, i;
+    long v = -1;
+    FILE *f;
+    if (nl == 0 || nl > 80 || !(f = fopen(path, "rb"))) return -1;
+    while (v < 0 && (have = fread(buf + keep, 1, sizeof buf - keep, f)) > 0) {
+        have += keep;
+        for (i = 0; i + nl + 2 < have && v < 0; i++) {
+            size_t j = i + nl + 1;
+            long n = 0;
+            int digits = 0;
+            if (buf[i + nl] != ' ' || memcmp(buf + i, name, nl) != 0) continue;
+            if (i > 0 && buf[i - 1] != 0 && buf[i - 1] != ' ' && buf[i - 1] != ':') continue;
+            while (j < have && digits < 6 && buf[j] >= '0' && buf[j] <= '9') {
+                n = n * 10 + (buf[j] - '0'); j++; digits++;
+            }
+            if (digits && j < have && buf[j] == '.') v = n;
+        }
+        /* Keep the tail, so a string split between two reads is still found. */
+        keep = have > nl + 16 ? nl + 16 : have;
+        memmove(buf, buf + have - keep, keep);
+    }
+    fclose(f);
+    return v;
+}
+
 static void probe_library(req_ent *r)
 {
     struct Library *l;
@@ -117,26 +149,34 @@ static void probe_library(req_ent *r)
         return;
     }
 
-    l = OpenLibrary((STRPTR)r->id, (ULONG)r->min_version);
-    if (l) {
-        r->found_version = l->lib_Version;
-        CloseLibrary(l);
-        r->state = REQ_SATISFIED;
-        snprintf(r->why, sizeof r->why, "opens, version %ld", r->found_version);
+    snprintf(path, sizeof path, "LIBS:%s", r->id);
+    if (!u_exists(path)) {
+        r->found_version = -1;
+        r->state = REQ_MISSING;
+        if (r->min_version)
+            snprintf(r->why, sizeof r->why,
+                     "not available at version %ld or later", r->min_version);
+        else
+            snprintf(r->why, sizeof r->why, "not on this machine");
         return;
     }
 
-    snprintf(path, sizeof path, "LIBS:%s", r->id);
-    r->state = REQ_MISSING;
-    if (u_exists(path))
+    r->found_version = file_lib_version(path, r->id);
+    if (r->found_version >= r->min_version) {
+        r->state = REQ_SATISFIED;
+        snprintf(r->why, sizeof r->why, "in LIBS:, version %ld", r->found_version);
+    } else if (r->found_version >= 0) {
+        r->state = REQ_MISSING;
+        snprintf(r->why, sizeof r->why, "%s is version %ld, %ld or later is needed",
+                 path, r->found_version, r->min_version);
+    } else if (r->min_version == 0) {
+        r->state = REQ_SATISFIED;
+        snprintf(r->why, sizeof r->why, "in LIBS:");
+    } else {
+        r->state = REQ_UNDETERMINED;
         snprintf(r->why, sizeof r->why,
-                 "%s exists but would not open%s", path,
-                 r->min_version ? " at the required version" : "");
-    else if (r->min_version)
-        snprintf(r->why, sizeof r->why,
-                 "not available at version %ld or later", r->min_version);
-    else
-        snprintf(r->why, sizeof r->why, "not on this machine");
+                 "%s is there, but its version could not be read", path);
+    }
 }
 #endif
 

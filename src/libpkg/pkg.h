@@ -435,7 +435,7 @@ pkg_status pkg_installed(pkg_ctx *, const char *index_path,
 void       pkg_entries_free(pkg_entries *);
 
 /* One line per system requirement of `id`, probed on THIS machine now:
- * "crt.library: satisfied (opens, version 3)". Undetermined is reported as
+ * "crt.library: satisfied (in LIBS:, version 3)". Undetermined is reported as
  * such, never as satisfied. A package with no requirements yields "". */
 pkg_status pkg_requirements(pkg_ctx *, const char *index_path, const char *id,
                             char *out, size_t n, pkg_err *);

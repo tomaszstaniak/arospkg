@@ -110,7 +110,7 @@ The order of entries in the file never changes the choice. An upgrade stays on t
 | `requires_system` | array of tables | no | `[]` | copied as is | probed before download; *missing* refuses the install; *undetermined* installs with a warning and is recorded | What the machine must already provide. At most 16. |
 | `requires_system[].type` | string | yes | none | | only `"library"` is probed | Any other value is accepted: `mkindex.py` prints a note and the client reports *undetermined*. |
 | `requires_system[].id` | string | yes | none | | the library name | `"crt.library"`. At most 63 characters. |
-| `requires_system[].min_version` | integer ≥ 0 | no | `0` | | `OpenLibrary(id, min_version)` | Only when you know it. No other keys are allowed in the table. |
+| `requires_system[].min_version` | integer ≥ 0 | no | `0` | | compared with the library's version | Only when you know it. No other keys are allowed in the table. |
 | `depends` | array of strings | no | `[]` | `depends` | 0.6: installed first; not read before 0.6 | `"id"` or `"id >= 1.2"`: other packages of the same catalogue, same CPU and ABI. See [Relations](#relations). |
 | `recommends` | array of tables | no | none | `recommends` | 0.6: shown, never installed or required | `[[recommends]]` with `id`, `reason`, optional `min_version`. See [Relations](#relations). |
 | `conflicts` | array of strings | no | none | `conflicts` | 0.6: refuses to install them together | Package ids. See [Relations](#relations). |
@@ -145,12 +145,17 @@ Metadata validation checks: ids are package ids; a minimum version is dotted num
 A library requirement is decided on the machine, in this order:
 
 1. the library is already open, at `min_version` or later: **satisfied**;
-2. `OpenLibrary` succeeds: **satisfied**. This runs the library's
-   initialisation, as the program would;
-3. otherwise **missing**, and the message says whether a file of that name is
-   in `LIBS:`.
+2. otherwise the file `LIBS:<id>`: absent is **missing**; present, its
+   version is read from the identification string in the file
+   (`freetype2.library 7.1 (14.11.2026)`) and compared with `min_version`.
+   A version that cannot be read is **satisfied** when `min_version` is 0
+   and *undetermined* otherwise.
 
-A machine short of memory can report *missing* for a library that is there.
+From 0.8.7 apkg does not open the library to check it. Opening runs the
+library's initialisation in the process that asks, which for apkg started
+from a Shell is the Shell itself, and some libraries leave state there that
+damages programs the same Shell runs later. A library that is there but will
+not open is therefore found when the program starts, not at installation.
 
 ### Claims from testing
 
