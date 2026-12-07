@@ -49,8 +49,10 @@ except ImportError:
 SIBLING_INDEX = HERE.parent.parent / "arospkg-index"
 
 DOWNLOAD_MAX = 1024 * 1024 * 1024          # the client's own download limit
-# apkg-pack writes ZIP; the client streams ZIP members up to 128 MiB since 0.6.0 (src/libpkg/limits.h).
-FILE_MAX, TOTAL_MAX = 128 * 1024 * 1024, 256 * 1024 * 1024
+# apkg-pack writes ZIP. Clients from 0.8.6 stream ZIP members up to 1 GiB and
+# unpack up to 2 GiB per archive (src/libpkg/limits.h); the index marks
+# larger archives "large-archives" so that older clients refuse them early.
+FILE_MAX, TOTAL_MAX = 1024 * 1024 * 1024, 2048 * 1024 * 1024
 JUNK = re.compile(r"(^|/)(\.DS_Store|\._[^/]*|\.git(/|$)|Thumbs\.db)")
 EM_ARCH = {62: "x86_64", 3: "i386", 183: "aarch64"}
 # Key order of a written manifest: plain keys before any table (TOML puts a
