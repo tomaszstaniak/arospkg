@@ -300,6 +300,10 @@ def main():
             boot.write_text(ch.dump(ch.bootstrap(index_dir)), encoding="utf-8")
             print("history.json: derived from the git history of the published catalogue files", flush=True)
             cmd += ["--history", str(boot)]
+        if a.publish:
+            # Archives published before history.json dated them: the
+            # workflow dates them once, from the repository's own history.
+            cmd += ["--history-repo", str(index_dir)]
         if a.today:
             cmd += ["--today", a.today]
         if a.media_out:

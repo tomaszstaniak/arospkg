@@ -1,4 +1,4 @@
-arospkg 0.8.7
+arospkg 0.8.8
 =============
 
 Find, install, start, update and remove software for AROS, with apkg in
@@ -43,7 +43,7 @@ back are in the menu.
 BUILDS
 ------
 
-0.8.7:
+0.8.8:
   x86_64-aros-v11    apkg and PkgManager: stable (AROS One)
   x86_64-aros-v1     apkg and PkgManager: experimental (mainline AROS,
                      nightly builds of 2026-11-24 or later)
@@ -85,6 +85,17 @@ before the command:
   apkg --root "Work:Packages" run soliton
 
 Use the same root for later operations on those packages.
+
+NEW IN 0.8.8
+------------
+
+- "Recently added" in PkgManager is now "New and updated": it lists
+  applications by the day they were added to the catalogue or got a
+  new version, whichever is later. An application added long ago
+  that was updated last week is near the top, marked "updated".
+- apkg recent lists the same; apkg recent --added lists only new
+  applications. apkg show and Details give the day of the current
+  version beside the day the application was added.
 
 NEW IN 0.8.7
 ------------
@@ -152,7 +163,7 @@ NEW IN 0.8.0
 ------------
 
 - PkgManager has a new window. On the left are a Search field and a list
-  of views (All applications, Installed, Updates, Recently added, Last
+  of views (All applications, Installed, Updates, New and updated, Last
   refresh) followed by the catalogue's categories. The number of updates
   stands beside Updates. The two selectors above the list and the
   "Not installed" view are gone.

@@ -169,6 +169,49 @@ int main(void)
     CHECK(n.n == 1 && find(&n, "i386only"), "recent on i386/v0: its own builds");
     pkg_news_free(&n);
 
+    /* recent with versions: an application whose current version was
+       published after it was first added is listed by that day, labelled
+       updated; without the option, and in a catalogue without `updated`,
+       only by its first day. */
+    {
+#define U(d) ",\"updated\":\"" d "\""
+        static const char *V = CAT(
+            E("old",    "3.0", 1, "x86_64", "v11", F("2025-01-05"), A("2025-01-05") U("2026-12-07")) ","
+            E("newer",  "1.0", 1, "x86_64", "v11", F("2026-11-22"), A("2026-11-22") U("2026-11-22")) ","
+            E("still",  "1.0", 1, "x86_64", "v11", F("2026-10-01"), A("2026-10-01")) ","
+            E("badupd", "1.0", 1, "x86_64", "v11", F("2026-09-01"), A("2026-09-01") U("soon")) ","
+            E("other",  "9.0", 1, "aarch64","v1",  F("2025-01-05"), A("2025-01-05") U("2026-12-08")));
+        const pkg_news_row *r;
+        memset(&o, 0, sizeof o);
+        news_recent(V, strlen(V), "x86_64", "v11", &o, &n);
+        CHECK(n.n == 4 && n.updated == 0 && !strcmp(n.rows[0].id, "newer"), "recent without versions: by first date only");
+        pkg_news_free(&n);
+        o.versions = 1;
+        news_recent(V, strlen(V), "x86_64", "v11", &o, &n);
+        r = find(&n, "old");
+        CHECK(n.n == 4 && n.updated == 1 && n.apps == 3, "recent with versions: one updated, three added");
+        CHECK(r && r->kind == PKG_NEWS_UPDATED && !strcmp(r->updated, "2026-12-07") && !r->old_version[0],
+              "an application added long ago with a new version: updated, by the version's day");
+        CHECK(!strcmp(n.rows[0].id, "old") && !strcmp(n.rows[1].id, "newer") && !strcmp(n.rows[2].id, "still"),
+              "newest first across added and updated");
+        kind_is(&n, "newer", PKG_NEWS_APP, "a version published on the first day is an addition");
+        kind_is(&n, "badupd", PKG_NEWS_APP, "an updated that is not a date is ignored");
+        kind_is(&n, "other", -1, "another machine's update is not listed");
+        js = pkg_news_json(&n, "recent", 0);
+        CHECK(js && strstr(js, "\"updated\": \"2026-12-07\"") && strstr(js, "\"kind\": \"updated\""), "updated in the JSON");
+        free(js);
+        pkg_news_free(&n);
+        snprintf(o.since, sizeof o.since, "2026-12-01");
+        news_recent(V, strlen(V), "x86_64", "v11", &o, &n);
+        CHECK(n.n == 1 && find(&n, "old"), "recent --since counts the version's day");
+        pkg_news_free(&n);
+        memset(&o, 0, sizeof o); o.versions = 1; o.limit = 1;
+        news_recent(V, strlen(V), "x86_64", "v11", &o, &n);
+        CHECK(n.n == 1 && n.updated == 1 && n.apps == 0, "recent --limit 1 keeps the counts right");
+        pkg_news_free(&n);
+        memset(&o, 0, sizeof o);
+    }
+
     /* A date with more after it is not a date; a catalogue string that
        would need an escape is made plain before it is written again. */
     {

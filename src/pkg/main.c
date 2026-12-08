@@ -27,9 +27,9 @@
 static const char *VERSION = "apkg " APKG_TEST_VERSION;
 static const char VERSTAG[] __attribute__((used)) = "$VER: apkg " APKG_TEST_VERSION " (24.10.2026)";
 #else
-static const char *VERSION = "apkg 0.8.7";
+static const char *VERSION = "apkg 0.8.8";
 /* What a self-update reads to tell this file's version without running it. */
-static const char VERSTAG[] __attribute__((used)) = "$VER: apkg 0.8.7 (07.12.2026)";
+static const char VERSTAG[] __attribute__((used)) = "$VER: apkg 0.8.8 (08.12.2026)";
 #endif
 
 /* `show`: the library's account of one package, laid out for a person. The
@@ -268,7 +268,7 @@ static void usage(void)
            "  list              List installed packages\n"
            "  update            Refresh the package catalogue\n"
            "  outdated          List installed packages with updates\n"
-           "  recent            List applications recently added to the catalogue\n"
+           "  recent            List applications recently added or updated in the catalogue\n"
            "  upgrade <id>      Install a newer version or revision\n"
            "  upgrade --all     Upgrade every package that can be upgraded now\n"
            "  rollback <id>     Restore the previous package revision\n"
@@ -295,6 +295,7 @@ static void usage(void)
            "  --days <n>        With recent: added in the last n days\n"
            "  --since <date>    With recent: added on or after YYYY-MM-DD\n"
            "  --builds          With recent: also new builds of older applications\n"
+           "  --added           With recent: only new applications, not new versions\n"
            "  --since-last-update  With recent: what the last apkg update brought\n"
            "  --verbose         Also show download addresses and file locations\n"
            "  --version         Show version and build information\n"
@@ -752,7 +753,8 @@ static void news_summary(pkg_ctx *c, const char *index, const char *root)
     pkg_news_free(&nw);
 }
 
-/* recent: rows of `apkg recent` are additions by date, not news since an update. */
+/* recent: rows of `apkg recent` are additions and new versions by date, not
+   news since an update. */
 static const char *news_label(const pkg_news_row *r, int recent)
 {
     switch (r->kind) {
@@ -774,10 +776,10 @@ static void news_rows(const pkg_news *nw, int limit, int recent)
     for (i = 0; i < nw->n; i++) {
         const pkg_news_row *r = &nw->rows[i];
         const char *date = r->kind == PKG_NEWS_BUILD ? r->first_added :
-                           r->kind == PKG_NEWS_UPDATED ? "" : r->app_first_added;
+                           r->kind == PKG_NEWS_UPDATED ? r->updated : r->app_first_added;
         if (limit > 0 && shown[r->kind]++ >= limit) continue;
         rev_label(v, sizeof v, r->version, r->revision);
-        if (r->kind == PKG_NEWS_UPDATED) {
+        if (r->kind == PKG_NEWS_UPDATED && r->old_version[0]) {
             rev_label(o, sizeof o, r->old_version, r->old_revision);
             snprintf(v + strlen(v), sizeof v - strlen(v), " (was %s)", o);
         }
@@ -843,14 +845,19 @@ static int recent(pkg_ctx *c, const char *index, const char *root, const pkg_rec
         if (!nw.n) pr_text(nw.first ? "The catalogue does not date its applications." : "Nothing new for this system.", 0);
         else news_rows(&nw, limit, 0);
     } else {
-        if (o->since[0]) snprintf(line, sizeof line, "Added since %s, for %s/%s", o->since, pkg_arch(), my_abi_word());
-        else snprintf(line, sizeof line, "Recently added, for %s/%s", pkg_arch(), my_abi_word());
+        if (o->since[0]) snprintf(line, sizeof line, "%s since %s, for %s/%s", o->versions ? "Added or updated" : "Added",
+                                  o->since, pkg_arch(), my_abi_word());
+        else snprintf(line, sizeof line, "%s, for %s/%s", o->versions ? "Recently added or updated" : "Recently added",
+                      pkg_arch(), my_abi_word());
         pr_heading(line);
         if (nw.when[0]) {
-            snprintf(line, sizeof line, "Catalogue fetched %s; dates are when the catalogue first published them.", nw.when);
+            snprintf(line, sizeof line, o->versions
+                     ? "Catalogue fetched %s; dates are when the catalogue published the application or its current version."
+                     : "Catalogue fetched %s; dates are when the catalogue first published them.", nw.when);
             pr_text(line, 0);
         }
         if (!nw.n) pr_text(nw.unknown_dates ? "Nothing dated in that period."
+                                            : o->versions ? "No applications for this system were added or updated in that period."
                                             : "No applications for this system were added in that period.", 0);
         else news_rows(&nw, 0, 1);
         if (nw.unknown_dates) {
@@ -1104,7 +1111,7 @@ static int real_main(int argc, char **argv)
     int group_rc = -1, shown = 0;    /* upgrade --all: its own exit status; errors already shown */
     int expect = -1, retry = 0, json = 0, dry = 0, fetch = 0, plain = 0, color = PR_COLOR_AUTO, check = 0, all = 0;
     su_opts suo = { 0, 0, 0, NULL, NULL };
-    int limit = -1, days = -1, builds = 0, last_update = 0, rc_dry = 0;
+    int limit = -1, days = -1, builds = 0, added_only = 0, last_update = 0, rc_dry = 0;
     const char *since = NULL;
     pkg_ctx *c = NULL;
     pkg_err e;
@@ -1147,6 +1154,7 @@ static int real_main(int argc, char **argv)
         else if (!strcmp(argv[i], "--days") && i + 1 < argc) days = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--since") && i + 1 < argc) since = argv[++i];
         else if (!strcmp(argv[i], "--builds")) builds = 1;
+        else if (!strcmp(argv[i], "--added")) added_only = 1;
         else if (!strcmp(argv[i], "--yes")) assume_yes = 1;
         else if (!strcmp(argv[i], "--since-last-update")) last_update = 1;
         else if (!strcmp(argv[i], "--verbose")) pkg_set_verbose(1);
@@ -1351,14 +1359,15 @@ static int real_main(int argc, char **argv)
         pkg_recent_opts o; int rc;
         memset(&o, 0, sizeof o);
         if (arg || limit < -1 || (days != -1 && days < 1) || (since && !news_date_ok(since))
-            || (since && days != -1) || (last_update && (since || days != -1 || builds))) {
-            printf("apkg recent: [--limit N] [--days N | --since YYYY-MM-DD] [--builds] [--json],\n"
+            || (since && days != -1) || (last_update && (since || days != -1 || builds || added_only))) {
+            printf("apkg recent: [--limit N] [--days N | --since YYYY-MM-DD] [--builds] [--added] [--json],\n"
                    "             or --since-last-update [--limit N] [--json]\n");
             pkg_close(c);
             return 5;
         }
         o.limit = limit >= 0 ? limit : 10;
         o.builds = builds;
+        o.versions = !added_only;
         if (since) snprintf(o.since, sizeof o.since, "%s", since);
         else if (days > 0) pkg_days_ago(days - 1, o.since);
         rc = recent(c, index, root, &o, last_update, limit > 0 ? limit : 0, json);

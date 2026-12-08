@@ -44,7 +44,7 @@
 #ifdef PM_TEST_VERSION
 #define PM_VERSION PM_TEST_VERSION
 #else
-#define PM_VERSION "0.8.7"
+#define PM_VERSION "0.8.8"
 #endif
 
 enum { ID_SEARCH = 1, ID_INSTALL, ID_REMOVE, ID_UPDATE, ID_CANCEL, ID_SELECT, ID_FILTER,
@@ -254,9 +254,10 @@ AROS_UFH3S(void, display_func,
         if (r) {
             /* In the two news views the summary starts with what kind of
                news it is. The date is when the catalogue first published
-               it; an update has no date of its own, so it shows none. */
+               it; for an update, when it published the version listed now
+               (none when the catalogue does not say). */
             const char *d = r->kind == PKG_NEWS_BUILD ? r->first_added :
-                            r->kind == PKG_NEWS_UPDATED ? "" : r->app_first_added;
+                            r->kind == PKG_NEWS_UPDATED ? r->updated : r->app_first_added;
             snprintf(sum, sizeof sum, "\33b%s%s%s\33n  %s", r->kind == PKG_NEWS_BUILD ? "new build" :
                      r->kind == PKG_NEWS_UPDATED ? "updated" :
                      r->kind == PKG_NEWS_RECENT || news_view == ST_RECENT ? "added" :
@@ -499,14 +500,15 @@ static int   cat_count;
 static char  cat_chosen[32];
 /* The third entry is relabelled with the count on every refill. */
 static char upd_label[32] = "Updates";
-/* The views at the top of the side list. "Recently added" and "Last
+/* The views at the top of the side list. "New and updated" and "Last
    refresh" list the shared news model (pkg_news in pkg.h), the same answers
-   as apkg recent: the first newest first, the second by kind (new, new
-   builds, updated), as apkg lists it. Under them, after an empty row, the
+   as apkg recent: the first newest first by the day the application or its
+   current version was published, the second by kind (new, new builds,
+   updated), as apkg lists it. Under them, after an empty row, the
    categories. One row is chosen at a time: a view of everything, or one
    category. "Installed only" beside the list's name narrows either. */
 static STRPTR state_entries[] = { (STRPTR)"All applications", (STRPTR)"Installed", (STRPTR)upd_label,
-                                  (STRPTR)"Recently added", (STRPTR)"Last refresh", NULL };
+                                  (STRPTR)"New and updated", (STRPTR)"Last refresh", NULL };
 #define SIDE_VIEWS 5
 #define SIDE_FIRST_CAT (SIDE_VIEWS + 1)
 static int view_state;            /* ST_*: the view chosen; ST_ALL while a category is */
@@ -516,7 +518,7 @@ static int only_installed;
 static Object *chk_inst;
 static APTR side_badge;           /* the list image of the update count, or NULL */
 static Object *side_badgeobj;
-/* How many of the newest additions "Recently added" lists. */
+/* How many of the newest rows "New and updated" lists. */
 #define RECENT_ROWS 25
 
 static IPTR state_now(void)
@@ -676,7 +678,7 @@ static void news_fill(pkg_ctx *c, int have_catalogue)
     if (stv == ST_RECENT) {
         pkg_recent_opts o;
         memset(&o, 0, sizeof o);
-        o.limit = RECENT_ROWS; o.builds = 1;
+        o.limit = RECENT_ROWS; o.builds = 1; o.versions = 1;
         news_st = pkg_recent(c, index_path, &o, &news, &news_err);
     } else news_st = pkg_news_last(c, index_path, &news, &news_err);
     if (news_st == PKG_OK && (stv == ST_RECENT || (news.recorded && news.current))) news_view = (int)stv;
@@ -690,7 +692,7 @@ static void news_status(char *msg, size_t n, int shown)
     if (state_now() == ST_LAST) {
         if (!news.recorded) snprintf(msg, n, "no catalogue update recorded on this machine yet -- choose Update index");
         else if (!news.current) snprintf(msg, n, "the catalogue was replaced since the last recorded update -- choose Update index");
-        else if (news.first) snprintf(msg, n, "update of %s: %s Recently added lists the newest.", news.when, news.first_why);
+        else if (news.first) snprintf(msg, n, "update of %s: %s New and updated lists the newest.", news.when, news.first_why);
         else if (!news.n) snprintf(msg, n, "update of %s: nothing new for this machine", news.when);
         else snprintf(msg, n, "update of %s: %d new, %d new build%s, %d updated%s", news.when, news.apps,
                       news.builds, news.builds == 1 ? "" : "s", news.updated, shown < news.n ? " (some filtered out)" : "");
@@ -700,7 +702,7 @@ static void news_status(char *msg, size_t n, int shown)
         snprintf(msg, n, "the catalogue gives no dates for its applications -- choose Update index");
     else if (!news.n) snprintf(msg, n, "no dated applications for this machine");
     else {
-        size_t k = (size_t)snprintf(msg, n, "the %d most recently added for this machine, newest first", shown);
+        size_t k = (size_t)snprintf(msg, n, "the %d most recently added or updated for this machine, newest first", shown);
         if (news.unknown_dates && k < n)
             snprintf(msg + k, n - k, "; %d without a date not listed", news.unknown_dates);
     }
@@ -2266,7 +2268,7 @@ static int on_message(pm_msg *m)
 
 /* After Update index: what the new catalogue brought for this machine, in
    one line, from the record apkg recent --since-last-update reads. The
-   views behind it are Last refresh and Recently added. */
+   views behind it are Last refresh and New and updated. */
 static void update_news_status(const char *done)
 {
     static char line[400];
@@ -2280,7 +2282,7 @@ static void update_news_status(const char *done)
     if (!nw.recorded || !nw.current)
         snprintf(line, sizeof line, "%s; what is new in it could not be worked out", done);
     else if (nw.first)
-        snprintf(line, sizeof line, "%s. %s Choose \"Recently added\" to see the newest.", done, nw.first_why);
+        snprintf(line, sizeof line, "%s. %s Choose \"New and updated\" to see the newest.", done, nw.first_why);
     else if (!nw.n)
         snprintf(line, sizeof line, "%s; nothing new for this machine", done);
     else

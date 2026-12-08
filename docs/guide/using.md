@@ -171,7 +171,7 @@ apkg recent --since-last-update
 apkg recent --json --limit 0
 ```
 
-`recent` lists the applications for this system that the catalogue added most recently, newest first, with the date the catalogue first published them. That date belongs to the catalogue: it is not the day your machine fetched it, and a new version, a new revision or a new review does not change it. An application whose build for this system came later than the application itself is a new build, listed by that build's date and only with `--builds`, where it is labelled. Applications the catalogue gives no date for are counted and not listed; a catalogue made before apkg 0.6 has no dates at all.
+`recent` lists the applications for this system that the catalogue added or updated most recently, newest first. An application is listed by the day the catalogue first published it, labelled *added*, or, when the version it lists now came later, by the day that version was published, labelled *updated*. So an application added a year ago with a release last week is near the top. The dates belong to the catalogue: they are not the day your machine fetched it, and a new review or a changed description does not move them. An application whose build for this system came later than the application itself is a new build, listed by that build's date and only with `--builds`, where it is labelled. A catalogue fetched by a client before 0.8.8 and not refreshed since may lack the dates of versions; then only additions are listed. Applications the catalogue gives no date for are counted and not listed; a catalogue made before apkg 0.6 has no dates at all.
 
 - `--limit N`: at most N rows (default 10; 0 lists all).
 - `--days N`: published in the last N days, today included, by this
@@ -179,6 +179,7 @@ apkg recent --json --limit 0
 - `--since YYYY-MM-DD`: published on or after that date. Not together with
   `--days`.
 - `--builds`: also new builds for this system of older applications.
+- `--added`: only new applications, not new versions of older ones.
 - `--since-last-update`: what the last successful `apkg update` found, as
   above, in full. `--limit N` keeps N rows of each kind. If the catalogue in
   use is not the one that update fetched, it says so instead of listing.
@@ -189,7 +190,10 @@ apkg recent --json --limit 0
   `unknown_dates`), and `items`, each with `id`, `kind`
   (`new-application`, `new-build`, `updated`, `recently-added`),
   `returned`, `version`, `revision`, `old_version`, `old_revision`, `arch`,
-  `abi`, `first_added`, `app_first_added`, `installed` and `summary`.
+  `abi`, `first_added`, `app_first_added`, `updated` (the day the
+  catalogue published the version it lists now; `""` when it does not
+  say), `installed` and `summary`. A row of `apkg recent` with kind
+  `updated` has an empty `old_version`.
   `--since-last-update` adds `recorded` and `current`.
 
 Exit status of `recent`: 0 when it answered, also with nothing to list; 10 when there is no catalogue, or for `--since-last-update` when no update was recorded or the catalogue was replaced since; 5 for a wrong combination of options.
@@ -254,7 +258,7 @@ Downloads in `<root>/cache/` can remain after a package is removed. arospkg 0.8.
 ### The window
 
 - **Left column**: a **Search** field and, under it, a list of views:
-  **All applications**, **Installed**, **Updates**, **Recently added** and
+  **All applications**, **Installed**, **Updates**, **New and updated** and
   **Last refresh**, then the categories of the catalogue. One row is chosen
   at a time: a view, or one category. When installed packages have
   updates, their number stands beside **Updates** as a small coloured
@@ -312,12 +316,12 @@ same window. **Back** returns to the list.
 
 - When PkgManager starts and there is no catalogue, or the catalogue is
   more than two weeks old, it fetches the catalogue by itself.
-- **Recently added** lists the 25 newest applications and new builds for
-  this machine, newest first; the same list as
-  `apkg recent --builds --limit 25`. **Last refresh** lists what the last
+- **New and updated** lists the 25 applications for this machine that
+  were added to the catalogue or got a new version most recently, newest
+  first; the same list as `apkg recent --builds --limit 25`. **Last refresh** lists what the last
   catalogue update brought, as `apkg recent --since-last-update`. In both,
-  the summary starts with the kind of news in bold: *added* or *new build*
-  with the catalogue's date, *updated*, *new* or *back*. After **Update
+  the summary starts with the kind of news in bold: *added*, *updated* or
+  *new build* with the catalogue's date, *new* or *back*. After **Update
   index** the status line says how many new applications, new builds and
   updates it found. A catalogue without dates, or no recorded update, is
   said as such, never shown as "nothing new".

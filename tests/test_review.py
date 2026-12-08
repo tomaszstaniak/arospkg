@@ -281,8 +281,34 @@ d = index_repo(m, rec, history=H)
 r, pkgs = generate(d, "--history", str(d / "history.json"), "--today", "2026-10-14", "--commit", "abc123")
 h = json.loads((d / "history.json").read_text())
 if r.returncode or pkgs[0].get("first_added") != "2026-10-14" or pkgs[0].get("app_first_added") != "2026-10-14" \
-        or h["variants"]["demo/x86_64/v11"] != {"first_added": "2026-10-14", "commit": "abc123"}:
+        or pkgs[0].get("updated") != "2026-10-14" \
+        or h["variants"]["demo/x86_64/v11"] != {"first_added": "2026-10-14", "commit": "abc123",
+                                                "archive": pkgs[0]["sha256"], "updated": "2026-10-14",
+                                                "updated_commit": "abc123"}:
     fails.append(f"a new variant is dated the day it is first published: {r.stdout}{r.stderr} {pkgs} {h}")
+# The day of the version listed now: it moves when the archive changes, and
+# only then; an archive the history never recorded gets no made-up day.
+sha = pkgs[0]["sha256"]
+H3 = {"schema": 1, "variants": {"demo/x86_64/v11": {"first_added": "2026-09-29", "commit": "old", "archive": "0" * 64,
+                                                     "updated": "2026-09-29", "updated_commit": "old"}},
+      "apps": {"demo": {"first_added": "2026-09-29", "commit": "old"}}}
+d = index_repo(m, rec, history=H3)
+r, pkgs = generate(d, "--history", str(d / "history.json"), "--today", "2026-10-14", "--commit", "abc123")
+h = json.loads((d / "history.json").read_text())
+if pkgs[0].get("updated") != "2026-10-14" or pkgs[0].get("first_added") != "2026-09-29" \
+        or h["variants"]["demo/x86_64/v11"].get("archive") != sha:
+    fails.append(f"another archive moves updated to the day it is published, not first_added: {pkgs} {h}")
+H3["variants"]["demo/x86_64/v11"].update({"archive": sha, "updated": "2026-10-02"})
+d = index_repo(m, rec, history=H3)
+r, pkgs = generate(d, "--history", str(d / "history.json"), "--today", "2026-10-14", "--commit", "abc123")
+if pkgs[0].get("updated") != "2026-10-02":
+    fails.append(f"the same archive keeps its day: {pkgs}")
+d = index_repo(m, rec, history={"schema": 1, "variants": {"demo/x86_64/v11": {"first_added": "2026-09-29", "commit": "old"}},
+                                "apps": {"demo": {"first_added": "2026-09-29", "commit": "old"}}})
+r, pkgs = generate(d, "--history", str(d / "history.json"), "--today", "2026-10-14", "--commit", "abc123")
+h = json.loads((d / "history.json").read_text())
+if "updated" in pkgs[0] or h["variants"]["demo/x86_64/v11"].get("archive") != sha:
+    fails.append(f"an archive from before archives were dated gets no day of its own: {pkgs} {h}")
 H2 = {"schema": 1, "variants": {"demo/x86_64/v11": {"first_added": "2026-09-29", "commit": "old"}},
       "apps": {"demo": {"first_added": "2026-09-20", "commit": "older"}}}
 d = index_repo({**m, "version": "2.0"}, None, history=H2)
@@ -307,6 +333,42 @@ except ValueError:
     pass
 
 shutil.rmtree(TMP, ignore_errors=True)
+# backfill: archives published before the history dated them get their day
+# from the git history of the catalogue files; one that never changed keeps
+# the first date, and an entry already dated is left alone.
+def _commit(repo, when, pkgs):
+    (repo / "index-v3.json").write_text(json.dumps({"schema": 1, "packages": pkgs}))
+    env = {**os.environ, "GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when,
+           "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+    subprocess.run(["git", "add", "-A"], cwd=repo, check=True, env=env)
+    subprocess.run(["git", "commit", "-q", "-m", "x"], cwd=repo, check=True, env=env)
+
+
+def _e(pid, sha):
+    return {"id": pid, "arch": "x86_64", "abi": "v11", "sha256": sha * 64}
+
+
+bf = Path(tempfile.mkdtemp(prefix="review-backfill-"))
+subprocess.run(["git", "init", "-q"], cwd=bf, check=True)
+_commit(bf, "2026-09-10T12:00:00Z", [_e("same", "a"), _e("moved", "b"), _e("dated", "c")])
+_commit(bf, "2026-10-20T12:00:00Z", [_e("same", "a"), _e("moved", "d"), _e("dated", "e")])
+_commit(bf, "2026-11-02T12:00:00Z", [_e("same", "a"), _e("moved", "f"), _e("dated", "e")])
+HB = {"schema": 1, "apps": {}, "variants": {
+    "same/x86_64/v11": {"first_added": "2026-09-10", "commit": "c1"},
+    "moved/x86_64/v11": {"first_added": "2026-09-10", "commit": "c1"},
+    "dated/x86_64/v11": {"first_added": "2026-09-10", "commit": "c1", "archive": "e" * 64,
+                         "updated": "2026-10-21", "updated_commit": "kept"}}}
+n = ch.backfill(HB, bf)
+v = HB["variants"]
+if n != 2 or v["same/x86_64/v11"].get("updated") != "2026-09-10" or v["same/x86_64/v11"].get("archive") != "a" * 64 \
+        or v["moved/x86_64/v11"].get("updated") != "2026-11-02" or v["moved/x86_64/v11"].get("archive") != "f" * 64 \
+        or v["dated/x86_64/v11"]["updated"] != "2026-10-21" or ch.backfill(HB, bf) != 0:
+    fails.append(f"backfill dates undated archives from the git history and nothing else: {n} {HB}")
+if ch.updated_for(HB, _e("moved", "f")) != "2026-11-02" or ch.updated_for(HB, _e("moved", "0")) is not None:
+    fails.append("updated_for answers only for the archive the history recorded")
+shutil.rmtree(bf, ignore_errors=True)
+
 if fails:
     print("\n".join(fails)); print(f"REVIEW: {len(fails)} failed"); sys.exit(1)
 print("REVIEW: the suite, its records, runtime tests and first dates hold")

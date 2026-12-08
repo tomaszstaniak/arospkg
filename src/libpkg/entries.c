@@ -307,6 +307,11 @@ void dates_from_element(const char *json, const js_tok *t, int ntok, int el, cha
     date_member(json, t, ntok, el, "app_first_added", app);
 }
 
+void updated_from_element(const char *json, const js_tok *t, int ntok, int el, char updated[11])
+{
+    date_member(json, t, ntok, el, "updated", updated);
+}
+
 /* review and runtime_tests (tools/mkindex.py): what was checked about these
    bytes. A review object this client does not recognise reads as "" -- the
    catalogue saying nothing -- never as reviewed. */
@@ -348,6 +353,7 @@ static void review_from_element(const char *json, const js_tok *t, int ntok, int
         d->ntests++;
     }
     dates_from_element(json, t, ntok, el, d->first_added, d->app_first_added);
+    updated_from_element(json, t, ntok, el, d->updated);
 }
 
 int details_from_index(const char *json, size_t len, const char *id,
@@ -461,4 +467,9 @@ void pkg_added_text(const pkg_details *d, char *out, size_t n)
         snprintf(out, n, "%s", d->first_added);
     else snprintf(out, n, "%s (this build), %s (the application)",
                   d->first_added[0] ? d->first_added : "unknown", d->app_first_added);
+    /* A version published after the build was first added has its own day. */
+    if (d->updated[0] && strcmp(d->updated, d->first_added) > 0) {
+        size_t l = strlen(out);
+        if (l < n) snprintf(out + l, n - l, "; this version %s", d->updated);
+    }
 }

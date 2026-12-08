@@ -533,6 +533,8 @@ typedef struct {
        (any build), as YYYY-MM-DD; "" when the catalogue does not say. */
     char first_added[11];
     char app_first_added[11];
+    /* When it first published the archive of the version it lists now. */
+    char updated[11];
     /* The address the catalogue in use was fetched from, as recorded by the
        last apkg update; "" when unknown (fetched by an apkg before 0.6). */
     char catalogue[2048];
@@ -631,12 +633,13 @@ const pkg_update_row *pkg_updates_find(const pkg_updates *, const char *id);
 
 /* What is new in the catalogue for THIS machine (its CPU and ABI): the one
  * model behind the summary after `apkg update`, `apkg recent` and
- * PkgManager's "Recently added", so no two of them can count differently.
+ * PkgManager's "New and updated", so no two of them can count differently.
  *
  * Two kinds of date are kept apart. The catalogue's own: `first_added` (this
- * build) and `app_first_added` (the application, any build), the day the
- * catalogue first published them, YYYY-MM-DD in UTC, "" when it does not
- * say -- never filled in from a file date. And this machine's: what changed
+ * build), `app_first_added` (the application, any build) and `updated` (the
+ * archive of the version it lists now), the day the catalogue first
+ * published them, YYYY-MM-DD in UTC, "" when it does not say -- never
+ * filled in from a file date. And this machine's: what changed
  * between the catalogue it had and the one the last successful update
  * fetched, recorded in <root>/db/news.json by pkg_update. A failed or
  * cancelled update changes neither the catalogue nor that record. */
@@ -658,6 +661,8 @@ typedef struct {
     char summary[160];
     char first_added[11];               /* "" unknown */
     char app_first_added[11];           /* "" unknown */
+    char updated[11];                   /* the catalogue first published this
+                                           version's archive; "" unknown */
 } pkg_news_row;
 
 typedef struct {
@@ -676,11 +681,15 @@ typedef struct {
 
 /* apkg recent. `limit` 0 = all; `since` "" = no lower bound, else
    YYYY-MM-DD compared with the catalogue's dates; `builds` also lists new
-   builds for this machine of applications first published earlier. */
-typedef struct { int limit; char since[11]; int builds; } pkg_recent_opts;
+   builds for this machine of applications first published earlier;
+   `versions` also lists applications by the day their current version was
+   published (`updated` in the catalogue), as PKG_NEWS_UPDATED rows without
+   an old version. */
+typedef struct { int limit; char since[11]; int builds; int versions; } pkg_recent_opts;
 
-/* Applications for this machine, newest first by app_first_added (and, with
-   builds, new builds by first_added). Unknown dates are counted in
+/* Applications for this machine, newest first by app_first_added (with
+   builds, new builds by first_added; with versions, a version published
+   after the build was first added by its own date). Unknown dates are counted in
    out->unknown_dates and never listed. PKG_E_NOT_FOUND without a catalogue. */
 pkg_status pkg_recent(pkg_ctx *, const char *index_path, const pkg_recent_opts *,
                       pkg_news *out, pkg_err *);

@@ -783,6 +783,8 @@ def main():
     ap.add_argument("--review-dir", help="review records (review.py), one <id>.<arch>.<abi>.json each")
     ap.add_argument("--runtime-dir", help="runtime-tests/<id>.<arch>.<abi>.toml: maintainer test records")
     ap.add_argument("--today", help="the publication date for new variants (default: today, UTC)")
+    ap.add_argument("--history-repo", help="the catalogue repository with its git history: archives published "
+                    "before history.json dated them are dated from it")
     ap.add_argument("--commit", default="", help="the commit being published, recorded in history.json")
     ap.add_argument("--media-out", metavar="DIR",
                     help="make the pictures of the catalogue (docs/rfc/0003) into DIR, laid out as they are "
@@ -956,6 +958,10 @@ def main():
             sys.exit(f"{args.history}: {exc}. Create it with catalogue_history.py bootstrap; "
                      "it is not made up from today's date")
         day = args.today or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        if args.history_repo:
+            n = ch.backfill(history, args.history_repo)
+            if n:
+                print(f"  archives dated from the catalogue's history: {n}")
         new_keys = ch.update(history, packages, day, args.commit[:12])
         for k in new_keys:
             print(f"  first published: {k} ({day})")
@@ -963,6 +969,8 @@ def main():
             v, a = ch.dates_for(history, p)
             if v: p["first_added"] = v
             if a: p["app_first_added"] = a
+            u = ch.updated_for(history, p)
+            if u: p["updated"] = u
     v3_path, v2_path, old_path = outdir / "index-v3.json", outdir / "index-v2.json", outdir / "index.json"
     v2_packages = [p for p in packages if not p.get("client_features")]
     # Clients up to 0.3.2 fetch index.json and read at most OLD_CLIENT_MAXTOK
