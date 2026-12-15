@@ -104,7 +104,7 @@ Use `kind = "system"` only for files that must go into the system itself: librar
 - **Review.** A system package can replace any file it lists. The catalogue therefore signs it with a separate system key, and only after a maintainer has read every path and recorded that exact archive, by its SHA-256, in `system-packages.toml` of the catalogue. A new archive, even a new revision, is reviewed again. Until then apkg keeps offering the previous reviewed version.
 - **Installing.** Only apkg 0.9 installs a system package, and only into a system whose trust policy includes the AROS Packages system key. A system can choose to trust applications only.
 - **Removing.** apkg 0.9 cannot remove a system package. A newer version replaces its files, and files it no longer lists are deleted if nobody changed them.
-- **The running system.** Replacing a file that the running system uses needs support in `dos.library`. Where it is missing, apkg 0.9 refuses to update the running `SYS:` and the update is made from another boot. Say in your release notes whether your package needs a restart.
+- **The running system.** apkg 0.9 does not change the `SYS:` it is running from. A system package is installed or updated from another boot, for example the boot ISO with the installed disk attached. Whether a first installation that only adds files may run on the live system is still being decided.
 
 ## The next release
 
