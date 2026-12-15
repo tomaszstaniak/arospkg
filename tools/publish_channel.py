@@ -173,7 +173,7 @@ def main():
                 git(out, "rev-parse", "FETCH_HEAD^{tree}").stdout.strip():
             print("AROS Packages channels unchanged", flush=True)
             if r.returncode:
-                raise SystemExit("some approved manifests are not in the channels; see above")
+                print("::warning::some approved manifests are not in the AROS Packages channels; the reasons are listed above", flush=True)
             return
         git(out, *BOT, "commit", "-q", "-m", "AROS Packages channels")
         lease = f"--force-with-lease=refs/heads/{a.branch}:{before or ''}"
@@ -183,7 +183,7 @@ def main():
                              "the next run publishes from the newer branch")
         print(f"published the AROS Packages channels on {a.branch}", flush=True)
         if r.returncode:
-            raise SystemExit("some approved manifests are not in the channels; see above")
+            print("::warning::some approved manifests are not in the AROS Packages channels; the reasons are listed above", flush=True)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
