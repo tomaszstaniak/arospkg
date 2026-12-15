@@ -98,13 +98,35 @@ The pull request is checked automatically with the same rules as your local chec
 Use `kind = "system"` only for files that must go into the system itself: libraries, commands, preferences. Everything else is an application in its own drawer, which is easier to install and to remove.
 
 - **Layout.** The top of the archive stands for the system volume. `C/Foo` in the archive is installed as `SYS:C/Foo`. If the system tree is a drawer inside the archive, name it with `subdir`; other files at the top, such as a ReadMe, are then not installed. `icon` and `[launch]` do not apply.
-- **Configuration.** List in `config` the files a person may edit, relative to the system volume. An update keeps an edited copy and replaces the others.
+- **Your own paths.** Each file belongs to one package. A file that another system package lists, `aros-base` included, is a conflict: apkg refuses the whole installation and names the file, also with `--takeover`. Do not ship files the system already has, such as `S/Package-Startup` at the top or a library from `Libs/`. Put your files in a drawer of your own, for example `System/Eleven/`, and add one entry `Prefs/Env-Archive/SYS/Packages/<name>` that holds that drawer's path. At every start `S:Startup-Sequence` changes to that drawer and runs its `S/Package-Startup`. Drawers are shared: two packages may put files into the same drawer.
+- **Configuration.** List in `config` the files a person may edit, relative to the system volume. An update keeps an edited copy and replaces the others. Files a person adds beside yours are never touched.
 - **Paths.** Every path is printable ASCII, at most 32 drawers deep. `db` and `.pkg` at the top, and names starting with `.apkg` or `.pkgold`, belong to apkg. The check refuses them.
 - **Other CPUs.** A system tree may hold files for another CPU, for example i386 libraries for an ABIv0 layer. The check reports them and does not refuse them.
 - **Review.** A system package can replace any file it lists. The catalogue therefore signs it with a separate system key, and only after a maintainer has read every path and recorded that exact archive, by its SHA-256, in `system-packages.toml` of the catalogue. A new archive, even a new revision, is reviewed again. Until then apkg keeps offering the previous reviewed version.
-- **Installing.** Only apkg 0.9 installs a system package, and only into a system whose trust policy includes the AROS Packages system key. A system can choose to trust applications only.
 - **Removing.** apkg 0.9 cannot remove a system package. A newer version replaces its files, and files it no longer lists are deleted if nobody changed them.
-- **The running system.** apkg 0.9 does not change the `SYS:` it is running from. A system package is installed or updated from another boot, for example the boot ISO with the installed disk attached. Whether a first installation that only adds files may run on the live system is still being decided.
+
+### How people install a system package
+
+Only apkg 0.9 installs a system package, and it never changes the `SYS:` it is running from. PkgManager does not install system packages yet. A person installs yours with apkg from the AROS boot medium, with the installed disk attached, here as `DH0:`. If the boot medium has no apkg 0.9, its `apkg` command can be run from any other drawer, for example `RAM:`. For mainline AROS x86_64 the command is:
+
+```text
+apkg channel-update DH0: https://raw.githubusercontent.com/tomaszstaniak/arospkg-index/channel/x86_64-aros-v1-native/ 091dcba5ce29888f9f28970319dac1df eleven --policy policy.json --target x86_64-aros-v1-native --yes
+```
+
+`policy.json` is the trust policy of AROS Packages, published at `https://raw.githubusercontent.com/tomaszstaniak/arospkg-index/channel/policy.json`. The channel ids of the other systems are in `channels.json` beside it.
+
+- **A disk apkg did not manage before** is set up with that policy, and your files are installed. Every other file on the disk stays as it is and belongs to no package.
+- **A disk apkg already manages**, for example one with `aros-base` from a distribution, keeps its own policy. `--policy` must then name that policy file, and it must already trust the AROS Packages system authority, or apkg refuses.
+- **Files unpacked by hand earlier.** If the person had unpacked your ZIP onto the disk before, apkg stops at the first file that differs and names it. With `--takeover` it replaces those files with the reviewed ones and keeps edited configuration files.
+- **Updates.** The same command installs a newer reviewed version. It keeps edited configuration files and the person's own files, and leaves `aros-base` alone. An `aros-base` update leaves your files alone too.
+- **Without a network on the boot medium.** apkg downloads your ZIP from its address. Prepare a mirror on the running system first, onto a disk that survives the restart, then point the command at it:
+
+```text
+apkg init RAM:Mirror-Root x86_64-aros-v1-native policy.json --yes
+apkg channel-mirror RAM:Mirror-Root https://raw.githubusercontent.com/tomaszstaniak/arospkg-index/channel/x86_64-aros-v1-native/ 091dcba5ce29888f9f28970319dac1df eleven Work:Eleven-Mirror
+```
+
+After the restart from the boot medium, use `Work:Eleven-Mirror` in place of the address in `channel-update`.
 
 ## The next release
 
