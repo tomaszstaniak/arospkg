@@ -279,6 +279,8 @@ def review(m, archive, data=None, today=None):
         "schema": 1,
         "suite": SUITE,
         "id": m.get("id"), "arch": m.get("arch"), "abi": m.get("abi"),
+        # When the suite passed. ci_check_index.py keeps an earlier record's
+        # date when the same suite passes again for the same bytes and metadata.
         "date": today or utc_today(),
         "sha256": sha, "size": len(data),
         "manifest_digest": manifest_digest(m),

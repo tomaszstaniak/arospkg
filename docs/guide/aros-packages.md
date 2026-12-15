@@ -131,3 +131,5 @@ After the restart from the boot medium, use `Work:Eleven-Mirror` in place of the
 ## The next release
 
 Upload the new archive under a new address. Change `version`, or raise `revision` for a rebuild of the same version, and submit again. Different bytes under a published version and revision are refused. A system package also waits for its review.
+
+If the new archive cannot be downloaded, its bytes differ from the manifest, or it cannot be built, the channel keeps the version it already has and the maintainers see the reason in the publication run. A version leaves the channel only when a newer one replaces it or a maintainer withdraws it in the catalogue's `aros-packages.toml`.

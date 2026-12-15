@@ -146,6 +146,8 @@ if [ -n "${APKG_FUSION:-}" ]; then
     python3 "$HERE/test_channel_e2e.py" --engine-source "$APKG_FUSION" || fail=1
     echo "== test_system_coexist"
     python3 "$HERE/test_system_coexist.py" --engine-source "$APKG_FUSION" || fail=1
+    echo "== test_channel_publish"
+    python3 "$HERE/test_channel_publish.py" --engine-source "$APKG_FUSION" || fail=1
 fi
 python3 "$HERE/test_publish_index.py" || fail=1
 python3 "$HERE/test_publish_github.py" || fail=1

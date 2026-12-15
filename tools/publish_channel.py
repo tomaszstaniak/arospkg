@@ -25,6 +25,24 @@ The push names the commit it replaces (--force-with-lease), so a run that
 started from an older branch is refused rather than replacing a newer
 channel; only this workflow writes the branch, one run at a time.
 
+What reaches the branch is checked before the push: mkchannel.py keeps the
+last entry of every package that is not withdrawn in the catalogue's
+aros-packages.toml (its exit status says whether the channels may be
+published), and this step checks again, on the files about to be pushed,
+that every `current` names a snapshot signed with the channel key, that
+every entry of every kept snapshot has intact upstream/ parts, and that no
+package the branch listed in a channel is missing from it unless withdrawn.
+Anything wrong there and nothing is pushed. Errors that leave the channels
+consistent (a new manifest that cannot be built, an author's archive that
+changed) are published with the previous entries kept, and then fail the
+step, so the run is red and names them; warnings (a listed unsupported
+manifest, an author's server that did not answer) are only reported. A
+table of each target before and after goes to the run's summary.
+
+A return to an earlier channel is --restore TARGET=SNAPSHOT (the workflow's
+restore_channel input): the entries of a kept snapshot are signed again
+under the next sequence, since apkg 0.9 never accepts a lower one.
+
 The signing keys come from APKG_PACKAGES_KEYS (base64 of a tar.gz of the
 keys drawer, tools/make-channel-keys.sh). Without it nothing is done and
 the run says so: the catalogue for apkg 0.8 is published either way. The
@@ -43,6 +61,8 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import mkchannel  # noqa: E402
 BOT = ["-c", "user.name=arospkg-index",
        "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com"]
 
@@ -102,7 +122,7 @@ checks it against the signed channel entry before installing anything.
 
 def prune(target_dir, keep):
     """Keep the newest `keep` snapshots (by sequence) and the current one,
-    and the upstream/ parts of the archives they name."""
+    and the upstream/ parts and source records of the archives they name."""
     snaps = []
     for s in (target_dir / "snapshots").iterdir():
         try:
@@ -114,14 +134,77 @@ def prune(target_dir, keep):
     for _, s in sorted(snaps, reverse=True)[keep:]:
         if s.name != current:
             shutil.rmtree(s)
-    named = set()
+    named, entries = set(), []
     for s in (target_dir / "snapshots").iterdir():
         for e in json.loads((s / "channel.json").read_bytes())["body"]["entries"]:
             named.add(e["archive"]["sha256"])
+            entries.append(e)
     if (target_dir / "upstream").is_dir():
         for d in (target_dir / "upstream").iterdir():
             if d.name not in named:
                 shutil.rmtree(d)
+    return entries
+
+
+def prune_sources(target_dir, tool, entries):
+    f = target_dir / "sources.json"
+    if f.is_file():
+        keep = {mkchannel.entry_digest(tool, e) for e in entries}
+        sources = json.loads(f.read_text())
+        f.write_text(json.dumps({d: s for d, s in sources.items() if d in keep}, indent=1, sort_keys=True) + "\n")
+
+
+def withdrawn_pairs(index_dir):
+    try:
+        return set(mkchannel.load_rules(index_dir)[1])
+    except ValueError as exc:
+        raise SystemExit(str(exc))
+
+
+def lost_packages(before_dir, out, withdrawn, restored):
+    """Per target, the packages `current` listed on the branch before and
+    does not list now, without a withdrawal."""
+    lost = {}
+    for d in sorted(p for p in before_dir.iterdir() if (p / "current").is_file()):
+        if d.name in restored:
+            continue
+        before = set(mkchannel.current_names(d) or [])
+        now = set(mkchannel.current_names(out / d.name) or [])
+        gone = sorted(n for n in before - now if (d.name, n) not in withdrawn)
+        if gone:
+            lost[d.name] = gone
+    return lost
+
+
+def step_summary(report, lost, problems, pushed):
+    """Markdown for the run's summary page."""
+    lines = ["## AROS Packages channels", ""]
+    if problems or lost:
+        lines += ["**Not published.**", ""] + [f"- {p}" for p in problems] + \
+                 [f"- {t}: {', '.join(n)} would disappear without a withdrawal" for t, n in lost.items()] + [""]
+    elif pushed is not None:
+        lines += ["Published." if pushed else "Unchanged.", ""]
+    lines += ["| Target | State | Packages before | Packages now | Built | Reused | Kept back | Withdrawn |",
+              "|---|---|---|---|---|---|---|---|"]
+    for t, s in sorted(report.get("targets", {}).items()):
+        held = ", ".join(f"{n} ({c})" for n, c in s.get("held", {}).items()) or "-"
+        lines.append(f"| {t} | {s['state']} | {s.get('previous', '-')} | {s.get('packages', '-')} | "
+                     f"{len(s.get('built', []))} | {s.get('kept', '-')} | {held} | "
+                     f"{', '.join(s.get('removed', [])) or '-'} |")
+    groups = [("Errors (the run fails; the previous entries stay)", mkchannel.ERROR_CLASSES),
+              ("Warnings", mkchannel.WARNING_CLASSES), ("Notes", ("withdrawn", "restored", "notice"))]
+    for title, classes in groups:
+        rows = [i for i in report.get("issues", []) if i["class"] in classes]
+        if rows:
+            lines += ["", f"### {title}", ""] + [f"- {i['class']}: {i['message']}" for i in rows]
+    return "\n".join(lines) + "\n"
+
+
+def annotate(report):
+    for i in report.get("issues", []):
+        level = "error" if i["class"] in mkchannel.ERROR_CLASSES else \
+            "warning" if i["class"] in mkchannel.WARNING_CLASSES else "notice"
+        print(f"::{level}::AROS Packages {i['class']}: {i['message']}", flush=True)
 
 
 def main():
@@ -133,57 +216,102 @@ def main():
     ap.add_argument("--branch", default="channel")
     ap.add_argument("--cache", default=".cache/channel-archives")
     ap.add_argument("--keep-snapshots", type=int, default=8)
+    ap.add_argument("--restore", action="append", default=[], metavar="TARGET=SNAPSHOT",
+                    help="publish a kept snapshot's entries again under a new sequence (mkchannel.py --restore)")
+    ap.add_argument("--retry-waits", help=argparse.SUPPRESS)
+    ap.add_argument("--use-local-copies", help=argparse.SUPPRESS)
+    ap.add_argument("--published-on", help=argparse.SUPPRESS)
+    ap.add_argument("--rewrite-url", help=argparse.SUPPRESS)
     a = ap.parse_args()
     repo = a.repo or a.remote.rstrip("/").removesuffix(".git").split("github.com/")[-1]
     env = dict(os.environ)
     push_url = a.remote
     if env.get("TOKEN") and a.remote.startswith("https://"):
         push_url = "https://x-access-token:" + env["TOKEN"] + "@" + a.remote[len("https://"):]
+    summary_file = env.get("GITHUB_STEP_SUMMARY")
     work = Path(tempfile.mkdtemp(prefix="publish-channel-"))
     try:
         keys = work / "keys"
         if not keys_from_env(keys):
             print("APKG_PACKAGES_KEYS is not set: the AROS Packages channels are not published", flush=True)
             return
+        withdrawn = withdrawn_pairs(a.index_dir)
+        engine_source = a.engine_source.resolve()
+        engine = engine_source / "build/apkg"
+        tool = mkchannel.load_channel_tool(engine_source)
+        channel_public = mkchannel.public_key(engine, keys / "channel.key")
         out = work / "branch"
         out.mkdir()
         git(out, "init", "-q")
         before = git(out, "ls-remote", "--heads", a.remote, a.branch).stdout.split()
         before = before[0] if before else None
+        before_dir = work / "before"
+        before_dir.mkdir()
         if before:
             git(out, "fetch", "-q", "--depth", "1", a.remote, f"refs/heads/{a.branch}")
             git(out, "checkout", "-q", "FETCH_HEAD")
+            # The branch as it was, to compare with what is about to be pushed.
+            shutil.copytree(out, before_dir, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git"))
+        report_file = work / "report.json"
         # The checks read untrusted archives: no token in their environment.
         clean = {k: v for k, v in env.items() if k not in ("TOKEN", "GH_TOKEN", "APKG_PACKAGES_KEYS")}
-        r = subprocess.run([sys.executable, str(HERE / "mkchannel.py"), "--index", str(a.index_dir),
-                            "--engine-source", str(a.engine_source), "--keys", str(keys), "--out", str(out),
-                            "--cache", a.cache], env=clean)
+        cmd = [sys.executable, str(HERE / "mkchannel.py"), "--index", str(a.index_dir),
+               "--engine-source", str(engine_source), "--keys", str(keys), "--out", str(out),
+               "--cache", a.cache, "--report", str(report_file)]
+        for r in a.restore:
+            cmd += ["--restore", r]
+        for opt in ("retry_waits", "use_local_copies", "published_on", "rewrite_url"):
+            if getattr(a, opt):
+                cmd += ["--" + opt.replace("_", "-"), getattr(a, opt)]
+        r = subprocess.run(cmd, env=clean)
+        report = json.loads(report_file.read_text()) if report_file.is_file() else {}
+        annotate(report)
+        problems = list(report.get("refused", []))
+        if r.returncode not in (0, mkchannel.PUBLISH_BUT_FAIL):
+            problems.append(f"mkchannel.py stopped (exit {r.returncode}); the reasons are above")
+        lost = {}
+        if not problems:
+            # A channel published before the upstream/ parts had its archives
+            # here; none is kept.
+            for d in out.glob("*/archives"):
+                shutil.rmtree(d)
+            for d in out.iterdir():
+                if (d / "current").is_file():
+                    prune_sources(d, tool, prune(d, a.keep_snapshots))
+            problems += mkchannel.verify_channels(tool, out, engine, channel_public)
+            lost = lost_packages(before_dir, out, withdrawn, {x.partition("=")[0] for x in a.restore})
         shutil.rmtree(keys)
-        # A channel published before the upstream/ parts had its archives
-        # here; none is kept.
-        for d in out.glob("*/archives"):
-            shutil.rmtree(d)
-        for d in out.iterdir():
-            if (d / "current").is_file():
-                prune(d, a.keep_snapshots)
+        if problems or lost:
+            if summary_file:
+                Path(summary_file).open("a").write(step_summary(report, lost, problems, None))
+            for t, names in lost.items():
+                print(f"::error::AROS Packages: {t}: {', '.join(names)} would disappear without a withdrawal",
+                      flush=True)
+            for p in problems:
+                print(f"::error::AROS Packages: {p}", flush=True)
+            raise SystemExit("nothing published: the channels on the branch stay as they were")
         (out / "README.md").write_text(readme(out, repo, a.branch))
         git(out, "checkout", "-q", "--orphan", "next")
         git(out, "add", "-A")
+        pushed = True
         if before and git(out, "write-tree").stdout.strip() == \
                 git(out, "rev-parse", "FETCH_HEAD^{tree}").stdout.strip():
             print("AROS Packages channels unchanged", flush=True)
-            if r.returncode:
-                print("::warning::some approved manifests are not in the AROS Packages channels; the reasons are listed above", flush=True)
-            return
-        git(out, *BOT, "commit", "-q", "-m", "AROS Packages channels")
-        lease = f"--force-with-lease=refs/heads/{a.branch}:{before or ''}"
-        p = git(out, "push", "--porcelain", lease, push_url, f"HEAD:refs/heads/{a.branch}", check=False, env=env)
-        if p.returncode:
-            raise SystemExit(f"channel push refused ({a.branch} moved since this run read it); "
-                             "the next run publishes from the newer branch")
-        print(f"published the AROS Packages channels on {a.branch}", flush=True)
-        if r.returncode:
-            print("::warning::some approved manifests are not in the AROS Packages channels; the reasons are listed above", flush=True)
+            pushed = False
+        else:
+            git(out, *BOT, "commit", "-q", "-m", "AROS Packages channels")
+            lease = f"--force-with-lease=refs/heads/{a.branch}:{before or ''}"
+            p = git(out, "push", "--porcelain", lease, push_url, f"HEAD:refs/heads/{a.branch}", check=False,
+                    env=env)
+            if p.returncode:
+                raise SystemExit(f"channel push refused ({a.branch} moved since this run read it); "
+                                 "the next run publishes from the newer branch")
+            print(f"published the AROS Packages channels on {a.branch}", flush=True)
+        if summary_file:
+            Path(summary_file).open("a").write(step_summary(report, {}, [], pushed))
+        if r.returncode == mkchannel.PUBLISH_BUT_FAIL:
+            raise SystemExit("published with the previous entries kept, but errors need a maintainer: "
+                             "see the errors above and the run summary")
     finally:
         shutil.rmtree(work, ignore_errors=True)
 

@@ -184,6 +184,64 @@ if r.returncode or "stays Listed" not in r.stdout or not pk or pk[0]["review"] !
         or rec.get("result") != "failed":
     fails.append(f"review-all with a changed upstream file: {r.returncode} {r.stdout}{r.stderr} {pk} {rec}")
 
+# An override that only gives apkg 0.9 its version (apkg_version) is no
+# change for the review: nothing is downloaded or reviewed again.
+def channel_only(d, a):
+    (d / "overrides").mkdir(exist_ok=True)
+    (d / "overrides/demo.x86_64.v11.toml").write_text('# apkg 0.9 orders dotted numbers\napkg_version = "1.0"\n')
+    return {}
+code, out = scenario(channel_only)
+if code or "cannot download" in out or "reviewed (suite" in out:
+    fails.append(f"an apkg_version-only override must not be reviewed again: {code} {out}")
+code, out = scenario(lambda d, a: ((d / "overrides/demo.x86_64.v11.toml").write_text(
+    'apkg_version = "1.0"\nsummary = "Other"\n'), {"demo.zip": a})[1], lambda d: (d / "overrides").mkdir())
+if code or "reviewed (suite" not in out:
+    fails.append(f"an override that changes more than apkg_version is reviewed: {code} {out}")
+
+
+def publish_run(d, local, *extra, today):
+    return subprocess.run([sys.executable, str(HERE / "tools/ci_check_index.py"), str(d), "--publish",
+                           "--use-local-copies", local, "--cache", str(Path(local) / "cache"), "--out-dir", str(d),
+                           "--review-dir", str(d / "review"), "--today", today, *extra],
+                          capture_output=True, text=True)
+
+
+# Reviewed again without a change (--review-all, same suite): the date stays.
+# --review-dates-from brings back the date of an earlier published commit.
+import json as _json
+d = Path(tempfile.mkdtemp())
+(d / "manifests").mkdir()
+good = archive()
+(d / "manifests/demo.x86_64.v11.toml").write_text(manifest(good))
+git(d, "init", "-q"); git(d, "add", "-A"); git(d, "commit", "-qm", "manifest")
+with tempfile.TemporaryDirectory() as local:
+    (Path(local) / "demo.zip").write_bytes(good)
+    r1 = publish_run(d, local, today="2026-11-23")
+    git(d, "add", "-A"); git(d, "commit", "-qm", "first"); git(d, "tag", "first")
+    r2 = publish_run(d, local, "--base", "first", "--review-all", today="2026-12-15")
+    date2 = _json.loads((d / "review/demo.x86_64.v11.json").read_text())["date"]
+    # A record rewritten with a later date (as by an earlier run), published:
+    rec = _json.loads((d / "review/demo.x86_64.v11.json").read_text())
+    rec["date"] = "2026-12-15"
+    (d / "review/demo.x86_64.v11.json").write_text(_json.dumps(rec, indent=1) + "\n")
+    git(d, "add", "-A"); git(d, "commit", "-qm", "later"); git(d, "tag", "later")
+    r3 = publish_run(d, local, "--base", "later", "--review-dates-from", "first", today="2026-12-16")
+    date3 = _json.loads((d / "review/demo.x86_64.v11.json").read_text())["date"]
+    v3 = _json.loads((d / "index-v3.json").read_text())
+    r4 = publish_run(d, local, "--base", "first", "--review-dates-from", "later", today="2026-12-16")
+if r1.returncode or r2.returncode or date2 != "2026-11-23":
+    fails.append(f"a review again of the same bytes and metadata keeps its date: {r1.returncode} {r2.returncode} {date2} {r2.stdout}{r2.stderr}")
+if r3.returncode or date3 != "2026-11-23" or "its date from there" not in r3.stdout \
+        or '"date": "2026-11-23"' not in _json.dumps(v3):
+    fails.append(f"--review-dates-from: {date3} {r3.stdout}{r3.stderr}")
+if r4.returncode == 0 or "not a commit of the published catalogue" not in r4.stdout:
+    fails.append(f"--review-dates-from must name a commit the base contains: {r4.stdout}")
+
+# aros-packages.toml is checked for its format.
+code, out = scenario(lambda d, a: ((d / "aros-packages.toml").write_text('[[withdrawn]]\nid = "demo"\n'), {})[1])
+if code == 0 or "needs id, target and reason" not in out:
+    fails.append(f"a malformed aros-packages.toml must fail: {code} {out}")
+
 if fails:
     print("\n".join(fails)); print(f"CI-CHECK: {len(fails)} failed"); sys.exit(1)
 print("CI-CHECK: same-release rule, unreadable archives and overrides are enforced")

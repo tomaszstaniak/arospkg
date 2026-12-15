@@ -127,6 +127,8 @@ def attempt(repo, remote, start, args, push_url, env):
         cmd += ["--base", base]
     if args.review_all:
         cmd.append("--review-all")
+    if args.review_dates_from:
+        cmd += ["--review-dates-from", args.review_dates_from]
     if args.use_local_copies:
         cmd += ["--use-local-copies", args.use_local_copies]
     media = None
@@ -172,6 +174,9 @@ def main():
                     "main, which contains it, is what gets published")
     ap.add_argument("--base", help="compare with this commit instead of the published branch")
     ap.add_argument("--review-all", action="store_true")
+    ap.add_argument("--review-dates-from", metavar="REF",
+                    help="give records reviewed again without a change their date at this published commit "
+                         "(ci_check_index.py --review-dates-from)")
     ap.add_argument("--attempts", type=int, default=3)
     ap.add_argument("--cache", default=".cache/ci-archives")
     ap.add_argument("--media-base-url", metavar="URL", default=os.environ.get("MEDIA_BASE_URL") or None,

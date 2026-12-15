@@ -25,6 +25,18 @@ publish run (--publish), a change to history.json that reached main
 anyway fails, and every review record that changed is thrown away and its
 entry reviewed again.
 
+A change that only touches what apkg 0.9 alone reads (review.CHANNEL_ONLY,
+such as apkg_version in overrides/) is no change here: the entry is not
+reviewed again. When an entry is reviewed again and the record at the base
+describes the same bytes and metadata, passed under the same suite, the
+new record keeps its date: the date says when the suite first passed for
+them. --review-dates-from REF, given by a maintainer for a published
+commit on main, brings back such earlier dates for records that a later
+run rewrote without any change.
+
+aros-packages.toml (what the AROS Packages channels leave out on purpose
+or withdraw, tools/mkchannel.py) is checked for its format.
+
 gallery/ (screenshots, docs/rfc/0003) is checked whole on every run: the
 format, count and size of the pictures, the captions, and that each drawer
 is named after a listed application. A pull request that breaks a rule
@@ -76,14 +88,20 @@ def released(index_dir, base):
 
 
 def metadata_changed(index_dir, path, base):
-    """Comments/formatting are not changes; invalid data still needs checking."""
+    """Comments/formatting are not changes, and neither are the keys only
+    apkg 0.9 reads (an override with nothing else is as none); invalid data
+    still needs checking."""
     old = subprocess.run(["git", "show", f"{base}:{path}"], cwd=index_dir,
                          capture_output=True, text=True)
+
+    def review_keys(d):
+        d = {k: v for k, v in (d or {}).items() if k not in rv.CHANNEL_ONLY}
+        return d or None
     try:
         before = tomllib.loads(old.stdout) if old.returncode == 0 else None
         current = index_dir / path
         after = tomllib.loads(current.read_text(encoding="utf-8")) if current.exists() else None
-        return before != after
+        return review_keys(before) != review_keys(after)
     except (OSError, UnicodeError, tomllib.TOMLDecodeError):
         return True
 
@@ -150,6 +168,42 @@ def system_reviews(index_dir):
     return {(r.get("id"), r.get("arch"), r.get("abi")): r.get("sha256") for r in rows if isinstance(r, dict)}
 
 
+def record_at(index_dir, ref, name):
+    """The review record review/<name> at commit `ref`, or None."""
+    r = subprocess.run(["git", "show", f"{ref}:review/{name}"], cwd=index_dir, capture_output=True, text=True)
+    if r.returncode:
+        return None
+    try:
+        rec = json.loads(r.stdout)
+    except ValueError:
+        return None
+    return rec if isinstance(rec, dict) else None
+
+
+def same_review(a, b):
+    """Two passed records of one suite for the same bytes and metadata."""
+    return all(isinstance(x, dict) and x.get("result") == "passed" for x in (a, b)) and \
+        all(a.get(k) == b.get(k) for k in ("suite", "id", "arch", "abi", "sha256", "size", "manifest_digest")) \
+        and isinstance(a.get("date"), str) and isinstance(b.get("date"), str)
+
+
+def earlier_dates(index_dir, review_dir, ref):
+    """Give each record in review_dir the date of the same review at `ref`
+    when that one is earlier; the names of the records changed."""
+    changed_names = []
+    for f in sorted(review_dir.glob("*.json")):
+        try:
+            rec = json.loads(f.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        old = record_at(index_dir, ref, f.name)
+        if same_review(rec, old) and old["date"] < rec["date"]:
+            rec["date"] = old["date"]
+            f.write_text(json.dumps(rec, indent=1) + "\n", encoding="utf-8")
+            changed_names.append(f.name)
+    return changed_names
+
+
 def download(url, dest):
     req = urllib.request.Request(url, headers={"User-Agent": "arospkg-index-check"})
     with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
@@ -174,6 +228,9 @@ def main():
     ap.add_argument("--publish", action="store_true",
                     help="the run after a merge: review/ and history.json in the checkout are the workflow's")
     ap.add_argument("--today", help=argparse.SUPPRESS)
+    ap.add_argument("--review-dates-from", metavar="REF",
+                    help="a published commit on main: records reviewed again since, for the same bytes and "
+                         "metadata under the same suite, get back the date they had there")
     ap.add_argument("--media-out", metavar="DIR", help="make the catalogue's pictures into DIR (mkindex.py --media-out)")
     ap.add_argument("--media-base-url", metavar="URL", help="the address DIR is served at")
     a = ap.parse_args()
@@ -208,6 +265,12 @@ def main():
                         files.append(f)
                 except Exception:
                     pass
+    try:
+        import mkchannel
+        mkchannel.load_rules(index_dir)
+    except ValueError as exc:
+        print(exc)
+        problems += 1
     for why in gallery_problems(index_dir):
         if a.publish:
             print(f"{why} (left out of the catalogue)")
@@ -273,6 +336,9 @@ def main():
         # and that fails, where the generator's local run would only warn.
         rec = rv.review(m, dest, data, today=a.today)
         if safe_name(m):
+            prev = record_at(index_dir, a.base, mkindex.variant_file(m)[:-5] + ".json") if base_ok else None
+            if same_review(rec, prev) and prev["date"] < rec["date"]:
+                rec["date"] = prev["date"]      # the same review as before: its date stays
             out = review_dir / (mkindex.variant_file(m)[:-5] + ".json")
             out.write_text(json.dumps(rec, indent=1) + "\n", encoding="utf-8")
         bad = [c for c in rec["checks"] if c["result"] != "passed"]
@@ -306,6 +372,18 @@ def main():
         left = ", ".join(u["name"] for u in rec["unchecked"])
         print(f"{f.name}: reviewed (suite {rec['suite']}, {len(data)} bytes; not decidable from the files: {left})",
               flush=True)
+    if a.review_dates_from:
+        ref = a.review_dates_from
+        ok = subprocess.run(["git", "rev-parse", "--verify", "--quiet", ref + "^{commit}"], cwd=index_dir,
+                            capture_output=True).returncode == 0 and (not base_ok or subprocess.run(
+                                ["git", "merge-base", "--is-ancestor", ref, a.base], cwd=index_dir,
+                                capture_output=True).returncode == 0)
+        if not ok:
+            print(f"--review-dates-from {ref}: not a commit of the published catalogue")
+            problems += 1
+        else:
+            for name in earlier_dates(index_dir, review_dir, ref):
+                print(f"review/{name}: the same review as at {ref[:12]}; its date from there")
     if listed:
         print(f"\n{len(listed)} published entr{'y stays' if len(listed) == 1 else 'ies stay'} Listed, "
               f"not Reviewed: {', '.join(listed)}")
