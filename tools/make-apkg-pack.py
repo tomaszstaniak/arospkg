@@ -9,7 +9,7 @@ on such a tag, never as the repository's latest release: apkg self-update
 downloads from releases/latest.
 
 The archive holds the files this checkout runs, unchanged: apkg-pack (as
-apkg_pack.py), mkindex.py, catalogue.py and catalogue_media.py, whose rules
+apkg_pack.py), mkindex.py, package_check.py, review.py, catalogue.py and catalogue_media.py, whose rules
 the catalogue CI uses too, publish_github.py for submit --pr, and the licence. Nothing is
 rewritten, so the standalone tool cannot drift from the checked-in one.
 Members are written in a fixed order with a fixed time: the same commit
@@ -25,6 +25,8 @@ ROOT = Path(__file__).resolve().parents[1]
 MEMBERS = {                       # name in the archive: file in this checkout
     "apkg_pack.py": "tools/apkg-pack",
     "mkindex.py": "tools/mkindex.py",
+    "package_check.py": "tools/package_check.py",
+    "review.py": "tools/review.py",
     "catalogue.py": "tools/catalogue.py",
     "catalogue_media.py": "tools/catalogue_media.py",
     "publish_github.py": "tools/publish_github.py",

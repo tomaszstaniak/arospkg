@@ -12,6 +12,7 @@ Current release: **0.7.5**. Start with the guide for your task.
 ## Publishing an application
 
 - [Authoring guide](guide/authoring.md): prepare, validate and submit a package.
+- [Publish an existing archive in AROS Packages](guide/aros-packages.md): a manifest beside a ZIP you already publish, and system packages.
 - [Metadata reference](guide/metadata.md)
 - [Archive layout and testing](guide/packaging.md): package structure, limits and runtime checks.
 

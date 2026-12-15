@@ -129,6 +129,69 @@ OLD_CLIENT_BUDGET = 0.80
 # by its author: what the author's copy says could only disagree with the file.
 PUBLICATION_FIELDS = ("url", "size", "sha256", "status")
 
+# kind = "system": a package whose files go into the system itself (C:, Libs:,
+# ENVARC:...), not into a drawer of its own. Only apkg 0.9 (the signed AROS
+# Packages channel, docs/guide/aros-packages.md) installs one; the catalogue
+# files for clients up to 0.8.x never list it, because those clients would
+# put every file into SYS:Packages/<id>/ and call that a success. The rules
+# are the engine's (apkg-fusion docs/fusion/system-packages.md): every path
+# relative to the system root, at most 32 components and 4095 bytes of
+# printable ASCII, no name the engine keeps for itself, at least one file.
+SYSTEM_KIND = "system"
+SYSTEM_DEPTH_MAX = 32
+SYSTEM_PATH_MAX = 4095
+# About what one signed description holds with the engine's default budgets
+# (2 MiB, roughly 250 bytes per listed file).
+SYSTEM_FILES_MAX = 8000
+# What does not apply to a package that has no drawer of its own.
+SYSTEM_REFUSED = {"icon": "a system package has no drawer, so no drawer icon",
+                  "launch": "a system package is not started from a drawer; leave [launch] out"}
+CONFIG_MAX = 256
+# The versions apkg 0.9 can order (its scheme aros-numeric-v1, the same as
+# apkg 0.8's): 1 to 8 dotted numbers, then optionally -testN, -previewN or
+# -rcN, then optionally -rN. apkg 0.9's builder refuses any other version,
+# so such a package reaches apkg 0.8 only.
+ENGINE_VERSION = re.compile(r"^[0-9]{1,9}(\.[0-9]{1,9}){0,7}(-(test|preview|rc)[0-9]{1,9})?(-r[0-9]{1,9})?$")
+
+
+def system_reserved(path):
+    """A path the engine keeps in a root (its database, journal and the asides
+    of an interrupted replacement): db or .pkg at the top, or any component
+    beginning with .apkg or .pkgold, compared without case."""
+    parts = path.rstrip("/").split("/")
+    return parts[0].lower() in ("db", ".pkg") or any(x.lower().startswith((".apkg", ".pkgold")) for x in parts)
+
+
+def check_config(m):
+    """config: the files a person may edit (preferences). An update keeps an
+    edited copy instead of replacing it. Paths relative to the package's
+    drawer, or to the system root for kind = "system"."""
+    v = m.get("config")
+    if v is None:
+        return []
+    if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
+        return ["config: must be a list of file paths, e.g. config = [\"Prefs/Env-Archive/SYS/Foo\"]"]
+    problems = []
+    if len(v) > CONFIG_MAX:
+        problems.append(f"config: {len(v)} files; at most {CONFIG_MAX}")
+    seen = set()
+    for i, x in enumerate(v):
+        if len(x) > SYSTEM_PATH_MAX:
+            why = f"longer than {SYSTEM_PATH_MAX} bytes"
+        elif x.endswith("/"):
+            why = f"{x!r} ends in '/'; name a file, not a drawer"
+        elif x == ".":
+            why = "'.' is the drawer itself, not a file"
+        else:
+            # The length rule of [launch] does not apply here.
+            why = launch_path_problem(x[:LAUNCH_PATH_MAX])
+        if why:
+            problems.append(f"config[{i}]: {why}")
+        elif x.lower() in seen:
+            problems.append(f"config[{i}]: {x!r} is named twice (AROS compares names without case)")
+        seen.add(x.lower())
+    return problems
+
 
 def check(m, stage="index"):
     """Return a list of reasons this manifest cannot be published.
@@ -181,6 +244,11 @@ def check(m, stage="index"):
     problems += check_requires(m.get("requires_system", []))
     problems += check_notes(m.get("post_install_notes"))
     problems += check_launch(m.get("launch"))
+    problems += check_config(m)
+    if m.get("kind") == SYSTEM_KIND:
+        for k, why in SYSTEM_REFUSED.items():
+            if m.get(k):
+                problems.append(f"{k}: {why}")
     return problems
 
 
@@ -605,6 +673,8 @@ def variant_file(m):
 def check_members(m, names, where="the archive"):
     """The member names of an archive, or of a drawer about to be packed,
     against the client's rules and the manifest's subdir and icon."""
+    if m.get("kind") == SYSTEM_KIND:
+        return check_system_members(m, names, where)
     problems = []
     sub = m.get("subdir") or ""
     files = 0
@@ -644,6 +714,81 @@ def check_members(m, names, where="the archive"):
             problems.append(f"launch.working_directory: {wd!r} is not a drawer in {where}")
     if sub and not any(n.startswith(sub + "/") for n in names):
         problems.append(f'subdir: {sub!r} is not in {where}')
+    problems += config_members(m, names, sub, where)
+    return problems
+
+
+def installed_members(m, names):
+    """{path inside the package: member name} of the members that are
+    installed: those under subdir, or every member but .arospkg/ without one.
+    Drawers end in '/'."""
+    sub = m.get("subdir") or ""
+    out = {}
+    for n in names:
+        if sub:
+            if not n.startswith(sub + "/") or n == sub + "/":
+                continue
+            rel = n[len(sub) + 1:]
+        else:
+            if n == ".arospkg/" or n.startswith(".arospkg/"):
+                continue
+            rel = n
+        if rel:
+            out[rel] = n
+    return out
+
+
+def config_members(m, names, sub, where):
+    files = {r.lower() for r in installed_members(m, names) if not r.endswith("/")}
+    drawers = {r.rstrip("/").lower() for r in installed_members(m, names) if r.endswith("/")}
+    problems = []
+    for i, c in enumerate(m.get("config") or []):
+        if not isinstance(c, str) or c.lower() in files or c.endswith("/"):
+            continue        # a malformed path is reported by check_config
+        inside = f"{sub}/{c}" if sub else c
+        if c.lower() in drawers:
+            problems.append(f"config[{i}]: {inside} is a drawer in {where}; name the files in it")
+        else:
+            problems.append(f"config[{i}]: {inside} is not a file in {where}")
+    return problems
+
+
+def check_system_members(m, names, where="the archive"):
+    """The members of a system package: what the engine accepts in a signed
+    list of system files."""
+    problems = []
+    sub = m.get("subdir") or ""
+    for n in sorted(names):
+        parts = n.rstrip("/").split("/")
+        if n.startswith(("/", "\\")) or ":" in n or ".." in parts \
+                or any(ord(ch) < 0x20 or ord(ch) == 0x7f for ch in n):
+            problems.append(f"member {n[:60]!r}: refused (absolute, a volume, '..' or a control "
+                            "character); rename it")
+    inst = installed_members(m, names)
+    if sub and not inst:
+        problems.append(f"subdir: {sub!r} is not a drawer with files in {where}")
+    nfiles = 0
+    for rel in sorted(inst):
+        path = rel.rstrip("/")
+        if not PLAIN.match(path) or "\\" in path:
+            problems.append(f"member {inst[rel][:60]!r}: a system path must be printable ASCII "
+                            "without '\"' or '\\'")
+        elif len(path.encode()) > SYSTEM_PATH_MAX:
+            problems.append(f"member {inst[rel][:60]}...: longer than {SYSTEM_PATH_MAX} bytes")
+        elif len(path.split("/")) > SYSTEM_DEPTH_MAX:
+            problems.append(f"member {inst[rel][:60]}: deeper than {SYSTEM_DEPTH_MAX} drawers")
+        elif system_reserved(path):
+            problems.append(f"member {inst[rel]}: apkg keeps this name for itself in a system root "
+                            "(db or .pkg at the top, or a name starting with .apkg or .pkgold)")
+        if not rel.endswith("/"):
+            nfiles += 1
+    if inst and not nfiles:
+        problems.append(f"{where} installs no file, only drawers")
+    elif not inst:
+        problems.append(f"{where} installs nothing")
+    if nfiles > SYSTEM_FILES_MAX:
+        problems.append(f"{nfiles} files; one system package holds at most about {SYSTEM_FILES_MAX}")
+    problems += config_members(m, names, sub, where)
     return problems
 
 
@@ -802,6 +947,7 @@ def main():
 
     files = sorted(Path(args.manifests).glob("*.toml"))
     published, rejected, seen = [], [], {}
+    channel_only = []
     # Manifests marked approved that did not make it into the index. Leaving
     # out a skeleton or an exclusion is the normal work of this tool; leaving
     # out something a person approved means the index would be incomplete,
@@ -851,6 +997,11 @@ def main():
             failed.add(f.name)
             continue
         seen[key] = f.name
+        # Only apkg 0.9 installs a system package (the AROS Packages channel,
+        # tools/mkchannel.py); a 0.8 client would unpack it into a drawer.
+        if m.get("kind") == SYSTEM_KIND:
+            channel_only.append(f.name)
+            continue
 
         published.append({
             "id": m["id"], "version": m["version"], "summary": m.get("summary", ""),
@@ -1017,6 +1168,9 @@ def main():
 
     print(f"manifests read         {len(files)}")
     print(f"published              {len(published)}")
+    if channel_only:
+        print(f"system packages        {len(channel_only)}, in the AROS Packages channel only: "
+              f"{', '.join(channel_only)}")
     print(f"rejected               {len(rejected)}")
     if rejected:
         by_reason = {}

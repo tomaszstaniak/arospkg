@@ -258,6 +258,11 @@ def review(m, archive, data=None, today=None):
                                        len({n for n in names if not n.endswith("/")}))
             if result == "not-applicable":
                 unchecked.append({"name": "cpu", "why": detail})
+            elif result == "failed" and m.get("kind") == mkindex.SYSTEM_KIND:
+                # A system tree holds files for other processors by design
+                # (boot loaders, firmware, an emulated ABI's libraries); the
+                # engine asks no CPU of system files, and neither does this.
+                unchecked.append({"name": "cpu", "why": f"system package: {detail}"})
             else:
                 add("cpu", result, detail)
     # The ELF header names the CPU, not the ABI: ABIv1 and ABIv11 programs

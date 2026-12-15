@@ -72,7 +72,7 @@ An author who uses `apkg-pack` writes the description once with `init` and never
 | `revision` | integer | no | absent | `revision` | absent reads as 0; shown as `<version>-aros<revision>`; for an unchanged `version`, upgrade requires a higher `revision`; a newer version can have any revision | This port's release count for that `version`: an integer from 1 to 2147483647. Anything else is refused. |
 | `summary` | string | no | `""` | `summary` | shown; searched | One line, no trailing full stop. Client keeps 159 characters. |
 | `category` | string | no | `""` | `category` | shown; searched | AROS Archives style, `"game/strategy"`. Client keeps 63 characters. |
-| `kind` | string | yes | none | `kind` | shown in ARexx `INFO`; no effect on installing | Package kind, for example `"app"` or `"tool"`. Client keeps 15 characters. |
+| `kind` | string | yes | none | `kind` | shown in ARexx `INFO`; no effect on installing | Package kind, for example `"app"` or `"tool"`. Client keeps 15 characters. `"system"` is a [system package](#system-packages), installed by apkg 0.9 only. |
 | `license` | string | no | absent | `license` | shown by `show` and in the window | Free text. Nothing checks it. Client keeps 63 characters. |
 
 ### Target
@@ -102,6 +102,7 @@ The order of entries in the file never changes the choice. An upgrade stays on t
 | `sha256` | string | yes | none | `sha256` | download must hash to it, or it is discarded; install refused if it is not 64 characters | Lower-case hex, 64 characters, of the archive at `url`. `mkindex.py` checks the form, not that it matches the file. |
 | `subdir` | string | no | `""` | `subdir` | the part of the archive that is installed, as `<root>/<id>/` | <a id="subdir"></a>A directory at the archive's top level, no trailing `/`, at most 127 characters. `""` installs the whole top level, **including `.arospkg/` if present**. Only the members under `subdir/` are installed. Checked against the archive by `mkindex.py` when the archive is in `--cache`, together with the length of every path the client will store (at most 255 bytes inside the package). |
 | `icon` | string | no | `""` | `icon` | extracted to `<root>/<id>.info`; install refused if the archive lacks it; an existing icon there is left alone and not claimed | The drawer icon, at most 127 characters. `mkindex.py` checks that the file exists in the archive, not what it is: whether it is the drawer icon and not the program icon is for the reviewer to decide. |
+| `config` | array of strings | no | none | not in the index | apkg 0.9: an update keeps an edited copy of these files | Files a person may edit, such as preferences: relative to the package's drawer, or to the system volume for a system package. Each must be a file the archive installs. Unique without regard to case, at most 256. |
 
 ### Requirements and dependencies
 
@@ -220,6 +221,12 @@ note    = "window open after 15 s"       # optional, plain ASCII, at most 159 ch
 `arch` and `abi` must be the file's; `system`, `machine` and `note` follow the string rules above. A malformed file stops publication. A test whose `sha256` is not the entry's stays in the file and is not published: it was made with other bytes.
 
 **First publication dates.** `history.json` holds, for every variant and every application id, the UTC day the catalogue first published it and the commit. The publish workflow wrote it first from the git history of `index.json` and `index-v2.json` (`tools/catalogue_history.py bootstrap`; the repository's first commit, 2026-09-10, is the start of the catalogue); since then it adds each new variant on the day it first publishes it. A new version, a new revision, a new review, or a removal and return keep the first date. The index carries them as `first_added` (the variant) and `app_first_added` (the application, any variant), both absent when unknown. Beside them `history.json` keeps the SHA-256 of the archive each variant is published with and the UTC day the catalogue first published that archive; the index carries that day as `updated`. It moves when the archive changes (a new version or revision) and stays when only the description, a review or a runtime test changes. Archives published before this was recorded were dated once from the git history of the published catalogue files. Clients before 0.8.8 skip `updated`. `mkindex.py` dates nothing without a history file.
+
+### System packages
+
+`kind = "system"` describes files that go into the system itself, not into a drawer of their own. The archive's top level (or the drawer named by `subdir`) stands for the system volume: `C/Foo` is installed as `SYS:C/Foo`. `icon` and `[launch]` are refused. `config` names the files a person may edit. Paths are printable ASCII, at most 32 drawers deep and 4095 bytes; `db` and `.pkg` at the top and names beginning with `.apkg` or `.pkgold` are refused, and so is an archive that installs no file. The 2048-file limit of applications does not apply; about 8000 files fit in one package. Programs for another CPU beside the entry's are reported, not refused.
+
+Only apkg 0.9 installs a system package, from the AROS Packages channel, which signs it with a separate system key after a maintainer has listed the exact archive in `system-packages.toml` of the catalogue. `mkindex.py` leaves system packages out of `index-v3.json`, `index-v2.json` and `index.json`: apkg 0.8 would unpack one into a drawer. See [Publish an existing archive in AROS Packages](aros-packages.md#system-packages).
 
 ### Notes for the user
 

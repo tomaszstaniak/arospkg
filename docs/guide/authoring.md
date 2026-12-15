@@ -2,6 +2,8 @@
 
 `apkg-pack` turns a built AROS application drawer into a ZIP and prepares its catalogue entry. This guide covers **apkg-pack 0.2.0** and **arospkg 0.8.0**.
 
+Already publishing a ZIP on AROS Archives, Aminet or a release page? Keep it as it is and follow [Publish an existing archive in AROS Packages](aros-packages.md). That guide also covers system packages.
+
 Your source repository can stay private. Building a package needs no account or network connection. The tool checks metadata and archive contents; you still need to test the program on AROS.
 
 ## Install
@@ -184,6 +186,7 @@ Repeat the check, build, test and submit steps. Changed archive bytes require a 
 
 - For existing uploads without an embedded manifest, maintain an entry in `manifests/`; see the [complete example](packaging.md#4-the-manifest).
 - A variant is (`id`, `arch`, `abi`). Use `<id>.<arch>.<abi>.toml`; legacy `<id>.<arch>.toml` filenames are still read.
+- A `kind = "system"` entry is signed for apkg 0.9 only after its archive is listed, with its SHA-256, in `system-packages.toml`. List it only after reading every path the check on the pull request shows. See [system packages](aros-packages.md#system-packages).
 - Put corrections in `overrides/` under the manifest's filename. Overrides may change any field except `id`, `arch`, `abi`, `url`, `size` and `sha256`, and survive the author's next submission.
 - Record tests in `runtime-tests/<id>.<arch>.<abi>.toml`, with the tested archive's SHA-256. Only evidence matching the current archive is published. See the [runtime-test fields](metadata.md#runtime-tests).
 - The workflow owns `review/`, `history.json`, `index.json`, `index-v2.json` and `index-v3.json`. Do not edit them by hand. Use the publish workflow's `review_all` option when the review rules or remote files need rechecking.

@@ -183,6 +183,8 @@ Start at [`docs/README.md`](docs/README.md):
   in one page;
 - [publishing your program](docs/guide/authoring.md): describe, check,
   pack and submit with `apkg-pack`;
+- [an existing archive in AROS Packages](docs/guide/aros-packages.md): a
+  manifest beside a ZIP you already publish, and system packages;
 - [archive layout and testing](docs/guide/packaging.md): package structure, limits and runtime checks;
 - [metadata reference](docs/guide/metadata.md): every field, and who
   checks it;

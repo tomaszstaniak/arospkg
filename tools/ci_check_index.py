@@ -50,6 +50,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import mkindex  # noqa: E402
+import package_check  # noqa: E402
 import review as rv  # noqa: E402
 DOWNLOAD_MAX = 1024 * 1024 * 1024
 TIMEOUT = 300
@@ -135,6 +136,18 @@ def gallery_problems(index_dir):
         if m.get("status") == "approved" and not m.get("excluded") and isinstance(m.get("id"), str):
             ids.add(m["id"])
     return cm.check_gallery(index_dir / "gallery", ids)
+
+
+def system_reviews(index_dir):
+    """{(id, arch, abi): sha256} of system-packages.toml: the system
+    packages a maintainer has reviewed, each for the archive reviewed."""
+    f = index_dir / "system-packages.toml"
+    try:
+        rows = tomllib.loads(f.read_text(encoding="utf-8")).get("package", []) if f.is_file() else []
+    except tomllib.TOMLDecodeError as exc:
+        print(f"system-packages.toml: not valid TOML: {exc}")
+        return {}
+    return {(r.get("id"), r.get("arch"), r.get("abi")): r.get("sha256") for r in rows if isinstance(r, dict)}
 
 
 def download(url, dest):
@@ -269,6 +282,27 @@ def main():
             if a.review_all: listed.append(f.name)
             else: problems += 1
             continue
+        # The author's own check (apkg-pack check --manifest), the same
+        # numbered report an author sees, so nothing passes here that
+        # apkg-pack would refuse, and the other way round.
+        rep = package_check.check(m, f.name, data, url.rsplit("/", 1)[-1], url=url)
+        if rep.problems:
+            print(package_check.format_report(rep, f"{f.name}: apkg-pack check"))
+            if a.review_all: listed.append(f.name)
+            else: problems += 1
+            continue
+        if m.get("kind") == mkindex.SYSTEM_KIND:
+            reviewed = system_reviews(index_dir).get((m.get("id"), m.get("arch"), m.get("abi")))
+            if reviewed != m.get("sha256"):
+                print(f"{f.name}: kind = \"system\": its files go into the system itself, and the AROS "
+                      f"Packages channel signs it with the system authority only after a maintainer has "
+                      f"checked every path and listed this archive in system-packages.toml:\n"
+                      f"  [[package]]\n  id = \"{m.get('id')}\"\n  arch = \"{m.get('arch')}\"\n"
+                      f"  abi = \"{m.get('abi')}\"\n  sha256 = \"{m.get('sha256')}\"")
+                if not a.publish:
+                    problems += 1
+                    continue
+            print(package_check.format_report(rep, f"{f.name}: system package, for the maintainer's review"))
         left = ", ".join(u["name"] for u in rec["unchecked"])
         print(f"{f.name}: reviewed (suite {rec['suite']}, {len(data)} bytes; not decidable from the files: {left})",
               flush=True)

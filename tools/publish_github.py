@@ -56,11 +56,40 @@ def ensure_fork(work, repo, me):
     return json.loads(run(work, "gh", "api", f"repos/{me}/{name}").stdout)["clone_url"]
 
 
-def open_pr(work, repo, manifest, m, also=()):
+def anonymous_checkout(repo):
+    """A read-only shallow clone over HTTPS, for a dry run: needs git only."""
+    if shutil.which("git") is None:
+        print("a dry run reads the catalogue with git, which is not installed here; install git, "
+              "or give --index DIR with a copy of the catalogue", file=sys.stderr)
+        sys.exit(1)
+    tmp = Path(tempfile.mkdtemp(prefix="apkg-pack-"))
+    atexit.register(shutil.rmtree, tmp, True)
+    run(None, "git", "clone", "-q", "--depth", "1", f"https://github.com/{repo}.git", str(tmp / "index"))
+    return tmp / "index"
+
+
+def pr_plan(m, external=False):
+    """The branch, title, commit message and body of a submission."""
+    rev = m.get("revision", 0)
+    title = f"Submit {m['id']} {m['version']}" + (f" revision {rev}" if rev else "") + \
+            f" for {m['arch']}/{m['abi']}"
+    source = "the author's manifest, kept apart from the archive" if external \
+        else "the archive's own manifest"
+    body = (f"Archive: {m['url']}\n\nsha256 `{m['sha256']}`, {m['size']} bytes.\n\n"
+            f"Prepared by apkg-pack submit from {source}. The check on "
+            "this pull request downloads the archive again and applies the catalogue's rules.")
+    if m.get("kind") == "system":
+        body += ("\n\nkind = \"system\": the files go into the system itself. A maintainer reviews "
+                 "every path and, if it is accepted, lists the archive in system-packages.toml.")
+    return {"branch": f"submit/{m['id']}-{m['arch']}-{m['abi']}-{m['version']}-r{rev}", "title": title,
+            "message": f"{title}\n\nFrom {m['url']}\nsha256 {m['sha256']}, {m['size']} bytes.", "body": body}
+
+
+def open_pr(work, repo, manifest, m, also=(), external=False):
     """also: drawers of the clone that belong to the submission as they
     now are, files removed from them included (its screenshots)."""
-    rev = m.get("revision", 0)
-    branch = f"submit/{m['id']}-{m['arch']}-{m['abi']}-{m['version']}-r{rev}"
+    plan = pr_plan(m, external)
+    branch = plan["branch"]
     me = run(work, "gh", "api", "user", "--jq", ".login").stdout.strip()
     info = json.loads(run(work, "gh", "api", f"repos/{repo}").stdout)
     can_push = bool(info.get("permissions", {}).get("push"))
@@ -71,13 +100,12 @@ def open_pr(work, repo, manifest, m, also=()):
         if pr.get("headRepositoryOwner", {}).get("login") in (me, repo.split("/")[0]):
             print(f"a pull request for this release is already open: {pr['url']}")
             return
-    title = f"Submit {m['id']} {m['version']}" + (f" revision {rev}" if rev else "") + \
-            f" for {m['arch']}/{m['abi']}"
+    title = plan["title"]
     run(work, "git", "switch", "-q", "-c", branch)
     run(work, "git", "add", "--", str(manifest.relative_to(work)))
     for extra in also:
         run(work, "git", "add", "-A", "--", str(extra.relative_to(work)))
-    run(work, "git", "commit", "-q", "-m", f"{title}\n\nFrom {m['url']}\nsha256 {m['sha256']}, {m['size']} bytes.")
+    run(work, "git", "commit", "-q", "-m", plan["message"])
     if can_push:
         remote, head = "origin", branch
     else:
@@ -87,8 +115,5 @@ def open_pr(work, repo, manifest, m, also=()):
     # Only this branch, only to the chosen remote.
     run(work, "git", "push", "-q", remote, f"refs/heads/{branch}:refs/heads/{branch}")
     url = run(work, "gh", "pr", "create", "--repo", repo, "--base", info.get("default_branch", "main"),
-              "--head", head, "--title", title, "--body",
-              f"Archive: {m['url']}\n\nsha256 `{m['sha256']}`, {m['size']} bytes.\n\n"
-              "Prepared by apkg-pack submit from the archive's own manifest. The check on "
-              "this pull request downloads the archive again and applies the catalogue's rules.").stdout.strip()
+              "--head", head, "--title", title, "--body", plan["body"]).stdout.strip()
     print(f"opened {url}" + ("" if can_push else f" (from {me}/{repo.split('/')[1]})"))
