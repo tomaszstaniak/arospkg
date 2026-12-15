@@ -44,8 +44,14 @@ MACHINE_NAME = {62: "x86_64", 3: "i386", 183: "aarch64", 20: "ppc", 40: "arm", 4
 HUNK = b"\x00\x00\x03\xf3"          # AmigaOS 68k executable
 
 
+# Read only by tools/mkchannel.py for apkg 0.9; no part of what a review of
+# the archive for apkg 0.8 covers.
+CHANNEL_ONLY = ("apkg_version",)
+
+
 def manifest_digest(m):
     """The metadata a review covered. Parsed values only, keys sorted."""
+    m = {k: v for k, v in m.items() if k not in CHANNEL_ONLY}
     return hashlib.sha256(json.dumps(m, sort_keys=True, ensure_ascii=True, default=str).encode()).hexdigest()
 
 

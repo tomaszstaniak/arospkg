@@ -8,20 +8,26 @@ from them with apkg 0.9's own command line into temporary roots.
         [--index AROSPKG-INDEX --real ID.ARCH.ABI ...] [--system-zip ZIP --system-manifest TOML]
         [--keep DIR]
 
-APKG-FUSION is an apkg-fusion checkout with build/apkg built (make build/apkg).
---real copies those manifests from an arospkg-index checkout and downloads
-their archives. --system-zip adds a system package of your own (a manifest
+APKG-FUSION is an apkg-fusion checkout with build/apkg built (make build/apkg)
+that rebuilds channel archives from authors' archives (upstream/). The
+channels hold no package archive: apkg downloads each author's ZIP, the test
+ones from a server on this host. --real copies those manifests from an
+arospkg-index checkout; their archives come from their real addresses. --system-zip adds a system package of your own (a manifest
 kept apart, as apkg-pack check --manifest takes it), reviewed for the test.
 Nothing here signs with a real key or publishes anything; the roots are
 directories on the host, never a system. Exit 1 on any failure.
 """
 import argparse
+import contextlib
+import functools
 import hashlib
+import http.server
 import json
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import tomllib
 import zipfile
 from pathlib import Path
@@ -74,6 +80,38 @@ def apkg(engine, *args, ok=True):
     return r
 
 
+@contextlib.contextmanager
+def serve(directory):
+    """The authors' archives over HTTP on this host, as AROS Archives or a
+    GitHub release serves them: apkg 0.9 downloads them from there."""
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(directory)))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def install_system(engine, root, endpoint, channel, name, policy, work, ok=True):
+    """A system package goes in through the root's system source: staged
+    into a mirror drawer, then applied (apkg 0.9 refuses it from an
+    application source)."""
+    run(engine, "system-source", root, endpoint, channel, "--package", name)
+    stage = work / f"stage-{root.name}"
+    stage.mkdir(exist_ok=True)
+    r = run(engine, "system-stage", root, stage, ok=False)
+    if r.returncode == 0:
+        r = run(engine, "system-boot", root, stage, "--policy", policy, "--yes", ok=False)
+    if ok and r.returncode:
+        raise SystemExit(f"FAILED system package {name}:\n{r.stdout}{r.stderr}")
+    return r
+
+
 def manifest_text(fields):
     lines = []
     for k, v in fields.items():
@@ -100,7 +138,9 @@ def main():
             sys.exit(f"{work} exists; give a new directory")
         work.mkdir(parents=True)
     try:
-        scenario(a, src, engine, work)
+        (work / "uploads").mkdir()
+        with serve(work / "uploads") as base:
+            scenario(a, src, engine, work, base)
     finally:
         if not a.keep:
             shutil.rmtree(work, ignore_errors=True)
@@ -111,13 +151,12 @@ def main():
           "the policy says so")
 
 
-def scenario(a, src, engine, work):
+def scenario(a, src, engine, work, base):
     keys = work / "keys"
     run("bash", HERE / "tools/make-channel-keys.sh", src, keys)
     ids = json.loads((keys / "identities.json").read_text())
-    index, uploads, out = work / "index", work / "uploads", work / "channels"
+    index, uploads, out = work / "index", work / "uploads", work / "channels"  # uploads: served at base
     (index / "manifests").mkdir(parents=True)
-    uploads.mkdir()
 
     # The test application and the test system package, as an author
     # publishes them: a ZIP and a manifest kept apart.
@@ -181,6 +220,16 @@ def scenario(a, src, engine, work):
         print(r.stdout + r.stderr, end="")
         if r.returncode != expect:
             fails.append(f"mkchannel exit {r.returncode}, expected {expect}")
+        # No archive is published: apkg 0.9 downloads each author's archive.
+        # The test ones (example.invalid) are served here instead.
+        if list(out.glob("*/archives/*")):
+            fails.append("mkchannel published package archives")
+        for f in out.glob("*/upstream/*/upstream.json"):
+            doc = json.loads(f.read_bytes())
+            name = doc["source"]["url"].rsplit("/", 1)[-1]
+            if doc["source"]["url"].startswith("https://example.invalid/") and (uploads / name).is_file():
+                doc["source"]["url"] = f"{base}/{name}"
+                f.write_bytes(json.dumps(doc, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode())
         return r.stdout + r.stderr
 
     # 1. A system package nobody reviewed stays out of the channel.
@@ -208,7 +257,7 @@ def scenario(a, src, engine, work):
         fails.append(f"hello: not installed as a drawer of the root: {sorted(p.name for p in apps_root.iterdir())}")
     found = sorted(str(p.relative_to(apps_root)) for p in apps_root.rglob("*") if "hello" in str(p).lower())
     print("application root:", "\n  ".join([""] + found))
-    apkg(engine, "source-install", sys_root, "hellosys")
+    install_system(engine, sys_root, endpoint, channel, "hellosys", out / "policy.json", work)
     for p in ("C/HelloSys", "Libs/hellosys.library", "Prefs/Env-Archive/SYS/hellosys.prefs"):
         if not (sys_root / p).is_file():
             fails.append(f"hellosys: {p} not placed in the system root")
@@ -216,7 +265,7 @@ def scenario(a, src, engine, work):
         fails.append("hellosys: something outside its subdir was installed")
     if a.system_zip:
         m = tomllib.loads(a.system_manifest.read_text())
-        r = apkg(engine, "source-install", sys_root, m["id"], ok=False)
+        r = install_system(engine, sys_root, endpoint, channel, m["id"], out / "policy.json", work, ok=False)
         if r.returncode:
             fails.append(f"{m['id']}: {r.stdout}{r.stderr}")
         else:
@@ -241,7 +290,7 @@ def scenario(a, src, engine, work):
     narrow = work / "roots/Narrow"
     run(engine, "init", narrow, TARGET, out / "policy-apps.json", "--yes")
     apkg(engine, "source-add", narrow, "aros-packages", endpoint, channel, ok=False)
-    r = apkg(engine, "source-install", narrow, "hellosys", ok=False)
+    r = install_system(engine, narrow, endpoint, channel, "hellosys", out / "policy-apps.json", work, ok=False)
     if r.returncode == 0:
         fails.append("a root without the system authority installed a system package")
     else:
@@ -272,7 +321,7 @@ def scenario(a, src, engine, work):
     review_system()
     make_channels("2026-12-16")
     apkg(engine, "source-install", apps_root, "hello")
-    apkg(engine, "source-install", sys_root, "hellosys")
+    install_system(engine, sys_root, endpoint, channel, "hellosys", out / "policy.json", work)
     prefs = (sys_root / "Prefs/Env-Archive/SYS/hellosys.prefs").read_text()
     if prefs != "greeting=edited\n":
         fails.append(f"hellosys upgrade: the edited configuration was replaced: {prefs!r}")

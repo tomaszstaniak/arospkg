@@ -28,12 +28,34 @@ One channel per apkg target (x86_64-aros-v1-native, aarch64-aros-v1-raspi,
 x86_64-aros-v11-native, i386-aros-v0-native), each a directory of OUT:
 
   OUT/<target>/current, snapshots/<sha256>/channel.json(.signature.json)
-  OUT/<target>/archives/<sha256>.pkg     only the archives built this run
+  OUT/<target>/upstream/<sha256>/        how apkg 0.9 rebuilds the signed
+                                         PKG/1 archive <sha256> from the
+                                         author's own archive (below)
   OUT/<target>/sources.json              which manifest and upstream archive
                                          each entry was built from
   OUT/policy.json                        the trust policy a root starts with
   OUT/policy-apps.json                   the same without the system authority
   OUT/channels.json                      targets, channel ids, display name
+
+The PKG/1 archives are not published. PKG/1 as apkg-build writes it is
+one byte sequence for one content (descriptor.json, signature.json, then
+each object once, in digest order), so apkg 0.9 writes the signed archive
+again from the author's ZIP or LHA, downloaded from its own address, and
+checks it against the size and SHA-256 the signed channel entry names.
+upstream/<sha256>/ holds what it needs for that:
+
+  upstream.json     the author's archive (url, format, size, sha256), the
+                    signed archive (sha256, size) and every object in digest
+                    order with its size and the member of the author's
+                    archive that holds its bytes
+  descriptor.json   the signed archive's first two members, byte for byte
+  signature.json
+  objects/<sha256>  the few objects no member holds: what apkg-build writes
+                    itself (Package.arospkg.toml, application.json)
+
+Each one is checked here before it is published: the archive written again
+from these parts and the author's archive must have the signed digest;
+otherwise the entry is left out and named.
 
 OUT holds the previous publication's metadata (current, snapshots/ and
 sources.json, as the workflow fetches them from the branch `channel`): an
@@ -72,11 +94,15 @@ RUNTIME = {"x86_64": "native", "i386": "native", "aarch64": "raspi"}
 DOWNLOAD_MAX = 1024 * 1024 * 1024
 # What tools/apkg-build reads; the rest of a catalogue manifest is the
 # catalogue's own business (review state, publication data, test claims).
-BUILD_KEYS = ("id", "version", "revision", "summary", "category", "license", "kind", "arch", "abi",
+BUILD_KEYS = ("id", "version", "apkg_version", "revision", "summary", "category", "license", "kind", "arch", "abi",
               "subdir", "icon", "depends", "depends_checked", "conflicts", "replaces", "config",
               "launch", "requires_system", "recommends")
 # Catalogue fields apkg 0.9 has no place for yet; left out, and said so.
 NOT_CARRIED = ("post_install_notes", "installs_on", "runs_on", "does_not_run_on")
+
+
+class Unrebuildable(Exception):
+    """An entry apkg 0.9 could not write again from the author's archive."""
 
 
 def target_of(m):
@@ -182,21 +208,29 @@ def unpack(archive, into):
                     shutil.copyfileobj(src, out, 65536)
     else:
         subprocess.run(["lha", "-xqw=" + str(into), str(archive)], check=True, capture_output=True)
-    # apkg 0.8 installs every file as rwed; the same here, whatever the
-    # archive's host recorded. Links, devices and the like are refused.
-    for p in [into, *into.rglob("*")]:
-        st = p.lstat()
-        if stat.S_ISDIR(st.st_mode):
+    readable(into)
+
+
+def readable(into):
+    """apkg 0.8 installs every file as rwed; the same here, whatever the
+    archive's host recorded. Links, devices and the like are refused. A
+    drawer is opened before it is read: an archive may record one that its
+    owner cannot list."""
+    into.chmod(0o755)
+    for top, dirs, files in os.walk(into, topdown=True):
+        for name in dirs + files:
+            p = Path(top) / name
+            st = p.lstat()
+            if not (stat.S_ISDIR(st.st_mode) or stat.S_ISREG(st.st_mode)):
+                raise RuntimeError(f"{p.relative_to(into)}: not a regular file or drawer")
             p.chmod(0o755)
-        elif stat.S_ISREG(st.st_mode):
-            p.chmod(0o755)
-        else:
-            raise RuntimeError(f"{p.relative_to(into)}: not a regular file or drawer")
 
 
 def author_toml(m):
     """The manifest as tools/apkg-build reads it."""
     keep = {k: m[k] for k in BUILD_KEYS if k in m}
+    if "apkg_version" in keep:
+        keep["version"] = keep.pop("apkg_version")
     if isinstance(m.get("source"), dict) and m["source"].get("repository"):
         keep["source"] = {"repository": m["source"]["repository"]}
     if keep.get("kind") == mkindex.SYSTEM_KIND:
@@ -211,6 +245,158 @@ def author_toml(m):
         else:
             lines.append(f"{k} = {json.dumps(v)}")
     return "\n".join(lines + tables) + "\n"
+
+
+UPSTREAM_FORMAT = "apkg-upstream-1"
+EXTRA_MAX = 1024 * 1024          # one object kept beside the channel (apkg reads 1 MiB)
+EXTRAS_MAX = 4 * 1024 * 1024     # all of one archive's
+LHA_MAX = 64 * 1024 * 1024       # apkg 0.9 holds an LHA archive in memory
+
+
+def pkg_members(pkg):
+    """[(name, offset, size)] of a PKG/1 archive."""
+    out = []
+    with open(pkg, "rb") as f:
+        head = f.read(8)
+        if head[:4] != b"PKG\1" or int.from_bytes(head[4:], "big") != pkg.stat().st_size:
+            raise RuntimeError("not a PKG/1 archive")
+        at = 8
+        while at < pkg.stat().st_size:
+            f.seek(at)
+            n = int.from_bytes(f.read(4), "big")
+            name = f.read(n + 1)[:-1].decode()
+            size = int.from_bytes(f.read(4), "big")
+            out.append((name, at + 9 + n, size))
+            at += 9 + n + size
+    return out
+
+
+def archive_format(archive):
+    head = archive.open("rb").read(8)
+    if head[:2] == b"PK":
+        return "zip"
+    if len(head) >= 7 and head[2:3] == b"-" and head[6:7] == b"-":
+        return "lha"
+    raise RuntimeError("the author's archive is neither ZIP nor LHA")
+
+
+def zip_name(info):
+    """A member's name as apkg 0.9's ZIP reader writes it: the stored bytes.
+    Only names whose bytes JSON carries as they are: ASCII, or UTF-8 marked
+    as such."""
+    if info.flag_bits & 0x800 or info.filename.isascii():
+        return info.filename
+    return None
+
+
+def member_digests(archive, tree):
+    """{sha256: member} for the files of the author's archive. ZIP: read from
+    the archive; LHA: from its unpacked tree (unpack())."""
+    out = {}
+    if archive_format(archive) == "zip":
+        with zipfile.ZipFile(archive) as z:
+            for i in z.infolist():
+                name = zip_name(i)
+                if i.is_dir() or name is None:
+                    continue
+                h = hashlib.sha256()
+                with z.open(i) as f:
+                    for chunk in iter(lambda: f.read(65536), b""):
+                        h.update(chunk)
+                out.setdefault(h.hexdigest(), name)
+    else:
+        for p in sorted(tree.rglob("*")):
+            rel = p.relative_to(tree).as_posix()
+            if p.is_file() and rel.isascii():
+                out.setdefault(hashlib.sha256(p.read_bytes()).hexdigest(), rel)
+    return out
+
+
+def upstream_parts(m, pkg, archive, tree, into):
+    """upstream/<sha256>/ of the built archive `pkg` in `into`; (extra
+    objects, their bytes)."""
+    members = pkg_members(pkg)
+    if [n for n, _, _ in members[:2]] != ["descriptor.json", "signature.json"]:
+        raise RuntimeError("the PKG/1 archive does not start with its descriptor and signature")
+    names = [n for n, _, _ in members[2:]]
+    if any(not n.startswith("objects/") for n in names) or names != sorted(names):
+        raise RuntimeError("the PKG/1 archive's objects are not in digest order")
+    fmt = archive_format(archive)
+    if fmt == "lha" and m["size"] > LHA_MAX:
+        raise RuntimeError(f"an LHA archive of {m['size']} bytes; apkg 0.9 reads LHA archives up to {LHA_MAX}")
+    have = member_digests(archive, tree)
+    into.mkdir(parents=True)
+    objects, extras, extra_bytes = [], 0, 0
+    with open(pkg, "rb") as f:
+        for name, offset, size in members:
+            f.seek(offset)
+            if name in ("descriptor.json", "signature.json"):
+                (into / name).write_bytes(f.read(size))
+                continue
+            sha = name.removeprefix("objects/")
+            row = {"sha256": sha, "size": str(size)}
+            if sha in have:
+                row["member"] = have[sha]
+            else:
+                if size > EXTRA_MAX:
+                    raise RuntimeError(f"object {sha} ({size} bytes) is in no member of the author's archive")
+                (into / "objects").mkdir(exist_ok=True)
+                (into / "objects" / sha).write_bytes(f.read(size))
+                extras += 1
+                extra_bytes += size
+            objects.append(row)
+    if extra_bytes > EXTRAS_MAX:
+        raise RuntimeError(f"{extra_bytes} bytes of objects in no member of the author's archive")
+    doc = {"format": UPSTREAM_FORMAT,
+           "archive": {"sha256": hashlib.sha256(pkg.read_bytes()).hexdigest(), "size": str(pkg.stat().st_size)},
+           "source": {"url": m["url"], "format": fmt, "size": str(m["size"]), "sha256": m["sha256"]},
+           "objects": objects}
+    # Canonical, as every apkg object: sorted keys, no spaces, numbers as
+    # decimal strings; apkg 0.9 reads nothing else.
+    (into / "upstream.json").write_bytes(json.dumps(doc, ensure_ascii=False, sort_keys=True,
+                                                    separators=(",", ":")).encode())
+    return extras, extra_bytes
+
+
+def rebuild_digest(up, archive, work):
+    """(size, sha256) of the PKG/1 archive written again from upstream/<sha>/
+    `up` and the author's archive alone, as apkg 0.9 writes it."""
+    doc = json.loads((up / "upstream.json").read_text())
+    if doc.get("format") != UPSTREAM_FORMAT:
+        raise RuntimeError("upstream.json: unknown format")
+    if hashlib.sha256(archive.read_bytes()).hexdigest() != doc["source"]["sha256"]:
+        raise RuntimeError("not the author's archive upstream.json names")
+    fmt = doc["source"]["format"]
+    tree = None
+    if fmt == "lha":
+        tree = work / "rebuild-lha"
+        subprocess.run(["lha", "-xqw=" + str(tree), str(archive)], check=True, capture_output=True)
+        readable(tree)
+    descriptor = (up / "descriptor.json").read_bytes()
+    signature = (up / "signature.json").read_bytes()
+    h = hashlib.sha256()
+    total = 8 + 24 + len(descriptor) + 23 + len(signature) + sum(81 + int(o["size"]) for o in doc["objects"])
+    h.update(b"PKG\1" + total.to_bytes(4, "big"))
+    for name, data in (("descriptor.json", descriptor), ("signature.json", signature)):
+        h.update(len(name).to_bytes(4, "big") + name.encode() + b"\0" + len(data).to_bytes(4, "big") + data)
+    z = zipfile.ZipFile(archive) if fmt == "zip" else None
+    try:
+        for o in doc["objects"]:
+            name = "objects/" + o["sha256"]
+            h.update(len(name).to_bytes(4, "big") + name.encode() + b"\0" + int(o["size"]).to_bytes(4, "big"))
+            if "member" not in o:
+                data = (up / name).read_bytes()
+            elif z:
+                data = z.read(o["member"])
+            else:
+                data = (tree / o["member"]).read_bytes()
+            if len(data) != int(o["size"]) or hashlib.sha256(data).hexdigest() != o["sha256"]:
+                raise RuntimeError(f"{o.get('member', name)}: not the bytes of object {o['sha256']}")
+            h.update(data)
+    finally:
+        if z:
+            z.close()
+    return total, h.hexdigest()
 
 
 def build_pkg(m, archive, work, engine_source, engine, key, authority):
@@ -364,9 +550,18 @@ def main():
         if a.only and m["id"] not in a.only:
             continue
         target = target_of(m)
-        if not mkindex.ENGINE_VERSION.match(m["version"]):
+        # apkg 0.9 orders versions and accepts only those it can order. A
+        # maintainer gives one for another version text in overrides/<file>
+        # as apkg_version; apkg 0.8 keeps showing `version`.
+        if "apkg_version" in m:
+            if not isinstance(m["apkg_version"], str) or not mkindex.ENGINE_VERSION.match(m["apkg_version"]):
+                left_out.append((name, f"apkg_version {m['apkg_version']!r} is not one apkg 0.9 can order"))
+                held.setdefault(target, set()).add(m["id"])
+                continue
+        elif not mkindex.ENGINE_VERSION.match(m["version"]):
             left_out.append((name, f"version {m['version']!r} is not one apkg 0.9 can order "
-                                 "(dotted numbers, optionally -rcN, -testN or -previewN, then -rN)"))
+                                 "(dotted numbers, optionally -rcN, -testN or -previewN, then -rN); "
+                                 f"a maintainer can give one in overrides/{name} as apkg_version"))
             held.setdefault(target, set()).add(m["id"])
             continue
         if target not in ids["channels"]:
@@ -380,10 +575,10 @@ def main():
         wanted.setdefault(target, []).append((name, m))
 
     out.mkdir(parents=True, exist_ok=True)
-    summary = {}
+    summary, upstream_sizes = {}, {}
     for target, channel_id in sorted(ids["channels"].items()):
         directory = out / target
-        (directory / "archives").mkdir(parents=True, exist_ok=True)
+        directory.mkdir(parents=True, exist_ok=True)
         entries, sequence, last_day = previous_head(tool, directory, channel_id, engine, channel_public)
         if last_day > day:
             sys.exit(f"{target}: published on {last_day}, after {day}")
@@ -396,7 +591,11 @@ def main():
         new_entries, new_sources, built, kept = [], {}, [], []
         for name, m in wanted.get(target, []):
             digest = build_digest(m)
-            reuse = next((d for d, s in sources.items() if s.get("build") == digest and d in by_digest), None)
+            # Kept only with its upstream/ parts; a channel published before
+            # them builds the entry again.
+            reuse = next((d for d, s in sources.items() if s.get("build") == digest and d in by_digest and
+                          (directory / "upstream" / by_digest[d]["archive"]["sha256"] / "upstream.json").is_file()),
+                         None)
             authority = ids["system_authority" if m.get("kind") == mkindex.SYSTEM_KIND else "apps_authority"]
             if reuse:
                 new_entries.append(by_digest[reuse])
@@ -418,9 +617,27 @@ def main():
                     entry = validated_entry(tool, a.engine_source, engine, pkg, channel_id,
                                             keys / "channel.key", w)
                     sha = entry["archive"]["sha256"]
-                    dest = directory / "archives" / f"{sha}.pkg"
-                    if not dest.exists():
-                        shutil.copyfile(pkg, dest)
+                    up = directory / "upstream" / sha
+                    if not (up / "upstream.json").is_file():
+                        stage = w / "upstream"
+                        try:
+                            extras, extra_bytes = upstream_parts(m, pkg, src, w / "unpacked", stage)
+                            size, again = rebuild_digest(stage, src, w)
+                        except (RuntimeError, OSError, KeyError, zipfile.BadZipFile,
+                                subprocess.CalledProcessError) as exc:
+                            raise Unrebuildable(f"cannot be rebuilt from the author's archive: {exc}")
+                        if (size, again) != (int(entry["archive"]["size"]), sha):
+                            raise Unrebuildable("the archive written again from the author's archive has "
+                                                f"{size} bytes, SHA-256 {again}; the signed one {sha}")
+                        if up.exists():
+                            shutil.rmtree(up)
+                        up.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.move(str(stage), str(up))
+                        upstream_sizes[target] = upstream_sizes.get(target, 0) + extra_bytes
+            except Unrebuildable as exc:
+                left_out.append((name, str(exc)))
+                held.setdefault(target, set()).add(m["id"])
+                continue
             except (RuntimeError, OSError, subprocess.CalledProcessError, KeyError, ValueError) as exc:
                 # What apkg 0.9 refuses by design is left out and named; anything
                 # else (a download, a broken archive) fails the run.
@@ -461,10 +678,14 @@ def main():
         removed = sorted(set(old_by_name) - {m["id"] for _, m in wanted.get(target, [])} - held.get(target, set()))
         summary[target] = {"channel_id": channel_id, "state": state, "sequence": sequence, "snapshot": head,
                            "packages": len(new_entries), "built": built, "kept": len(kept), "removed": removed}
+        parts = sum(f.stat().st_size for f in (directory / "upstream").rglob("*") if f.is_file()) \
+            if (directory / "upstream").is_dir() else 0
         print(f"{target}: {state}, sequence {sequence}, {len(new_entries)} package(s), "
               f"{len(built)} built ({', '.join(built) or 'none'}), {len(kept)} kept"
               + (f", dropped {', '.join(removed)}" if removed else "")
-              + (f", channel.json {size} bytes" if size else ""), flush=True)
+              + (f", channel.json {size} bytes" if size else "")
+              + f", upstream/ {parts} bytes ({upstream_sizes.get(target, 0)} of them objects "
+                "this run kept beside the channel)", flush=True)
 
     (out / "policy.json").write_bytes(tool.encode(policy(engine, keys, ids)))
     (out / "policy-apps.json").write_bytes(tool.encode(policy(engine, keys, ids, with_system=False)))

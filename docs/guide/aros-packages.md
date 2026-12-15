@@ -4,11 +4,13 @@ AROS Packages is the shared package repository of apkg. This guide is for an aut
 
 You do not build anything for apkg 0.9 and you do not run a channel of your own. After a maintainer accepts the submission, the catalogue signs the package and publishes it for apkg 0.9. Application packages also reach apkg 0.8.
 
+You host the ZIP and nothing else. Nobody copies it to another server. apkg 0.9 downloads your ZIP from your address, checks its size and SHA-256, and builds the signed package from it on the user's computer. The catalogue publishes only the signature and a few small files that say which file of your ZIP goes where. If the bytes at your address change or disappear, apkg refuses to install that version and says why.
+
 You need Python 3.11 or later and an apkg-pack newer than 0.2.0 (`python3 apkg-pack.pyz check --help` lists `--manifest`). See [Install](authoring.md#install). Submitting with `--pr` also needs Git and the GitHub CLI.
 
 ## 1. Prepare
 
-Upload the archive to an HTTPS address that will always return the same bytes. A new release gets a new file name or a new address. The same ZIP can serve AROS Archives, Aminet and apkg.
+Upload the archive to an HTTPS address that will always return the same bytes, and keep it there for as long as people may install that version. A new release gets a new file name or a new address. The same ZIP can serve AROS Archives, Aminet and apkg. An LHA archive works too, up to 64 MiB; a ZIP may be up to 1 GiB.
 
 Then write the manifest, for example `eleven.toml`. Keep it with your project, not in the archive. An application:
 
