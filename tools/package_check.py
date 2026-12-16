@@ -94,6 +94,23 @@ def explain(rep, text, manifest_name, archive_name):
     rep.add(text, where, fix)
 
 
+def lha_sizes(path):
+    """{file member: unpacked size} of an LHA, from lhasa's listing; the
+    size is the number before the ratio and the date. Members it lists in another
+    shape are left out (their size counts as 0)."""
+    import re
+    import subprocess
+    out = subprocess.run(["lha", "lq", str(path)], capture_output=True, text=True).stdout
+    line = re.compile(r" (\d+) +\S+ +[A-Z][a-z]{2} +\d{1,2} +(?:\d{2}:\d{2}|\d{4}) (.+)$")
+    sizes = {}
+    for ln in out.splitlines():
+        hit = line.search(ln)
+        if hit and not hit.group(2).endswith("/"):
+            name = hit.group(2).split(" -> ", 1)[0] if ln.startswith("l") else hit.group(2)
+            sizes[name] = int(hit.group(1))
+    return sizes
+
+
 def read_archive(data):
     """(kind, member names in order, {file member: first 64 bytes}, {member: size}, links)."""
     if data[:4] == b"PK\x03\x04":
@@ -114,11 +131,15 @@ def read_archive(data):
         with tempfile.TemporaryDirectory() as d:
             a = Path(d) / "a.lha"
             a.write_bytes(data)
-            names = mkindex.archive_list(a)
+            try:
+                names = mkindex.archive_list(a)
+            except FileNotFoundError:
+                raise ValueError("an LHA archive is read with the lha command (lhasa), which is not "
+                                 "installed here") from None
             files = [n for n in names if not n.endswith("/")]
             heads = review.member_heads(a, files)
             links = mkindex.archive_links(a)
-            return "lha", names, heads, {}, links
+            return "lha", names, heads, lha_sizes(a), links
     raise ValueError("neither a ZIP nor an LHA archive")
 
 
@@ -177,8 +198,10 @@ def check(m, manifest_name, data, archive_name, url=None):
     try:
         akind, names, heads, sizes, links = read_archive(data)
     except Exception as exc:
+        lha_missing = "lhasa" in str(exc)
         rep.add(f"the archive cannot be read: {exc}", archive_name,
-                "upload a ZIP (or LHA) archive; apkg reads no other format")
+                "install lhasa (Homebrew, apt, dnf: lhasa; Windows: lhasa.exe) and run the check again"
+                if lha_missing else "upload a ZIP (or LHA) archive; apkg reads no other format")
         return rep
     nameset = set(names)
     rep.facts["members"] = len(names)

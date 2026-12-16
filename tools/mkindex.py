@@ -186,6 +186,8 @@ def check_config(m):
             # The length rule of [launch] does not apply here.
             why = launch_path_problem(x[:LAUNCH_PATH_MAX])
         if why:
+            if m.get("kind") == SYSTEM_KIND:
+                why = why.replace("relative to the drawer", "relative to the system volume, without SYS:")
             problems.append(f"config[{i}]: {why}")
         elif x.lower() in seen:
             problems.append(f"config[{i}]: {x!r} is named twice (AROS compares names without case)")

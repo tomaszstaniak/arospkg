@@ -7,6 +7,8 @@ on:
             "tools/make-apkg-pack.py", "tools/ci_check_index.py", "tests/test_ci_check.py",
             "tools/publish_index.py", "tests/test_publish_index.py",
             "tests/test_apkg_pack*.py", "tests/test_publish_github.py",
+            "tools/package_check.py", "tools/review.py", "tools/catalogue_media.py",
+            "tests/test_package_check.py",
             ".github/workflows/apkg-pack.yml"]
   pull_request:
   workflow_dispatch:
@@ -31,6 +33,7 @@ jobs:
       - run: python tests/test_publish_index.py
         if: runner.os != 'Windows'
       - run: python tests/test_apkg_pack.py
+      - run: python tests/test_package_check.py
       # The stand-in gh is a POSIX script; submit --pr is not tested on Windows.
       - run: python tests/test_publish_github.py
         if: runner.os != 'Windows'

@@ -36,9 +36,11 @@ import hashlib
 import io
 import os
 import re
+import ssl
 import sys
 import tempfile
 import tomllib
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -546,8 +548,20 @@ def fetch(url, local):
     if local:
         return Path(local).read_bytes()
     req = urllib.request.Request(url, headers={"User-Agent": "apkg-pack"})
-    with urllib.request.urlopen(req, timeout=120) as r:
-        data = r.read(DOWNLOAD_MAX + 1)
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            data = r.read(DOWNLOAD_MAX + 1)
+    except urllib.error.HTTPError as exc:
+        fail(f"{url}: the server answered {exc.code} {exc.reason}; upload the archive there first")
+    except urllib.error.URLError as exc:
+        why = exc.reason
+        hint = ""
+        if isinstance(why, ssl.SSLCertVerificationError):
+            hint = ("; on macOS with Python from python.org, run 'Install Certificates.command' "
+                    "in its Applications folder once")
+        fail(f"{url}: cannot be downloaded: {why}{hint}")
+    except (OSError, TimeoutError) as exc:
+        fail(f"{url}: cannot be downloaded: {exc}")
     if len(data) > DOWNLOAD_MAX:
         fail(f"{url}: larger than the {DOWNLOAD_MAX} bytes the client downloads")
     return data

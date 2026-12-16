@@ -4,7 +4,7 @@ the numbered report and the installation preview; the catalogue's own
 check (ci_check_index.py) giving the same verdict, refusing a system
 package nobody reviewed, and mkindex.py leaving system packages out of the
 files apkg 0.8 reads. Host only."""
-import hashlib, io, json, subprocess, sys, tempfile, zipfile
+import hashlib, io, json, os, shutil, struct, subprocess, sys, tempfile, zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
@@ -88,6 +88,36 @@ with tempfile.TemporaryDirectory() as d:
     if code == 0 or "no program for x86_64" not in out:
         fails.append(f"application built for another CPU: {out}")
 
+    # A system path in config is relative to the system volume, and the fix says so.
+    (d / "abs.toml").write_text(toml({**SYS_M, "config": ["SYS:Prefs/Env-Archive/SYS/Tool.prefs"]}))
+    code, out = run("check", "--manifest", d / "abs.toml", d / "sys.zip")
+    if code == 0 or "relative to the system volume, without SYS:" not in out or "relative to the drawer" in out:
+        fails.append(f"config naming SYS: in a system package: {out}")
+
+    # An existing LHA archive (as on AROS Archives or Aminet), no manifest
+    # inside: its members, their unpacked sizes, and a clear word when the
+    # lha command (lhasa) is missing.
+    def lha(members):
+        out = b""
+        dos = ((2026 - 1980) << 25) | (1 << 21) | (1 << 16)  # 2026-01-01 00:00
+        for name, data in members:
+            body = (b"-lh0-" + struct.pack("<III", len(data), len(data), dos) + bytes([0x20, 1, len(name)])
+                    + name + struct.pack("<H", 0) + b"A" + struct.pack("<H", 0))
+            out += bytes([len(body), sum(body) & 0xFF]) + body + data
+        return out + b"\0"
+    (d / "app.lha").write_bytes(lha([(b"Demo/Demo", elf()), (b"Demo/ReadMe", b"hi\n"),
+                                     (b"Demo.info", b"icon")]))
+    if shutil.which("lha"):
+        code, out = run("check", "--manifest", d / "app.toml", d / "app.lha")
+        if code or "SYS:Packages/demo/Demo/ReadMe" not in out or f"2 files, {64 + 3} bytes unpacked" not in out:
+            fails.append(f"application in an LHA archive: {code} {out}")
+    else:
+        print("note: lha (lhasa) is not installed; the LHA listing was not tested")
+    r = subprocess.run(PACK + ["check", "--manifest", str(d / "app.toml"), str(d / "app.lha")],
+                       capture_output=True, text=True, env={**os.environ, "PATH": str(d / "no-such-dir")})
+    if r.returncode == 0 or "install lhasa" not in r.stdout:
+        fails.append(f"an LHA without lhasa: {r.stdout}{r.stderr}")
+
     # submit --manifest: the catalogue entry from the separate manifest.
     index = d / "index"
     (index / "manifests").mkdir(parents=True)
@@ -107,6 +137,11 @@ with tempfile.TemporaryDirectory() as d:
                     "--use-local-copy", d / "sys.zip", "--index", index, "--dry-run")
     if code == 0 or "not submitted" not in out:
         fails.append(f"submit of a manifest with problems: {out}")
+    # An address that cannot be downloaded: one line that says so, no traceback.
+    code, out = run("submit", "https://127.0.0.1:9/sys.zip", "--manifest", d / "sys.toml", "--index", index,
+                    "--dry-run")
+    if code == 0 or "cannot be downloaded" not in out or "Traceback" in out:
+        fails.append(f"submit of an address that cannot be downloaded: {out}")
 
     # The catalogue: system packages are not in the files apkg 0.8 reads.
     (index / "manifests/demo.x86_64.v11.toml").write_text(toml({
