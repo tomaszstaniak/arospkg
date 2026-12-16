@@ -246,6 +246,11 @@ def scenario(src, work):
               "a listed unsupported manifest is a warning")
         check(summary.is_file() and "| x86_64-aros-v1-native | published | 0 | 4 |" in summary.read_text(),
               "the run summary has the table of counts")
+        tags = subprocess.run(["git", "-C", str(remote), "for-each-ref", "--format=%(refname:short) %(objectname)",
+                               "refs/tags/channel-*"], capture_output=True, text=True).stdout.split()
+        head = subprocess.run(["git", "-C", str(remote), "rev-parse", "channel"], capture_output=True,
+                              text=True).stdout.strip()
+        check(len(tags) == 2 and tags[1] == head, f"the published commit has a channel-* tag: {tags}")
 
         # 2. Unavailable: alpha revision 2, its server answers 503.
         manifest(index, "alpha", 2, app_zip("alpha", b"alpha2"), srv)

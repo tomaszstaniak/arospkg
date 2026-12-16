@@ -21,6 +21,9 @@ publication: signed snapshots need no history, and every one is kept for
 --keep-snapshots publications, with the upstream/ parts their entries
 name, so a reader that saw the previous `current` (the raw file server
 caches it for minutes) still finds its snapshot and can install from it.
+Every published commit also gets a tag, channel-YYYYMMDD-HHMMSS (UTC), so
+that it stays reachable after the branch moves on: a distribution pins the
+state of the catalogue it is built from by that commit.
 The push names the commit it replaces (--force-with-lease), so a run that
 started from an older branch is refused rather than replacing a newer
 channel; only this workflow writes the branch, one run at a time.
@@ -58,6 +61,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -307,6 +311,14 @@ def main():
                 raise SystemExit(f"channel push refused ({a.branch} moved since this run read it); "
                                  "the next run publishes from the newer branch")
             print(f"published the AROS Packages channels on {a.branch}", flush=True)
+            tag = "channel-" + time.strftime("%Y%m%d-%H%M%S", time.gmtime())
+            commit = git(out, "rev-parse", "HEAD").stdout.strip()
+            t = git(out, "push", "--porcelain", push_url, f"{commit}:refs/tags/{tag}", check=False, env=env)
+            if t.returncode:
+                print(f"::warning::the tag {tag} for {commit} could not be pushed; that state of the channels "
+                      "is not kept once the branch moves on", flush=True)
+            else:
+                print(f"tagged it {tag} ({commit})", flush=True)
         if summary_file:
             Path(summary_file).open("a").write(step_summary(report, {}, [], pushed))
         if r.returncode == mkchannel.PUBLISH_BUT_FAIL:
