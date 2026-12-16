@@ -6,13 +6,13 @@ You do not build anything for apkg 0.9 and you do not run a channel of your own.
 
 You host the ZIP and nothing else. Nobody copies it to another server. apkg 0.9 downloads your ZIP from your address, checks its size and SHA-256, and builds the signed package from it on the user's computer. The catalogue publishes only the signature and a few small files that say which file of your ZIP goes where. If the bytes at your address change or disappear, apkg refuses to install that version and says why.
 
-You need Python 3.11 or later and [apkg-pack 0.3.0-rc1](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-pack-v0.3.0-rc1/apkg-pack-0.3.0-rc1.pyz) or newer ([checksums](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-pack-v0.3.0-rc1/SHA256SUMS), [release notes](https://github.com/tomaszstaniak/arospkg/releases/tag/apkg-pack-v0.3.0-rc1)); the release also has a short README and the Eleven example below as `eleven.toml`. Submitting with `--pr` also needs Git and the GitHub CLI.
+You need Python 3.11 or later and [apkg-pack 0.3.0-rc1](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-pack-v0.3.0-rc1/apkg-pack-0.3.0-rc1.pyz) or newer ([checksums](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-pack-v0.3.0-rc1/SHA256SUMS), [release notes](https://github.com/tomaszstaniak/arospkg/releases/tag/apkg-pack-v0.3.0-rc1)). The release includes a README and two sample manifests. Submitting with `--pr` also needs Git and the GitHub CLI.
 
 ## 1. Prepare
 
 Upload the archive to an HTTPS address that will always return the same bytes, and keep it there for as long as people may install that version. A new release gets a new file name or a new address. The same ZIP can serve AROS Archives, Aminet and apkg. An LHA archive works too, up to 64 MiB; a ZIP may be up to 1 GiB.
 
-Then write the manifest, for example `eleven.toml`. Keep it with your project, not in the archive. An application:
+Keep the manifest alongside your project files, outside the archive. Start with [example-app.toml](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-pack-v0.3.0-rc1/example-app.toml) for an application in its own drawer.
 
 <!-- validate: none -->
 ```toml
@@ -35,20 +35,24 @@ type = "library"
 id   = "muimaster.library"
 ```
 
-A system package, whose files go into the system itself:
+Use [example-system.toml](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-pack-v0.3.0-rc1/example-system.toml) for files installed relative to `SYS:`. The following commands use this example. Substitute your own package ID, paths and archive URL.
 
 <!-- validate: none -->
 ```toml
-id              = "eleven"
-version         = "0.7"
+# Paths are relative to SYS:. Include both files in the archive.
+# System/MyTool/MyTool
+# Prefs/Env-Archive/MyTool.prefs
+id              = "mytool"
+version         = "1.0"
 revision        = 1
-summary         = "Run ABIv0/ABIv11 software on mainline AROS"
-category        = "emulation"
+summary         = "Display a system status report"
+category        = "utility/misc"
 arch            = "x86_64"
 abi             = "v1"
 kind            = "system"
+depends         = []
 depends_checked = true
-config          = ["Prefs/Env-Archive/SYS/Packages/EmuV0", "Prefs/Env-Archive/SYS/Packages/EmuV11"]
+config          = ["Prefs/Env-Archive/MyTool.prefs"]
 ```
 
 Do not write `url`, `size`, `sha256` or `status`. The tools measure the archive and fill them in. The [metadata reference](metadata.md) explains every field.
@@ -66,7 +70,7 @@ The check reads the CPU from the programs. It cannot see the ABI, so take it fro
 ## 2. Check
 
 ```text
-python3 apkg-pack.pyz check --manifest eleven.toml eleven.x86_64-aros-202612.zip
+python3 apkg-pack-0.3.0-rc1.pyz check --manifest example-system.toml mytool-1.0.x86_64-aros-v1.zip
 ```
 
 The check works offline. It prints the archive's size and SHA-256, every problem with a number, where it is and how to fix it, and a preview of where each file will be installed. For an application the paths start with `SYS:Packages/<id>/`. For a system package they are paths on the system volume, such as `SYS:C/` or `SYS:Prefs/Env-Archive/` (`ENVARC:`). `--list` shows every path instead of the first ones.
@@ -78,7 +82,7 @@ Fix what it reports and run it again until it ends with `ok`. A clean check is n
 Look at the submission first. Nothing is written or sent:
 
 ```text
-python3 apkg-pack.pyz submit https://example.org/eleven.x86_64-aros-202612.zip --manifest eleven.toml --dry-run
+python3 apkg-pack-0.3.0-rc1.pyz submit https://example.org/mytool-1.0.x86_64-aros-v1.zip --manifest example-system.toml --dry-run
 ```
 
 `submit` downloads the archive from the address, checks it against the manifest again, and shows the catalogue entry it would add and the pull request it would open: the branch, the title and the text. A dry run needs Git, nothing else.
@@ -86,7 +90,7 @@ python3 apkg-pack.pyz submit https://example.org/eleven.x86_64-aros-202612.zip -
 When it looks right, open the pull request:
 
 ```text
-python3 apkg-pack.pyz submit https://example.org/eleven.x86_64-aros-202612.zip --manifest eleven.toml --pr
+python3 apkg-pack-0.3.0-rc1.pyz submit https://example.org/mytool-1.0.x86_64-aros-v1.zip --manifest example-system.toml --pr
 ```
 
 It uses your GitHub login and a fork when you cannot push to the catalogue. Without the GitHub CLI, attach the dry run's output to an issue instead.
@@ -98,7 +102,7 @@ The pull request is checked automatically with the same rules as your local chec
 Use `kind = "system"` only for files that must go into the system itself: libraries, commands, preferences. Everything else is an application in its own drawer, which is easier to install and to remove.
 
 - **Layout.** The top of the archive stands for the system volume. `C/Foo` in the archive is installed as `SYS:C/Foo`. If the system tree is a drawer inside the archive, name it with `subdir`; other files at the top, such as a ReadMe, are then not installed. `icon` and `[launch]` do not apply.
-- **Your own paths.** Each file belongs to one package. A file that another system package lists, `aros-base` included, is a conflict: apkg refuses the whole installation and names the file, also with `--takeover`. Do not ship files the system already has, such as `S/Package-Startup` at the top or a library from `Libs/`. Put your files in a drawer of your own, for example `System/Eleven/`, and add one entry `Prefs/Env-Archive/SYS/Packages/<name>` that holds that drawer's path. At every start `S:Startup-Sequence` changes to that drawer and runs its `S/Package-Startup`. Drawers are shared: two packages may put files into the same drawer.
+- **Your own paths.** Each file belongs to one package. A file that another system package lists, `aros-base` included, is a conflict: apkg refuses the whole installation and names the file, also with `--takeover`. Do not ship files the system already has, such as `S/Package-Startup` at the top or a library from `Libs/`. Put your files in a drawer of your own, for example `System/MyTool/`, and add one entry `Prefs/Env-Archive/SYS/Packages/<name>` that holds that drawer's path. At every start `S:Startup-Sequence` changes to that drawer and runs its `S/Package-Startup`. Drawers are shared: two packages may put files into the same drawer.
 - **Configuration.** List in `config` the files a person may edit, relative to the system volume. An update keeps an edited copy and replaces the others. Files a person adds beside yours are never touched.
 - **Paths.** Every path is printable ASCII, at most 32 drawers deep. `db` and `.pkg` at the top, and names starting with `.apkg` or `.pkgold`, belong to apkg. The check refuses them.
 - **Other CPUs.** A system tree may hold files for another CPU, for example i386 libraries for an ABIv0 layer. The check reports them and does not refuse them.
@@ -110,7 +114,7 @@ Use `kind = "system"` only for files that must go into the system itself: librar
 Only apkg 0.9 installs a system package, and it never changes the `SYS:` it is running from. PkgManager does not install system packages yet. A person installs yours with apkg from the AROS boot medium, with the installed disk attached, here as `DH0:`. If the boot medium has no apkg 0.9, its `apkg` command can be run from any other drawer, for example `RAM:`. For mainline AROS x86_64 the command is:
 
 ```text
-apkg channel-update DH0: https://raw.githubusercontent.com/tomaszstaniak/arospkg-index/channel/x86_64-aros-v1-native/ 091dcba5ce29888f9f28970319dac1df eleven --policy policy.json --target x86_64-aros-v1-native --yes
+apkg channel-update DH0: https://raw.githubusercontent.com/tomaszstaniak/arospkg-index/channel/x86_64-aros-v1-native/ 091dcba5ce29888f9f28970319dac1df mytool --policy policy.json --target x86_64-aros-v1-native --yes
 ```
 
 `policy.json` is the trust policy of AROS Packages, published at `https://raw.githubusercontent.com/tomaszstaniak/arospkg-index/channel/policy.json`. The channel ids of the other systems are in `channels.json` beside it.
@@ -123,10 +127,10 @@ apkg channel-update DH0: https://raw.githubusercontent.com/tomaszstaniak/arospkg
 
 ```text
 apkg init RAM:Mirror-Root x86_64-aros-v1-native policy.json --yes
-apkg channel-mirror RAM:Mirror-Root https://raw.githubusercontent.com/tomaszstaniak/arospkg-index/channel/x86_64-aros-v1-native/ 091dcba5ce29888f9f28970319dac1df eleven Work:Eleven-Mirror
+apkg channel-mirror RAM:Mirror-Root https://raw.githubusercontent.com/tomaszstaniak/arospkg-index/channel/x86_64-aros-v1-native/ 091dcba5ce29888f9f28970319dac1df mytool Work:MyTool-Mirror
 ```
 
-After the restart from the boot medium, use `Work:Eleven-Mirror` in place of the address in `channel-update`.
+After the restart from the boot medium, use `Work:MyTool-Mirror` in place of the address in `channel-update`.
 
 ## The next release
 
