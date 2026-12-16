@@ -285,6 +285,20 @@ def scenario(a, src, engine, work, base):
         else:
             print(f"{m['id']}: installed from the {target} channel")
 
+    # The archive apkg wrote from the author's archive is the one
+    # tools/upstream-pkg.py writes, byte for byte (offline copies, tests).
+    for cached in sorted((work / "roots").glob("*.apkg-archives/*.pkg")):
+        up = endpoint / "upstream" / cached.stem
+        doc = json.loads((up / "upstream.json").read_text())
+        archive = uploads / doc["source"]["url"].rsplit("/", 1)[-1]
+        written = work / f"upstream-pkg-{cached.stem}.pkg"
+        r = run(sys.executable, HERE / "tools/upstream-pkg.py", up, archive, written, ok=False)
+        if r.returncode or written.read_bytes() != cached.read_bytes():
+            fails.append(f"upstream-pkg.py {cached.stem}: not the archive apkg wrote: {r.stdout}{r.stderr}")
+        else:
+            print(f"upstream-pkg.py writes the archive apkg wrote: {cached.stem}")
+        written.unlink(missing_ok=True)
+
     # 4. A root that trusts only the application authority refuses the
     # system package: application publishers have no system permission.
     narrow = work / "roots/Narrow"

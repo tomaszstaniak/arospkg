@@ -479,9 +479,10 @@ def upstream_parts(m, pkg, archive, tree, into):
     return extras, extra_bytes
 
 
-def rebuild_digest(up, archive, work):
+def rebuild_digest(up, archive, work, sink=None):
     """(size, sha256) of the PKG/1 archive written again from upstream/<sha>/
-    `up` and the author's archive alone, as apkg 0.9 writes it."""
+    `up` and the author's archive alone, as apkg 0.9 writes it. With `sink`
+    (a binary file), the archive's bytes are written there too."""
     doc = json.loads((up / "upstream.json").read_text())
     if doc.get("format") != UPSTREAM_FORMAT:
         raise RuntimeError("upstream.json: unknown format")
@@ -495,7 +496,15 @@ def rebuild_digest(up, archive, work):
         readable(tree)
     descriptor = (up / "descriptor.json").read_bytes()
     signature = (up / "signature.json").read_bytes()
-    h = hashlib.sha256()
+    digest = hashlib.sha256()
+
+    class Both:
+        @staticmethod
+        def update(data):
+            digest.update(data)
+            if sink:
+                sink.write(data)
+    h = Both
     total = 8 + 24 + len(descriptor) + 23 + len(signature) + sum(81 + int(o["size"]) for o in doc["objects"])
     h.update(b"PKG\1" + total.to_bytes(4, "big"))
     for name, data in (("descriptor.json", descriptor), ("signature.json", signature)):
@@ -517,7 +526,7 @@ def rebuild_digest(up, archive, work):
     finally:
         if z:
             z.close()
-    return total, h.hexdigest()
+    return total, digest.hexdigest()
 
 
 def build_pkg(m, archive, work, engine_source, engine, key, authority):
