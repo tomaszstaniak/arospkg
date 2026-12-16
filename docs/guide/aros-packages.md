@@ -132,4 +132,6 @@ After the restart from the boot medium, use `Work:Eleven-Mirror` in place of the
 
 Upload the new archive under a new address. Change `version`, or raise `revision` for a rebuild of the same version, and submit again. Different bytes under a published version and revision are refused. A system package also waits for its review.
 
+An application's drawer must not hold programs for another CPU (an m68k or PowerPC build beside the AROS one, original Amiga game files that are programs), and every installed name must be printable ASCII without `\`. `apkg-pack check` names such members. Remove or rename them in your next archive. Until then a maintainer can leave exactly those members out of the signed package in the catalogue's `aros-packages.toml` (`[[leave_out]]`, for that archive's SHA-256), when the program works without them; every other file is installed with your bytes. A name that is not UTF-8 is read there as Latin-1, the AROS character set.
+
 If the new archive cannot be downloaded, its bytes differ from the manifest, or it cannot be built, the channel keeps the version it already has and the maintainers see the reason in the publication run. A version leaves the channel only when a newer one replaces it or a maintainer withdraws it in the catalogue's `aros-packages.toml`.

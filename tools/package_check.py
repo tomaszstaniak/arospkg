@@ -250,6 +250,20 @@ def check(m, manifest_name, data, archive_name, url=None):
                                  "this package reaches apkg 0.8 only until they are removed")
         else:
             rep.notes.append(f"CPU: {detail}")
+    # Names apkg 0.9 cannot carry (apkg 0.8 installs them as they are).
+    # Shown as mkindex.member_text reads them: UTF-8, else Latin-1.
+    shown = {n: n for n in names}
+    if akind == "zip":
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            shown = {i.filename: mkindex.member_text(mkindex.zip_stored_name(i)) for i in z.infolist()}
+    odd = sorted({shown.get(n, n).rstrip("/") for n in mkindex.installed_members(author, nameset).values()
+                  if mkindex.engine_name_problem(shown.get(n, n))})
+    if odd:
+        rep.notes.append(f"{len(odd)} member name(s) apkg 0.9 cannot carry ("
+                         + mkindex.engine_name_problem(odd[0]) + "): "
+                         + ", ".join(repr(n) for n in odd[:4]) + (", ..." if len(odd) > 4 else "")
+                         + "; rename them in the archive, or this package reaches apkg 0.8 only until the "
+                         "catalogue leaves them out (aros-packages.toml, [[leave_out]])")
     rep.notes.append("ABI: not visible in the files; make sure the programs were built for ABI "
                      f"{abi} ({TARGETS.get((arch, abi), ('?',))[0]})")
 

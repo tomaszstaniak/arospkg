@@ -23,6 +23,11 @@ publication after another:
                and the next run returns to the manifests without downloads
   damaged      a published entry whose parts are damaged and cannot be
                built again: nothing is pushed
+  atomic       the branch and its tag are one push: a refused tag leaves
+               the branch where it was, a refused branch gets no tag
+
+and, alone, fetch(), the rules of aros-packages.toml and how [[leave_out]]
+reads a member's stored name.
 
 Nothing here signs with a real key or publishes anything. Exit 1 on any
 failure.
@@ -176,6 +181,56 @@ def unit_tests(work):
         check(False, "load_rules refuses a bad sha256 and an unknown target")
     except ValueError as exc:
         check("sha256" in str(exc) and "target" in str(exc), "load_rules names a bad sha256 and an unknown target")
+    sha = "0" * 64
+    for body, what in [
+            ('paths = []', "an empty paths list"),
+            ('paths = ["/Abs"]', "a path with a leading '/'"),
+            ('paths = ["A/../B"]', "a '..' component"),
+            ('paths = ["A", "A"]', "a path listed twice"),
+            ('paths = ["A"]\nextra = 1', "an unknown key")]:
+        (idx / "aros-packages.toml").write_text(f'[[leave_out]]\nmanifest = "a.toml"\nsha256 = "{sha}"\n'
+                                                f'{body}\nreason = "x"\n')
+        try:
+            mkchannel.load_all_rules(idx)
+            check(False, f"load_all_rules refuses {what}")
+        except ValueError as exc:
+            check("[[leave_out]] 1" in str(exc), f"load_all_rules refuses {what}")
+    (idx / "aros-packages.toml").write_text(
+        f'[[unsupported]]\nmanifest = "a.toml"\nsha256 = "{sha}"\nreason = "x"\n'
+        f'[[leave_out]]\nmanifest = "a.toml"\nsha256 = "{sha}"\npaths = ["A/B"]\nreason = "x"\n')
+    try:
+        mkchannel.load_all_rules(idx)
+        check(False, "load_all_rules refuses an archive both unsupported and with members left out")
+    except ValueError as exc:
+        check("unsupported" in str(exc), "load_all_rules refuses an archive both unsupported and with members left out")
+    (idx / "aros-packages.toml").write_text(
+        f'[[leave_out]]\nmanifest = "a.toml"\nsha256 = "{sha}"\n'
+        'paths = ["A/B_68k", "A/Catalogs/\u00edslenska", "A/catal\u00e0\\\\x.catalog"]\nreason = " x "\n')
+    _, _, leave = mkchannel.load_all_rules(idx)
+    check(leave == {("a.toml", sha): (("A/B_68k", "A/Catalogs/\u00edslenska", "A/catal\u00e0\\x.catalog"), "x")},
+          f"load_all_rules reads [[leave_out]], paths sorted: {leave}")
+    check(mkchannel.load_rules(idx) == ({}, {}), "load_rules still answers (unsupported, withdrawn)")
+
+    # One mapping of stored names to text: UTF-8 when the bytes are UTF-8,
+    # otherwise Latin-1, byte for byte (never ZIP's CP437 default).
+    check(mkchannel.member_text(b"A/\xc3\xadslenska") == "A/\u00edslenska", "member_text: UTF-8 bytes read as UTF-8")
+    check(mkchannel.member_text(b"A/\xedslenska") == "A/\u00edslenska", "member_text: other bytes read as Latin-1")
+    # The bytes SkandalfoClock's ZIP stores for its Catalan catalog, which
+    # zipfile shows as CP437 ("catal\u00df\u00bd...").
+    check(mkchannel.member_text(b"C/catal\xe1\xabx.catalog") == "C/catal\u00e1\u00abx.catalog",
+          "member_text: E1 AB (not UTF-8) is Latin-1 \u00e1\u00ab")
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z:
+        z.writestr("Plain/ReadMe", b"r")
+        z.writestr("Plain/\u00edslenska.ct", b"u")            # zipfile stores it as UTF-8, flagged
+    raw = b.getvalue().replace(b"Plain/ReadMe", b"Plain/\xedeadMe")   # a Latin-1 name, unflagged
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        names = [mkchannel.member_text(mkchannel.zip_stored_name(i)) for i in z.infolist()]
+    check(names == ["Plain/\u00edeadMe", "Plain/\u00edslenska.ct"],
+          f"zip_stored_name: the stored bytes of a flagged and an unflagged name: {names}")
+    check(mkchannel.left_out_by("A/Catalogs/\u00edslenska/x.catalog", ("A/Catalogs/\u00edslenska",)) ==
+          "A/Catalogs/\u00edslenska" and mkchannel.left_out_by("A/Catalogs/\u00edslenskaX", ("A/Catalogs/\u00edslenska",))
+          is None, "left_out_by: a drawer covers what is in it, not a name it begins")
 
 
 def main():
@@ -347,6 +402,33 @@ def scenario(src, work):
         code, out = publish()
         state, seq, _ = channel_state(remote, work)
         check(code == 0 and state.get("delta") == 2, f"delta revision 2 replaces the damaged entry: {state}")
+
+        # 9. Atomic: the branch and its tag are one push. A remote that
+        # refuses the tag keeps the branch as it was; one that refuses the
+        # branch gets no tag; then both arrive together.
+        def tags():
+            return subprocess.run(["git", "-C", str(remote), "tag", "-l", "channel-*"], capture_output=True,
+                                  text=True).stdout.split()
+        hook = remote / "hooks" / "update"
+        # A global core.hooksPath would hide the repository's own hooks.
+        subprocess.run(["git", "-C", str(remote), "config", "core.hooksPath", str(remote / "hooks")], check=True)
+        for refused, rev in (("refs/tags/", 3), ("refs/heads/", 4)):
+            hook.write_text(f'#!/bin/sh\ncase "$1" in {refused}*) echo "refused by test" >&2; exit 1;; esac\n')
+            hook.chmod(0o755)
+            before, before_tags = tip(), tags()
+            manifest(index, "delta", rev, app_zip("delta", b"delta%d" % rev), srv)
+            code, out = publish()
+            check(code != 0 and before == tip() and before_tags == tags() and "nothing pushed" in out,
+                  f"a remote that refuses {refused}... changes neither the branch nor the tags")
+        hook.unlink()
+        before_tags = tags()
+        code, out = publish()
+        state, seq, _ = channel_state(remote, work)
+        new = sorted(set(tags()) - set(before_tags))
+        tagged = subprocess.run(["git", "-C", str(remote), "rev-parse", f"{new[0]}^{{commit}}"], capture_output=True,
+                                text=True).stdout if new else ""
+        check(code == 0 and state.get("delta") == 4 and len(new) == 1 and tagged == tip(),
+              f"then the branch and one new tag arrive together: {new}")
     finally:
         srv.close()
 

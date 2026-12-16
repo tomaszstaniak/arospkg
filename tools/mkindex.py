@@ -590,6 +590,35 @@ def archive_names(path):
     return set(archive_list(path))
 
 
+def member_text(raw):
+    """A member name as an archive stores it (bytes), as text: UTF-8 when
+    the bytes are valid UTF-8, otherwise Latin-1 (ISO-8859-1, the AROS file
+    name character set), one character per byte. ZIP's CP437 default for a
+    name without the UTF-8 flag is not used: Amiga and AROS packers write
+    Latin-1. aros-packages.toml's [[leave_out]] names members this way."""
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw.decode("latin-1")
+
+
+def zip_stored_name(info):
+    """The bytes a ZIP member's name is stored as. zipfile decodes a name
+    without the UTF-8 flag as CP437, which maps every byte, so encoding it
+    again gives the stored bytes back."""
+    if info.flag_bits & 0x800:
+        return info.orig_filename.encode("utf-8")
+    return info.orig_filename.encode("cp437")
+
+
+def engine_name_problem(name):
+    """Why apkg 0.9 cannot carry a member of this name, or None: it takes
+    printable ASCII without '\\' and ':' (apkg-fusion ak_valid_path)."""
+    if any(not (32 <= ord(c) <= 126) or c in '\\:"' for c in name):
+        return "apkg 0.9 carries names of printable ASCII only, without \\, : or \""
+    return None
+
+
 def archive_list(path):
     """Member names in a ZIP or an LHA, in archive order, duplicates kept:
     the review needs to see a name stored twice, which a set hides.

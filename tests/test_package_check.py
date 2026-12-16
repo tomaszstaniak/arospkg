@@ -64,6 +64,19 @@ with tempfile.TemporaryDirectory() as d:
     if code or "SYS:Packages/demo/Demo/ReadMe" not in out or "SYS:Packages/demo/Demo.info" not in out:
         fails.append(f"application: {code} {out}")
 
+    # A member stored with a Latin-1 name (no UTF-8 flag), as Amiga packers
+    # write them: apkg 0.8 installs it, apkg 0.9 cannot carry it, and the
+    # report shows the name read as Latin-1, not as ZIP's CP437 default.
+    latin = APP.replace(b"Demo/ReadMe", b"Demo/R\xe9adMe")
+    (d / "latin.zip").write_bytes(latin)
+    code, out = run("check", "--manifest", d / "app.toml", d / "latin.zip")
+    if code or "1 member name(s) apkg 0.9 cannot carry" not in out or "'Demo/R\u00e9adMe'" not in out \
+            or "[[leave_out]]" not in out:
+        fails.append(f"a Latin-1 member name: a note naming it as Latin-1, no problem: {code} {out}")
+    code, out = run("check", "--manifest", d / "app.toml", d / "app.zip")
+    if "cannot carry" in out:
+        fails.append(f"ASCII names need no note: {out}")
+
     # Every problem numbered, with where and how to fix it.
     bad = {**SYS_M, "id": "SysTool", "abi": "v11", "arch": "aarch64", "icon": "x.info",
            "config": ["Prefs/Env-Archive/SYS/Missing.prefs", "C/"], "sha256": "0" * 64}

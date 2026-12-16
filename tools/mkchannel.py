@@ -91,6 +91,29 @@ an approved manifest that does not become a new entry:
   missing      a published package without an approved manifest and not
                withdrawn: kept, an error.
 
+Members of an author's archive apkg 0.9 cannot carry, when the rest is a
+working package (a program for another CPU beside the AROS one, original
+game files for an Amiga, a name outside printable ASCII), are left out of
+the signed archive by [[leave_out]] in aros-packages.toml: the manifest, its
+archive's SHA-256, the exact paths and the reason. Each path names a member
+as the archive stores it, from the archive's top, a file or a drawer (with
+everything in it); a path the archive does not hold fails the build, and a
+new archive needs the rule again. Nothing else changes: every other file is
+signed with its own bytes, and apkg 0.9 rebuilds the archive from the
+author's as before (the left-out members are simply not named). The rule is
+part of what an entry is built from, so changing it builds the entry again,
+and sources.json lists the paths left out. Every run names such entries.
+
+Names are compared as text, as mkindex.member_text reads a stored name:
+UTF-8 when the bytes are valid UTF-8, otherwise Latin-1 (ISO-8859-1, the
+AROS file name character set), one character per byte; ZIP's CP437 default
+is not used, as Amiga and AROS packers write Latin-1. A member stored with
+the byte E0 is written with the character U+00E0 in the rule (in TOML the
+character itself or "\\u00e0"; a backslash in a name is "\\\\"). apkg 0.9
+carries printable ASCII names only (no backslash), so such a member can only
+be left out, never renamed: a renamed catalog or data file is not the one
+the program looks for.
+
 Exit 0 when everything was published; 10 (PUBLISH_BUT_FAIL) when the
 channels are complete and consistent and may be published, but an error
 above needs a maintainer; anything else: publish nothing.
@@ -159,15 +182,34 @@ class Mismatch(Exception):
 def load_rules(index):
     """({(manifest, sha256): reason}, {(target, id): reason}) from the
     catalogue's aros-packages.toml. ValueError names every problem."""
+    unsupported, withdrawn, _ = load_all_rules(index)
+    return unsupported, withdrawn
+
+
+def leave_out_path_problem(p):
+    """Why `p` cannot be a [[leave_out]] path, or None."""
+    if not isinstance(p, str) or not p:
+        return "a path is a non-empty string"
+    if p.startswith("/") or p.endswith("/") or "\0" in p:
+        return f"{p!r}: a path from the archive's top, without a leading or trailing '/'"
+    if any(c in ("", ".", "..") for c in p.split("/")):
+        return f"{p!r}: no empty, '.' or '..' component"
+    return None
+
+
+def load_all_rules(index):
+    """(unsupported, withdrawn, leave_out) from the catalogue's
+    aros-packages.toml; leave_out is {(manifest, sha256): (paths, reason)}.
+    ValueError names every problem."""
     f = index / RULES
     if not f.is_file():
-        return {}, {}
+        return {}, {}, {}
     try:
         data = tomllib.loads(f.read_text(encoding="utf-8"))
     except Exception as exc:
         raise ValueError(f"{RULES}: unparseable: {exc}")
-    bad, unsupported, withdrawn = [], {}, {}
-    for k in sorted(set(data) - {"unsupported", "withdrawn"}):
+    bad, unsupported, withdrawn, leave_out = [], {}, {}, {}
+    for k in sorted(set(data) - {"unsupported", "withdrawn", "leave_out"}):
         bad.append(f"{RULES}: unknown table {k}")
     for n, row in enumerate(data.get("unsupported", []), 1):
         where = f"{RULES}: [[unsupported]] {n}"
@@ -199,9 +241,33 @@ def load_rules(index):
             bad.append(f"{where}: listed twice")
         else:
             withdrawn[(row["target"], row["id"])] = row["reason"].strip()
+    for n, row in enumerate(data.get("leave_out", []), 1):
+        where = f"{RULES}: [[leave_out]] {n}"
+        if not isinstance(row, dict) or set(row) != {"manifest", "sha256", "paths", "reason"}:
+            bad.append(f"{where}: needs manifest, sha256, paths and reason, nothing else")
+            continue
+        paths = row["paths"]
+        if not isinstance(row["manifest"], str) or not re.fullmatch(r"[A-Za-z0-9._+-]+\.toml", row["manifest"]):
+            bad.append(f"{where}: manifest is a file name in manifests/")
+        elif not isinstance(row["sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", row["sha256"]):
+            bad.append(f"{where}: sha256 is the archive's SHA-256, 64 lowercase hex digits")
+        elif not isinstance(paths, list) or not paths:
+            bad.append(f"{where}: paths lists the members left out")
+        elif any(leave_out_path_problem(p) for p in paths):
+            bad.append(f"{where}: " + "; ".join(filter(None, map(leave_out_path_problem, paths))))
+        elif len(set(paths)) != len(paths):
+            bad.append(f"{where}: a path is listed twice")
+        elif not isinstance(row["reason"], str) or not row["reason"].strip():
+            bad.append(f"{where}: reason says why apkg 0.9 cannot carry them and why the package works without")
+        elif (row["manifest"], row["sha256"]) in leave_out:
+            bad.append(f"{where}: listed twice")
+        elif (row["manifest"], row["sha256"]) in unsupported:
+            bad.append(f"{where}: the same archive is listed as unsupported")
+        else:
+            leave_out[(row["manifest"], row["sha256"])] = (tuple(sorted(paths)), row["reason"].strip())
     if bad:
         raise ValueError("\n".join(bad))
-    return unsupported, withdrawn
+    return unsupported, withdrawn, leave_out
 
 
 def target_of(m):
@@ -229,11 +295,15 @@ def public_key(engine, key):
     return json.loads(run(engine, "key-public", key))["public_key"]
 
 
-def build_digest(m):
+def build_digest(m, leave=()):
     """What an entry is built from: the manifest's fields that reach the
-    signed description, and the upstream archive."""
+    signed description, the upstream archive, and the members left out
+    ([[leave_out]]; not named when there are none, so that a build without
+    one keeps the digest it always had)."""
     keep = {k: m[k] for k in BUILD_KEYS if k in m}
     keep["sha256"], keep["size"], keep["url"] = m["sha256"], m["size"], m["url"]
+    if leave:
+        keep["leave_out"] = sorted(leave)
     return hashlib.sha256(json.dumps(keep, sort_keys=True).encode()).hexdigest()
 
 
@@ -309,17 +379,35 @@ def fetch(url, sha256, size, cache, waits=RETRY_WAITS):
     raise Unavailable(f"{url}: {last}")
 
 
-def unpack(archive, into):
+member_text = mkindex.member_text
+zip_stored_name = mkindex.zip_stored_name
+
+
+def left_out_by(name, leave):
+    """The [[leave_out]] path that covers member `name` (itself, or a drawer
+    above it), or None."""
+    name = name.rstrip("/")
+    return next((p for p in leave if name == p or name.startswith(p + "/")), None)
+
+
+def unpack(archive, into, leave=()):
     """Every member of a ZIP or LHA into `into`, after the names passed the
-    catalogue's rules; nothing in it is run. Regular files and drawers only."""
+    catalogue's rules; nothing in it is run. Regular files and drawers only.
+    The members `leave` names ([[leave_out]]) are not unpacked; each must be
+    in the archive."""
     names = mkindex.archive_list(archive)
     bad = [p for p in mkindex.check_members({"subdir": ""}, set(names)) if p.startswith("member ")]
     if bad or mkindex.archive_links(archive):
         raise RuntimeError("; ".join(bad) or "the archive holds a symbolic link")
     into.mkdir(parents=True)
+    matched = set()
     if archive.open("rb").read(4) == b"PK\x03\x04":
         with zipfile.ZipFile(archive) as z:
             for i in z.infolist():
+                hit = left_out_by(member_text(zip_stored_name(i)), leave)
+                if hit:
+                    matched.add(hit)
+                    continue
                 dest = into / i.filename
                 if i.is_dir():
                     dest.mkdir(parents=True, exist_ok=True)
@@ -330,6 +418,25 @@ def unpack(archive, into):
     else:
         subprocess.run(["lha", "-xqw=" + str(into), str(archive)], check=True, capture_output=True)
     readable(into)
+    if leave and archive_format(archive) == "lha":
+        # lhasa writes the stored bytes as the file name (a POSIX host keeps
+        # any byte but '/' and NUL).
+        for top, dirs, files in os.walk(into, topdown=True):
+            for name in sorted(dirs) + sorted(files):
+                p = Path(top) / name
+                hit = left_out_by(member_text(os.fsencode(p.relative_to(into))), leave)
+                if not hit:
+                    continue
+                matched.add(hit)
+                if p.is_dir():
+                    shutil.rmtree(p)
+                    dirs.remove(name)
+                else:
+                    p.unlink()
+    missing = sorted(set(leave) - matched)
+    if missing:
+        raise RuntimeError(f"{RULES} [[leave_out]] names {', '.join(map(repr, missing))}, which the archive "
+                           "does not hold; the rule is for another archive")
 
 
 def readable(into):
@@ -529,10 +636,11 @@ def rebuild_digest(up, archive, work, sink=None):
     return total, digest.hexdigest()
 
 
-def build_pkg(m, archive, work, engine_source, engine, key, authority):
-    """A PKG/1 archive of manifest `m` from its upstream archive."""
+def build_pkg(m, archive, work, engine_source, engine, key, authority, leave=()):
+    """A PKG/1 archive of manifest `m` from its upstream archive, without
+    the members `leave` names."""
     tree = work / "unpacked"
-    unpack(archive, tree)
+    unpack(archive, tree, leave)
     stage = work / "stage"
     stage.mkdir()
     sub = m.get("subdir") or ""
@@ -775,7 +883,7 @@ def main():
     reviewed = system_reviews(a.index)
     channel_public = public_key(engine, keys / "channel.key")
     try:
-        unsupported, withdrawn = load_rules(a.index)
+        unsupported, withdrawn, leave_out = load_all_rules(a.index)
     except ValueError as exc:
         sys.exit(str(exc))
     restore = {}
@@ -841,7 +949,16 @@ def main():
                           "a maintainer lists it there after checking every path", target, name, pid)
             held.setdefault(target, {})[pid] = "rule"
             continue
-        wanted.setdefault(target, []).append((name, m))
+        leave, why = leave_out.get((name, m["sha256"]), ((), None))
+        if leave:
+            issue("notice", f"{name}: {len(leave)} member(s) of the author's archive left out by {RULES} "
+                            f"({', '.join(leave)}): {why}", target, name, pid)
+        wanted.setdefault(target, []).append((name, m, leave))
+    seen = {(name, m["sha256"]) for t in wanted.values() for name, m, _ in t}
+    for (name, sha) in sorted(leave_out):
+        if (name, sha) not in seen and not a.only:
+            issue("notice", f"{RULES}: {name} with archive {sha[:12]} has a [[leave_out]] rule, but no manifest "
+                            "built now names that archive; the entry can go")
     for (name, sha), why in sorted(unsupported.items()):
         if (name, sha) not in listed_seen and not a.only:
             issue("notice", f"{RULES}: {name} with archive {sha[:12]} is listed as unsupported, but no approved "
@@ -878,8 +995,8 @@ def main():
                 if d in sources:
                     new_sources[d] = sources[d]
             issue("restored", f"{target}: the entries of snapshot {restore[target]} published again", target)
-        for name, m in ([] if target in restore else wanted.get(target, [])):
-            digest = build_digest(m)
+        for name, m, leave in ([] if target in restore else wanted.get(target, [])):
+            digest = build_digest(m, leave)
             # Any kept snapshot's build of the same manifest and archive, with
             # intact upstream/ parts: a revert on main costs no download.
             reuse = next((d for d, s in sources.items() if s.get("build") == digest and d in kept_all and
@@ -906,7 +1023,7 @@ def main():
                             url = url_to + url[len(url_from):]
                         src = fetch(url, m["sha256"], m["size"], cache, waits)
                     key = keys / ("system.key" if m.get("kind") == mkindex.SYSTEM_KIND else "apps.key")
-                    pkg = build_pkg(m, src, w, a.engine_source, engine, key, authority)
+                    pkg = build_pkg(m, src, w, a.engine_source, engine, key, authority, leave)
                     entry = validated_entry(tool, a.engine_source, engine, pkg, channel_id,
                                             keys / "channel.key", w)
                     sha = entry["archive"]["sha256"]
@@ -955,7 +1072,8 @@ def main():
             new_entries.append(entry)
             dropped = [k for k in NOT_CARRIED if m.get(k)]
             new_sources[d] = {"manifest": name, "url": m["url"], "sha256": m["sha256"], "size": m["size"],
-                              "build": digest, **({"not_carried": dropped} if dropped else {})}
+                              "build": digest, **({"not_carried": dropped} if dropped else {}),
+                              **({"left_out": list(leave)} if leave else {})}
             built.append(m["id"])
         # What the channel had and this run did not replace stays, unless it
         # was withdrawn: a package never leaves a channel by accident.

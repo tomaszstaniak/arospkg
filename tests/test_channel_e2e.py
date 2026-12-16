@@ -23,6 +23,7 @@ import functools
 import hashlib
 import http.server
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -43,10 +44,29 @@ def elf(machine=62, text=b"Hello"):
     return bytes(h) + b"\0" * 64 + b"$VER: " + text + b" 1.0 (15.12.2026)\0"
 
 
+class StoredName(zipfile.ZipInfo):
+    """A member whose name is stored as these bytes, without the UTF-8 flag,
+    as Amiga and AROS packers write Latin-1 names."""
+    def __init__(self, raw):
+        super().__init__(raw.decode("cp437"))
+        self.raw = raw
+
+    def _encodeFilenameFlags(self):
+        return self.raw, self.flag_bits & ~0x800
+
+
+def hunk_program():
+    """An AmigaOS m68k program: a hunk header and one code hunk (RTS)."""
+    longs = [0x3f3, 0, 1, 0, 0, 1, 0x3e9, 1]
+    return b"".join(v.to_bytes(4, "big") for v in longs) + b"\x4e\x75\0\0" + (0x3f2).to_bytes(4, "big")
+
+
 def zip_of(path, members):
     with zipfile.ZipFile(path, "w") as z:
         for name, data in members:
-            if name.endswith("/"):
+            if isinstance(name, bytes):
+                z.writestr(StoredName(name), data)
+            elif name.endswith("/"):
                 z.writestr(zipfile.ZipInfo(name), b"")
             else:
                 z.writestr(name, data)
@@ -203,6 +223,18 @@ def scenario(a, src, engine, work, base):
         submit(a.system_manifest, a.system_zip, url)
     for name in a.real:
         shutil.copy(a.index / "manifests" / f"{name}.toml", index / "manifests")
+        if (a.index / "overrides" / f"{name}.toml").is_file():       # e.g. an apkg_version
+            (index / "overrides").mkdir(exist_ok=True)
+            shutil.copy(a.index / "overrides" / f"{name}.toml", index / "overrides")
+    if a.real and (a.index / "aros-packages.toml").is_file():
+        # The catalogue's [[leave_out]] rules of those manifests, as the
+        # publication applies them.
+        rows = tomllib.loads((a.index / "aros-packages.toml").read_text()).get("leave_out", [])
+        wanted = {f"{n}.toml" for n in a.real}
+        (index / "aros-packages.toml").write_text("".join(
+            f'[[leave_out]]\nmanifest = {json.dumps(r["manifest"])}\nsha256 = "{r["sha256"]}"\n'
+            f'paths = {json.dumps(r["paths"], ensure_ascii=False)}\nreason = {json.dumps(r["reason"])}\n\n'
+            for r in rows if r["manifest"] in wanted))
 
     def review_system():
         rows = []
@@ -284,13 +316,16 @@ def scenario(a, src, engine, work, base):
             fails.append(f"{m['id']}: {r.stdout}{r.stderr}")
         else:
             print(f"{m['id']}: installed from the {target} channel")
+            same_as_author(m, f"{name}.toml", roots[target] / m["id"], work, index)
 
     # The archive apkg wrote from the author's archive is the one
     # tools/upstream-pkg.py writes, byte for byte (offline copies, tests).
     for cached in sorted((work / "roots").glob("*.apkg-archives/*.pkg")):
-        up = endpoint / "upstream" / cached.stem
+        up = next((d for d in out.glob(f"*/upstream/{cached.stem}") if d.is_dir()), endpoint / "upstream" / cached.stem)
         doc = json.loads((up / "upstream.json").read_text())
         archive = uploads / doc["source"]["url"].rsplit("/", 1)[-1]
+        if not archive.is_file():                       # a --real one: the copy mkchannel downloaded
+            archive = work / "cache" / doc["source"]["sha256"]
         written = work / f"upstream-pkg-{cached.stem}.pkg"
         r = run(sys.executable, HERE / "tools/upstream-pkg.py", up, archive, written, ok=False)
         if r.returncode or written.read_bytes() != cached.read_bytes():
@@ -356,6 +391,102 @@ def scenario(a, src, engine, work, base):
             fails.append(f"{line} not listed after the upgrade")
     news = run(engine, "recent", apps_root, endpoint, channel, ok=False)
     print((news.stdout + news.stderr).strip()[:600])
+    leave_out(engine, apps_root, index, uploads, out, make_channels, author_files, submit)
+
+
+def same_as_author(m, manifest_name, folder, work, index):
+    """Every file of an installed application is the author's member of the
+    same name, byte for byte, and every member of its drawer and its icon is
+    installed, except those [[leave_out]] names."""
+    sys.path.insert(0, str(HERE / "tools"))
+    import mkchannel
+    _, _, rules = mkchannel.load_all_rules(index)
+    leave = rules.get((manifest_name, m["sha256"]), ((), ""))[0]
+    tree = work / f"author-{m['id']}-{m['arch']}"
+    mkchannel.unpack(work / "cache" / m["sha256"], tree, leave)
+    want = {}
+    for p in sorted((tree / m["subdir"]).rglob("*")):
+        if p.is_file():
+            want[p.relative_to(tree).as_posix()] = p
+    if m.get("icon") and (tree / m["icon"]).is_file():
+        want[m["icon"]] = tree / m["icon"]
+    got = {p.relative_to(folder).as_posix(): p for p in folder.rglob("*") if p.is_file()}
+    added = {f"{m['subdir']}/Package.arospkg.toml", f"{m['subdir']}/application.json"}
+    wrong = sorted(n for n in want if n not in got or got[n].read_bytes() != want[n].read_bytes())
+    extra = sorted(set(got) - set(want) - added)
+    if wrong or extra:
+        fails.append(f"{m['id']} {m['arch']}: installed files differ from the author's: missing or other bytes "
+                     f"{wrong[:5]}, not in the archive {extra[:5]}")
+    else:
+        print(f"{m['id']} {m['arch']}: {len(want)} installed files are the author's bytes"
+              + (f"; left out: {', '.join(leave)}" if leave else ""))
+    shutil.rmtree(tree)
+
+
+def leave_out(engine, apps_root, index, uploads, out, make_channels, author_files, submit):
+    """6. [[leave_out]]: an archive with an m68k program beside the AROS one
+    and a catalog drawer named in Latin-1. Without a rule apkg 0.9's check
+    refuses it; with one, those members are left out and everything else is
+    installed with its own bytes."""
+    rules = index / "aros-packages.toml"
+    before = rules.read_text() if rules.is_file() else ""
+    latin = b"Mixed/Catalogs/\xedslenska/"           # "islenska" with i acute, Latin-1
+    members = [("Mixed/", b""), ("Mixed/Mixed", elf(text=b"Mixed")), ("Mixed/Mixed_68k", hunk_program()),
+               ("Mixed/Catalogs/", b""), ("Mixed/Catalogs/deutsch/", b""),
+               ("Mixed/Catalogs/deutsch/mixed.catalog", b"FORM deutsch"), (latin, b""),
+               (latin + b"mixed.catalog", b"FORM islenska"), ("Mixed/ReadMe", b"Mixed\n"),
+               ("Mixed.info", b"\xe3\x10" + b"\0" * 76)]
+    mixed = zip_of(uploads / "mixed-1.0.zip", members)
+    m = {"id": "mixed", "version": "1.0", "revision": 1, "summary": "Test application with foreign members",
+         "kind": "app", "arch": "x86_64", "abi": "v1", "subdir": "Mixed", "icon": "Mixed.info", "depends": [],
+         "depends_checked": True}
+    submit(author_files(m, mixed, "mixed"), mixed, "https://example.invalid/mixed-1.0.zip")
+    sha = hashlib.sha256(mixed.read_bytes()).hexdigest()
+
+    def rule(paths):
+        rules.write_text(before + f'\n[[leave_out]]\nmanifest = "mixed.x86_64.v1.toml"\nsha256 = "{sha}"\n'
+                                  f"paths = {json.dumps(paths, ensure_ascii=False)}\n"
+                                  'reason = "an m68k build beside the AROS one; a catalog drawer named in Latin-1"\n')
+    text = make_channels("2026-12-16", expect=10)
+    if "error: " not in text or "mixed.x86_64.v1.toml" not in text:
+        fails.append("leave_out: without a rule the archive must be refused")
+    # The check stays strict: what is not left out is still refused.
+    rule(["Mixed/Catalogs/\u00edslenska"])
+    text = make_channels("2026-12-16", expect=10)
+    if "Mixed/Mixed_68k: executable CPU m68k" not in text:
+        fails.append("leave_out: an m68k program that is not left out must still be refused")
+    rule(["Mixed/Mixed_68k", "Mixed/Catalogs/\u00edslenska", "Mixed/NoSuchFile"])
+    text = make_channels("2026-12-16", expect=10)
+    if "'Mixed/NoSuchFile'" not in text or "does not hold" not in text:
+        fails.append("leave_out: a path the archive does not hold must fail the build")
+    rule(["Mixed/Mixed_68k", "Mixed/Catalogs/\u00edslenska"])
+    text = make_channels("2026-12-16")
+    if "notice: " not in text or "left out" not in text:
+        fails.append("leave_out: the run must name the members left out")
+    sources = json.loads((out / TARGET / "sources.json").read_text())
+    if not any(s.get("left_out") == ["Mixed/Catalogs/\u00edslenska", "Mixed/Mixed_68k"] for s in sources.values()):
+        fails.append(f"leave_out: sources.json does not list the members left out: {sources}")
+    # apkg 0.9 writes the author's whole archive to a drawer before it
+    # takes the members it needs: a host whose file system refuses names
+    # that are not UTF-8 (APFS) cannot install this one; AROS and Linux can.
+    probe = apps_root.parent / os.fsdecode(b"\xedprobe")
+    try:
+        probe.write_bytes(b"")
+        probe.unlink()
+    except OSError:
+        print("leave_out: install not tried, this host's file system refuses Latin-1 names; run on Linux")
+        return
+    apkg(engine, "source-install", apps_root, "mixed")
+    drawer = apps_root / "mixed"
+    got = {p.relative_to(drawer).as_posix(): p.read_bytes() for p in drawer.rglob("*") if p.is_file()}
+    got.pop("Mixed/Package.arospkg.toml", None)         # what apkg-build adds: the author's manifest
+    want = {n: d for n, d in members if isinstance(n, str) and not n.endswith("/") and n != "Mixed/Mixed_68k"}
+    extra = sorted(set(got) - set(want) - {"Package.arospkg.toml"})
+    if any(got.get(n) != d for n, d in want.items()) or extra:
+        fails.append(f"leave_out: installed {sorted(got)}, expected {sorted(want)} with the author's bytes")
+    else:
+        print("leave_out: mixed installed without its m68k program and Latin-1 catalog drawer, "
+              f"{len(want)} files with the author's bytes")
 
 
 if __name__ == "__main__":

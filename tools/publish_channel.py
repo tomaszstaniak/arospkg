@@ -23,7 +23,9 @@ name, so a reader that saw the previous `current` (the raw file server
 caches it for minutes) still finds its snapshot and can install from it.
 Every published commit also gets a tag, channel-YYYYMMDD-HHMMSS (UTC), so
 that it stays reachable after the branch moves on: a distribution pins the
-state of the catalogue it is built from by that commit.
+state of the catalogue it is built from by that commit. The branch and the
+tag go in one atomic push (both refs or neither), so no published state is
+left without its tag.
 The push names the commit it replaces (--force-with-lease), so a run that
 started from an older branch is refused rather than replacing a newer
 channel; only this workflow writes the branch, one run at a time.
@@ -304,21 +306,29 @@ def main():
             pushed = False
         else:
             git(out, *BOT, "commit", "-q", "-m", "AROS Packages channels")
-            lease = f"--force-with-lease=refs/heads/{a.branch}:{before or ''}"
-            p = git(out, "push", "--porcelain", lease, push_url, f"HEAD:refs/heads/{a.branch}", check=False,
-                    env=env)
-            if p.returncode:
-                raise SystemExit(f"channel push refused ({a.branch} moved since this run read it); "
-                                 "the next run publishes from the newer branch")
-            print(f"published the AROS Packages channels on {a.branch}", flush=True)
-            tag = "channel-" + time.strftime("%Y%m%d-%H%M%S", time.gmtime())
+            # The branch and its tag in one atomic push: both refs or neither.
+            # The lease refuses a branch that moved since this run read it;
+            # a tag of that name already there refuses the push too. Either
+            # way nothing changes, the run fails, and the next run publishes
+            # and tags the newer state.
+            # One tag per second: a run that ends within the second of the
+            # last tag waits for the next one.
+            for _ in range(5):
+                tag = "channel-" + time.strftime("%Y%m%d-%H%M%S", time.gmtime())
+                if not git(out, "ls-remote", "--tags", a.remote, f"refs/tags/{tag}").stdout.strip():
+                    break
+                time.sleep(1)
             commit = git(out, "rev-parse", "HEAD").stdout.strip()
-            t = git(out, "push", "--porcelain", push_url, f"{commit}:refs/tags/{tag}", check=False, env=env)
-            if t.returncode:
-                print(f"::warning::the tag {tag} for {commit} could not be pushed; that state of the channels "
-                      "is not kept once the branch moves on", flush=True)
-            else:
-                print(f"tagged it {tag} ({commit})", flush=True)
+            lease = f"--force-with-lease=refs/heads/{a.branch}:{before or ''}"
+            p = git(out, "push", "--atomic", "--porcelain", lease, push_url, f"{commit}:refs/heads/{a.branch}",
+                    f"{commit}:refs/tags/{tag}", check=False, env=env)
+            if p.returncode:
+                said = " ".join(ln.strip() for ln in (p.stdout + p.stderr).splitlines()
+                                if ln.startswith(("!", "error")) and "x-access-token" not in ln)
+                raise SystemExit(f"channel push refused, nothing pushed: neither {a.branch} nor the tag {tag} "
+                                 f"moved ({said or 'no reason given'}); {a.branch} may have moved since this run "
+                                 "read it, or the tag exists; the next run publishes from the branch as it is")
+            print(f"published the AROS Packages channels on {a.branch}, tagged {tag} ({commit})", flush=True)
         if summary_file:
             Path(summary_file).open("a").write(step_summary(report, {}, [], pushed))
         if r.returncode == mkchannel.PUBLISH_BUT_FAIL:
