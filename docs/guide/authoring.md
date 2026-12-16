@@ -1,6 +1,6 @@
 # Publish your program with apkg-pack
 
-`apkg-pack` turns a built AROS application drawer into a ZIP and prepares its catalogue entry. This guide covers **apkg-pack 0.2.0** and **arospkg 0.8.0**.
+`apkg-pack` turns a built AROS application drawer into a ZIP and prepares its catalogue entry. This guide covers **apkg-pack 0.2.0** and **arospkg 0.8.0**. To put an archive you already publish into AROS Packages, the catalogue apkg 0.9 installs from, use the pre-release [apkg-pack 0.3.0-rc1](https://github.com/tomaszstaniak/arospkg/releases/tag/apkg-pack-v0.3.0-rc1) and [its guide](aros-packages.md).
 
 Already publishing a ZIP on AROS Archives, Aminet or a release page? Keep it as it is and follow [Publish an existing archive in AROS Packages](aros-packages.md). That guide also covers system packages.
 

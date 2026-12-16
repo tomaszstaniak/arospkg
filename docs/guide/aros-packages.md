@@ -6,7 +6,7 @@ You do not build anything for apkg 0.9 and you do not run a channel of your own.
 
 You host the ZIP and nothing else. Nobody copies it to another server. apkg 0.9 downloads your ZIP from your address, checks its size and SHA-256, and builds the signed package from it on the user's computer. The catalogue publishes only the signature and a few small files that say which file of your ZIP goes where. If the bytes at your address change or disappear, apkg refuses to install that version and says why.
 
-You need Python 3.11 or later and an apkg-pack newer than 0.2.0 (`python3 apkg-pack.pyz check --help` lists `--manifest`). See [Install](authoring.md#install). Submitting with `--pr` also needs Git and the GitHub CLI.
+You need Python 3.11 or later and [apkg-pack 0.3.0-rc1](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-pack-v0.3.0-rc1/apkg-pack-0.3.0-rc1.pyz) or newer ([checksums](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-pack-v0.3.0-rc1/SHA256SUMS), [release notes](https://github.com/tomaszstaniak/arospkg/releases/tag/apkg-pack-v0.3.0-rc1)); the release also has a short README and the Eleven example below as `eleven.toml`. Submitting with `--pr` also needs Git and the GitHub CLI.
 
 ## 1. Prepare
 
