@@ -3,6 +3,8 @@
 its catalogue entry from the uploaded archive.
 
     apkg-pack init   DRAWER [options]        write DRAWER.arospkg.toml beside it
+    apkg-pack init   ARCHIVE [options]       the same for an archive you already
+                                             publish (ZIP or LHA): NAME.arospkg.toml
     apkg-pack check  DRAWER | ARCHIVE        the catalogue's own rules
     apkg-pack check  --manifest FILE.toml ARCHIVE
                                              a manifest kept apart from an
@@ -300,17 +302,53 @@ def report(problems, where):
 
 # ------------------------------------------------------------------ commands
 
+ARCHIVE_SUFFIXES = (".zip", ".lha", ".lzh")
+# Files a person edits in a system package: the saved preferences and
+# environment of the system volume (ENVARC:).
+SYSTEM_CONFIG_PREFIX = "prefs/env-archive/"
+
+
+def archive_facts(path):
+    """What init reads from an archive an author already publishes:
+    (member names, CPUs of its ELF members, the first $VER: string)."""
+    try:
+        _, names, heads, _, _ = package_check.read_archive(path.read_bytes())
+    except (OSError, ValueError) as exc:
+        fail(f"{path}: cannot be read as an archive: {exc}")
+    arches = {EM_ARCH.get(int.from_bytes(h[18:20], "little"), f"machine {h[18]}")
+              for h in heads.values() if h[:4] == b"\x7fELF" and len(h) >= 20}
+    return names, arches, None
+
+
+def archive_top_drawer(names):
+    """The one drawer at the top of an archive that holds everything else
+    (ignoring its icon), or None."""
+    tops = {n.split("/", 1)[0] for n in names if not n.startswith(".arospkg/")}
+    drawers = {x for x in tops if any(n.startswith(x + "/") for n in names)}
+    rest = tops - drawers - {d + ".info" for d in drawers}
+    return next(iter(drawers)) if len(drawers) == 1 and not rest else None
+
+
 def cmd_init(a):
-    drawer = Path(a.drawer).resolve()
-    if not drawer.is_dir():
-        fail(f"{a.drawer}: not a drawer")
-    out = manifest_path(drawer)
+    path = Path(a.drawer).resolve()
+    archive = path.is_file() and path.suffix.lower() in ARCHIVE_SUFFIXES
+    if not archive and not path.is_dir():
+        fail(f"{a.drawer}: neither a drawer nor an archive (ZIP or LHA)")
+    drawer = path
+    out = path.parent / f"{path.stem}.arospkg.toml" if archive else manifest_path(drawer)
     if out.exists():
         fail(f"{out} already exists; apkg-pack does not overwrite a description. "
              "Edit it, or delete it to start again.")
-    arches, ver = elf_facts(drawer)
-    icon = drawer.name + ".info" if (drawer.parent / (drawer.name + ".info")).is_file() else ""
-    suggested_id = re.sub(r"[^a-z0-9._-]", "", drawer.name.lower()) or None
+    if archive:
+        names, arches, ver = archive_facts(path)
+        icon = ""
+        top = archive_top_drawer(names)
+        stem = top or re.split(r"[-_.]\d", path.stem, maxsplit=1)[0]
+    else:
+        arches, ver = elf_facts(drawer)
+        icon = drawer.name + ".info" if (drawer.parent / (drawer.name + ".info")).is_file() else ""
+        stem = drawer.name
+    suggested_id = re.sub(r"[^a-z0-9._-]", "", stem.lower()) or None
     suggested_version = None
     if ver:
         words = ver.split()
@@ -338,7 +376,16 @@ def cmd_init(a):
                             f"found in the drawer: {', '.join(sorted(arches)) or 'no ELF file'}")
     # Never guessed: a binary for one ABI installs on the other and crashes.
     m["abi"] = a.abi or ask("ABI: v11 (AROS One and current distributions), v1 (mainline), v0 (i386)")
-    m["subdir"] = drawer.name
+    if not archive:
+        m["subdir"] = drawer.name
+    elif m.get("kind") != mkindex.SYSTEM_KIND and top:
+        m["subdir"] = top
+    # A system package's archive stands for the system volume itself: no
+    # subdir. Files under Prefs/Env-Archive are what a person edits.
+    if archive and m.get("kind") == mkindex.SYSTEM_KIND:
+        cfg = [n for n in names if not n.endswith("/") and n.lower().startswith(SYSTEM_CONFIG_PREFIX)]
+        if cfg:
+            m["config"] = cfg
     if icon:
         m["icon"] = icon
     if a.no_depends:
@@ -375,7 +422,13 @@ def cmd_init(a):
     # LF on every host: the file goes into the archive byte for byte.
     out.write_text(write_toml(m), encoding="utf-8", newline="\n")
     print(f"written {out}")
-    print("Next: apkg-pack check " + a.drawer)
+    if archive:
+        if m.get("config"):
+            print("config: " + ", ".join(m["config"]) + " (an edited copy is kept on update; "
+                  "edit the list if other files are a person's settings)")
+        print(f"Next: apkg-pack check --manifest {out.name} {a.drawer}")
+    else:
+        print("Next: apkg-pack check " + a.drawer)
 
 
 def prompt(q, default=None):
@@ -407,8 +460,12 @@ def check_drawer(drawer, m, where):
         problems.append(f"subdir: {sum(sizes.values())} bytes unpacked; the client takes {TOTAL_MAX}")
     arches, _ = elf_facts(drawer)
     if arches and m.get("arch") and arches != {m["arch"]}:
-        problems.append(f"arch: {m['arch']!r}, but the drawer holds ELF files for "
-                        f"{', '.join(sorted(arches))}")
+        if m.get("kind") == mkindex.SYSTEM_KIND and m["arch"] in arches:
+            print(f"{where}: note: ELF files for {', '.join(sorted(arches))}; "
+                  "a system package may carry files for another CPU")
+        else:
+            problems.append(f"arch: {m['arch']!r}, but the drawer holds ELF files for "
+                            f"{', '.join(sorted(arches))}")
     lp, notes = launch_problems(drawer, m)
     problems += lp
     for n in notes:
@@ -752,8 +809,9 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--version", action="version", version=f"apkg-pack {VERSION}")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    i = sub.add_parser("init", help="describe a drawer: write DRAWER.arospkg.toml beside it")
-    i.add_argument("drawer")
+    i = sub.add_parser("init", help="describe a drawer, or an archive you already publish: "
+                                    "write NAME.arospkg.toml beside it")
+    i.add_argument("drawer", metavar="DRAWER|ARCHIVE")
     i.add_argument("--non-interactive", action="store_true", help="ask nothing; fail on what is missing")
     for k in ("id", "version", "summary", "category", "license", "kind", "arch", "abi"):
         i.add_argument("--" + k)

@@ -140,9 +140,20 @@ PUBLICATION_FIELDS = ("url", "size", "sha256", "status")
 SYSTEM_KIND = "system"
 SYSTEM_DEPTH_MAX = 32
 SYSTEM_PATH_MAX = 4095
-# About what one signed description holds with the engine's default budgets
-# (2 MiB, roughly 250 bytes per listed file).
-SYSTEM_FILES_MAX = 8000
+# apkg 0.9 keeps each record of a system package (its descriptor, the root's
+# state, a plan) within 8 MiB with its default memory budgets; a plan lists
+# about 240 bytes per entry plus the entry's path (apkg-fusion
+# docs/fusion/system-packages.md, "Limits"): some 28,000 files and drawers.
+# ElevenSDK, 14,715 entries (13,879 files), installs and updates with the
+# default budgets.
+SYSTEM_RECORD_MAX = 8 * 1024 * 1024
+SYSTEM_ENTRY_BYTES = 240
+
+
+def system_record_estimate(paths):
+    """Bytes apkg 0.9 needs for the largest record of a system package that
+    installs `paths` (files and drawers, relative to the system root)."""
+    return sum(SYSTEM_ENTRY_BYTES + len(p.rstrip("/").encode()) for p in paths)
 # What does not apply to a package that has no drawer of its own.
 SYSTEM_REFUSED = {"icon": "a system package has no drawer, so no drawer icon",
                   "launch": "a system package is not started from a drawer; leave [launch] out"}
@@ -817,8 +828,11 @@ def check_system_members(m, names, where="the archive"):
         problems.append(f"{where} installs no file, only drawers")
     elif not inst:
         problems.append(f"{where} installs nothing")
-    if nfiles > SYSTEM_FILES_MAX:
-        problems.append(f"{nfiles} files; one system package holds at most about {SYSTEM_FILES_MAX}")
+    need = system_record_estimate(inst)
+    if need > SYSTEM_RECORD_MAX:
+        problems.append(f"{nfiles} files and {len(inst) - nfiles} drawers need about {need // 1024} KiB "
+                        f"in each of apkg 0.9's records; it holds {SYSTEM_RECORD_MAX // 1024} KiB "
+                        "(some 28,000 entries); split the package")
     problems += config_members(m, names, sub, where)
     return problems
 

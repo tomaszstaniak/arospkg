@@ -34,6 +34,8 @@ depends         = []
 depends_checked = true
 ```
 
+The next apkg-pack (0.3.0-rc2, a candidate, not published yet) writes the manifest for you from the archive: `apkg-pack init mytool-1.0.x86_64-aros-v1.zip` reads the programs' CPU and the layout, proposes the files under `Prefs/Env-Archive/` of a system package as `config`, and asks for the rest (`--help` lists the options for a run without questions). Check what it wrote before you go on.
+
 `license` is optional. Give it when you know it: people see it before they install. A library the program needs from the system goes into `requires_system`; see [requirements](metadata.md#requirements-and-dependencies).
 
 Use [example-system.toml](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-pack-v0.3.0-rc1/example-system.toml) for files installed relative to `SYS:`. The following commands use this example. Substitute your own package ID, paths and archive URL.

@@ -184,6 +184,63 @@ with tempfile.TemporaryDirectory() as d:
     if code or "Tool/application.json" in zipfile.ZipFile(d / "plain.zip").namelist():
         fails.append(f"no launch: build as before, without application.json: {out}")
 
+# An archive the author already publishes: init writes the manifest beside
+# it. A system package's archive is the system volume (no subdir), and its
+# ENVARC: files are proposed as configuration; programs for another CPU are
+# a note. An application's archive with one drawer on top names it.
+with tempfile.TemporaryDirectory() as d:
+    import zipfile
+    d = Path(d)
+    sysz = d / "Layer-0.9.x86_64-aros.zip"
+    with zipfile.ZipFile(sysz, "w") as z:
+        z.writestr("C/LayerRun", elf())
+        z.writestr("Layer.readme", "readme\n")
+        z.writestr("System/Layer/Libs/old.library", elf(3))
+        z.writestr("System/Layer/S/Package-Startup", "Assign Layer: \"\"\n")
+        z.writestr("Prefs/Env-Archive/SYS/Packages/Layer", "SYS:System/Layer\n")
+    code, out = run("init", sysz, "--non-interactive", "--id", "layer", "--version", "0.9",
+                    "--summary", "A compatibility layer", "--kind", "system", "--arch", "x86_64",
+                    "--abi", "v1", "--no-requires", "--no-depends")
+    mf = d / "Layer-0.9.x86_64-aros.arospkg.toml"
+    m = tomllib.loads(mf.read_text()) if mf.exists() else {}
+    if code or "subdir" in m or m.get("config") != ["Prefs/Env-Archive/SYS/Packages/Layer"] \
+            or f"check --manifest {mf.name}" not in out:
+        fails.append(f"init ARCHIVE (system): {code} {out} {m}")
+    code, out = run("check", "--manifest", mf, sysz)
+    if code or "SYS:C/LayerRun" not in out or "another CPU" not in out:
+        fails.append(f"check of init's system manifest: {code} {out}")
+    appz = d / "Tool-2.1.zip"
+    with zipfile.ZipFile(appz, "w") as z:
+        z.writestr("Tool/Tool", elf())
+        z.writestr("Tool.info", b"\xe3\x10icon")
+    code, out = run("init", appz, "--non-interactive", "--summary", "A tool", "--kind", "app",
+                    "--abi", "v1", "--no-requires", "--no-depends", "--version", "2.1")
+    m = tomllib.loads((d / "Tool-2.1.arospkg.toml").read_text()) if code == 0 else {}
+    if code or m.get("id") != "tool" or m.get("subdir") != "Tool":
+        fails.append(f"init ARCHIVE (app): {code} {out} {m}")
+    # A system drawer with programs for another CPU beside its own: a note.
+    sd = d / "Sys"
+    (sd / "C").mkdir(parents=True); (sd / "C" / "Run64").write_bytes(elf())
+    (sd / "Libs").mkdir(); (sd / "Libs" / "old.library").write_bytes(elf(3))
+    code, out = run("init", sd, "--non-interactive", "--id", "sys", "--version", "1.0", "--summary", "S",
+                    "--kind", "system", "--arch", "x86_64", "--abi", "v1", "--no-requires", "--no-depends")
+    code, out = run("check", sd)
+    if code or "another CPU" not in out:
+        fails.append(f"system drawer with an i386 library must pass with a note: {code} {out}")
+
+# The size of a system package is apkg 0.9's record budget, not a file count:
+# ElevenSDK's 14,715 entries pass; 40,000 do not.
+sys.path.insert(0, str(HERE / "tools"))
+import mkindex  # noqa: E402
+sysm = {"id": "big", "version": "1", "arch": "x86_64", "abi": "v1", "kind": "system"}
+names = [f"Development/SDK/include/d{i // 100:03d}/" for i in range(0, 14715 - 13879, 1)][:836]
+names = sorted(set(names)) + [f"Development/SDK/include/d{i % 836:03d}/header{i}.h" for i in range(13879)]
+if any("record" in x for x in mkindex.check_members(sysm, names, "big.zip")):
+    fails.append("a system package of ElevenSDK's size must pass the record budget")
+huge = [f"Development/SDK/lib/f{i}.o" for i in range(40000)]
+if not any("split the package" in x for x in mkindex.check_members(sysm, huge, "huge.zip")):
+    fails.append("40,000 files must exceed apkg 0.9's record budget")
+
 if fails:
     print("\n".join(fails)); print(f"APKG-PACK: {len(fails)} failed"); sys.exit(1)
 print("APKG-PACK: init, check, build, submit and their refusals hold")
