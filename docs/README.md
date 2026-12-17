@@ -18,7 +18,7 @@ Current stable release: **0.8.8**. Start with the guide for your task. Each guid
 
 ## apkg 0.9
 
-apkg 0.9 is in development as the common engine of [apkg-fusion](https://github.com/pomaros/apkg-fusion), together with pkg's author. Distribution maintainers can use it now through the pre-release [AROS Distribution Kit 0.9.0-rc1](https://github.com/tomaszstaniak/aros-snapshots/releases/tag/kit-0.9.0-rc1). What is stable, what is a pre-release and what is not available yet: [apkg 0.9: where it stands](../README.md#apkg-09-where-it-stands).
+apkg 0.9 is in development as the common engine of [apkg-fusion](https://github.com/pomaros/apkg-fusion), together with pkg's author. Distribution maintainers can use it now through the pre-release [AROS Distribution Kit 0.9.0-rc2](https://github.com/tomaszstaniak/aros-snapshots/releases/tag/kit-0.9.0-rc2). What is stable, what is a pre-release and what is not available yet: [apkg 0.9: where it stands](../README.md#apkg-09-where-it-stands).
 
 ## Development and integration
 

@@ -112,7 +112,7 @@ Use `kind = "system"` only for files that must go into the system itself: librar
 
 ### How people install a system package
 
-Only apkg 0.9 installs a system package, and it never changes the `SYS:` it is running from. PkgManager does not install system packages yet. apkg 0.9 is not released on its own yet: it comes with the [AROS Distribution Kit 0.9.0-rc1](https://github.com/tomaszstaniak/aros-snapshots/releases/tag/kit-0.9.0-rc1), and AROS mainline nightly snapshots from 20261210 on carry it as `C:apkg`, built from an earlier commit. The arospkg 0.8.8 `apkg` does not have these commands.
+Only apkg 0.9 installs a system package, and it never changes the `SYS:` it is running from. PkgManager does not install system packages yet. apkg 0.9 is not released on its own yet: it comes with the [AROS Distribution Kit 0.9.0-rc2](https://github.com/tomaszstaniak/aros-snapshots/releases/tag/kit-0.9.0-rc2), and AROS mainline nightly snapshots from 20261210 on carry it as `C:apkg` (up to 20261213 built from an earlier commit). The arospkg 0.8.8 `apkg` does not have these commands.
 
 A person installs your package with apkg 0.9 from the AROS boot medium, with the installed disk attached, here as `DH0:`. If the boot medium has no apkg 0.9, its `apkg` command can be run from any other drawer, for example `RAM:`. For mainline AROS x86_64 the apkg 0.9 command is:
 
