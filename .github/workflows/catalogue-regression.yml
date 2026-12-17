@@ -1,0 +1,112 @@
+name: Catalogue regression between two tool commits
+
+# Before arospkg-index moves its TOOLS_REF: the same catalogue state checked
+# and generated with the tools it pins now (old) and with a candidate (new).
+#   1. ci_check_index.py over every manifest (--review-all), each writing the
+#      0.8 catalogue files into a directory of its own; the two are compared
+#      file by file.
+#   2. mkchannel.py (the 0.9 channels) with the same throwaway keys and
+#      publication day; the entries of every target are compared (name,
+#      version, revision, descriptor digest, leave_out), with the number of
+#      variants per target.
+# Nothing is pushed or published; the keys are made and thrown away here.
+
+on:
+  workflow_dispatch:
+    inputs:
+      old:
+        description: The tools commit arospkg-index pins today
+        default: 3ea4da3b184c4218ecd8a2f3ea0d45ba20302c50
+      new:
+        description: The candidate tools commit
+        required: true
+      index_ref:
+        description: arospkg-index branch or commit
+        default: main
+      engine:
+        description: apkg-fusion commit for the channels
+        default: d0e7329f79917f4f9f13e42e1fb65608ceea7be3
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: tomaszstaniak/arospkg-index
+          ref: ${{ inputs.index_ref }}
+          path: index
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.old }}
+          path: old
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.new }}
+          path: new
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get install -y lhasa zlib1g-dev && pip install pillow==13.0.0
+      - name: Engine
+        run: |
+          git init -q engine && cd engine
+          git fetch -q --depth 1 https://github.com/pomaros/apkg-fusion "${{ inputs.engine }}" && git checkout -q FETCH_HEAD
+          make -s build/apkg
+      - name: 0.8 catalogue, old and new tools
+        run: |
+          for t in old new; do
+            cp -R index "idx-$t"
+            python3 "$t/tools/ci_check_index.py" "idx-$t" --review-all --out-dir "out-$t" --cache "$RUNNER_TEMP/archives" \
+              --review-dir "review-$t" > "check-$t.log" 2>&1; echo "$t: exit $?" | tee -a "$GITHUB_STEP_SUMMARY"
+            tail -n 5 "check-$t.log"
+          done
+          { echo '### 0.8 catalogue files'; echo '```'; diff -r out-old out-new && echo "identical: $(ls out-new | tr '\n' ' ')"; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true
+          diff -r review-old review-new > review.diff && echo "- review records identical" >> "$GITHUB_STEP_SUMMARY" || echo "- review records differ ($(wc -l < review.diff) lines)" >> "$GITHUB_STEP_SUMMARY"
+      - name: 0.9 channels, old and new tools
+        run: |
+          bash new/tools/make-channel-keys.sh engine keys > /dev/null
+          for t in old new; do
+            python3 "$t/tools/mkchannel.py" --index index --engine-source engine --keys keys --out "chan-$t" \
+              --cache "$RUNNER_TEMP/archives" --published-on 2026-12-18 --report "report-$t.json" > "chan-$t.log" 2>&1
+            echo "$t: exit $?" | tee -a "$GITHUB_STEP_SUMMARY"; tail -n 5 "chan-$t.log"
+          done
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import hashlib, json, pathlib
+          def entries(root):
+              out = {}
+              for cur in sorted(pathlib.Path(root).glob("*/current")):
+                  snap = cur.parent / "snapshots" / cur.read_text().strip() / "channel.json"
+                  body = json.loads(snap.read_bytes())["body"]
+                  rows = set()
+                  for e in body["entries"]:
+                      d = e["descriptor"]["body"]
+                      rows.add((d["name"], str(d.get("version")), str(d.get("revision")),
+                                hashlib.sha256(json.dumps(e["descriptor"], sort_keys=True).encode()).hexdigest()[:16],
+                                json.dumps(e.get("leave_out", e.get("source", {}).get("leave_out", [])), sort_keys=True)))
+                  out[cur.parent.name] = rows
+              return out
+          o, n = entries("chan-old"), entries("chan-new")
+          print("### 0.9 channels")
+          for t in sorted(set(o) | set(n)):
+              a, b = o.get(t, set()), n.get(t, set())
+              print(f"- {t}: {len(a)} entries old, {len(b)} new; {'identical' if a == b else 'DIFFERENT'}")
+              for r in sorted(a ^ b)[:10]:
+                  print(f"  - {'old' if r in a else 'new'}: {r[:3]} {r[4]}")
+          lo = sum(1 for t in n for r in n[t] if r[4] not in ("[]", "null"))
+          print(f"- entries with leave_out (new): {lo}")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: catalogue-regression
+          retention-days: 14
+          path: |
+            check-*.log
+            chan-*.log
+            report-*.json
