@@ -66,8 +66,8 @@ jobs:
               --review-dir "review-$t" > "check-$t.log" 2>&1; echo "$t: exit $?" | tee -a "$GITHUB_STEP_SUMMARY"
             tail -n 5 "check-$t.log"
           done
-          { echo '### 0.8 catalogue files'; echo '```'; diff -r out-old out-new && echo "identical: $(ls out-new | tr '\n' ' ')"; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true
-          diff -r review-old review-new > review.diff && echo "- review records identical" >> "$GITHUB_STEP_SUMMARY" || echo "- review records differ ($(wc -l < review.diff) lines)" >> "$GITHUB_STEP_SUMMARY"
+          { echo '### 0.8 catalogue files'; echo '```'; diff -r out-old out-new && echo "identical: $(ls out-new | tr '\n' ' ')"; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY" || true
+          { diff -r review-old review-new > review.diff && echo "- review records identical" || echo "- review records differ ($(wc -l < review.diff) lines)"; } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: 0.9 channels, old and new tools
         run: |
           bash new/tools/make-channel-keys.sh engine keys > /dev/null
@@ -101,6 +101,7 @@ jobs:
           lo = sum(1 for t in n for r in n[t] if r[4] not in ("[]", "null"))
           print(f"- entries with leave_out (new): {lo}")
           PY
+          tail -n 40 "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
