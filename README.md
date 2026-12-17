@@ -38,6 +38,10 @@ apkg --version
 apkg update
 ```
 
+On an AROS mainline nightly from 20261210 on, `C:apkg` is already apkg 0.9,
+the system's own, and `Copy apkg C:` replaces it with 0.8.8. Check with
+`apkg --version` first: 0.9 says "apkg-fusion".
+
 `apkg --version` should report the version and ABI of your chosen archive.
 No compiler, Installer script or separate TLS libraries are needed.
 
@@ -221,7 +225,7 @@ support for building distributions.
 | Stable | **arospkg 0.8.8** (apkg and PkgManager), released 2026-12-08, and **apkg-pack 0.2.0**. The guides in this repository describe them unless a section says otherwise. |
 | Public pre-release | **[apkg-pack 0.3.0-rc1](https://github.com/tomaszstaniak/arospkg/releases/tag/apkg-pack-v0.3.0-rc1)**: a manifest beside an archive you already publish, system packages, screenshots. |
 | Public pre-release | **[AROS Distribution Kit 0.9.0-rc2](https://github.com/tomaszstaniak/aros-snapshots/releases/tag/kit-0.9.0-rc2)**, for distribution maintainers: apkg and PkgManager built from the apkg 0.9 candidate, with the scripts that build a distribution for x86_64 PCs. This is where maintainers get the 0.9 engine today. |
-| In use | AROS mainline nightly snapshots carry `C:apkg`: the nightlies after 20261213 the same commit as the kit (d0e7329), those from 20261210 to 20261213 an earlier one (20406a6). |
+| In use | AROS mainline nightly snapshots carry `C:apkg`: those from 20261210 to 20261213 an earlier commit (20406a6); the next nightly will carry the kit's commit (d0e7329), none is published yet. |
 | Live | **AROS Packages for apkg 0.9**: the branch [`channel`](https://github.com/tomaszstaniak/arospkg-index/tree/channel) of arospkg-index serves the signed 0.9 channel. The 0.8.x catalogue files on its `main` branch stay in place for arospkg 0.8.x. |
 | Candidate, not published | **apkg 0.9.0**: the branch [`integration-0.9.0`](https://github.com/pomaros/apkg-fusion/tree/integration-0.9.0) of apkg-fusion. It has no tag and no download of its own yet; the release is tagged when both authors agree on it. |
 | Not available yet | PkgManager installing system packages; updating a running system to a newer distribution release (the kit updates from the boot ISO of the newer release); pictures in the public catalogue. |
