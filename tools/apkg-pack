@@ -805,6 +805,11 @@ def cmd_submit(a):
 
 
 def main():
+    # A Windows console has a code page of its own: a member name it cannot
+    # show is written escaped instead of stopping the tool.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="backslashreplace")
     ap = argparse.ArgumentParser(prog="apkg-pack", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--version", action="version", version=f"apkg-pack {VERSION}")
