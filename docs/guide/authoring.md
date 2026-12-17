@@ -1,6 +1,6 @@
 # Publish your program with apkg-pack
 
-`apkg-pack` turns a built AROS application drawer into a ZIP and prepares its catalogue entry. This guide covers **apkg-pack 0.2.0** and **arospkg 0.8.0**. To put an archive you already publish into AROS Packages, the catalogue apkg 0.9 installs from, use the pre-release [apkg-pack 0.3.0-rc1](https://github.com/tomaszstaniak/arospkg/releases/tag/apkg-pack-v0.3.0-rc1) and [its guide](aros-packages.md).
+`apkg-pack` turns a built AROS application drawer into a ZIP and prepares its catalogue entry. This guide covers the stable **apkg-pack 0.2.0** and packages for **arospkg 0.8.8**. Sections that need the public pre-release [apkg-pack 0.3.0-rc1](https://github.com/tomaszstaniak/arospkg/releases/tag/apkg-pack-v0.3.0-rc1) say so and use its file name, `apkg-pack-0.3.0-rc1.pyz`. Packages accepted into the catalogue are published both for arospkg 0.8.x and, through AROS Packages, for apkg 0.9.
 
 Already publishing a ZIP on AROS Archives, Aminet or a release page? Keep it as it is and follow [Publish an existing archive in AROS Packages](aros-packages.md). That guide also covers system packages.
 
@@ -136,21 +136,21 @@ python3 apkg-pack.pyz submit <download-url> --pr
 
 `submit` downloads the ZIP, reads its embedded manifest and calculates its size and SHA-256. It opens a pull request in [arospkg-index](https://github.com/tomaszstaniak/arospkg-index), using your `gh` login and a fork when needed. Repeating the same submission does not open another pull request. This workflow has been tested on macOS and Linux; `submit --pr` has not been tested on Windows.
 
-To preview an entry without opening a pull request:
+To preview an entry without opening a pull request, apkg-pack 0.2.0 needs a local copy of the catalogue:
 
 ```text
 git clone https://github.com/tomaszstaniak/arospkg-index.git
 python3 apkg-pack.pyz submit <download-url> --index arospkg-index --dry-run
 ```
 
-You can send the resulting entry to a maintainer through another channel.
+The dry run only prints the catalogue entry it would add. It writes nothing into the copy and sends nothing. To have the package listed without a pull request, copy that output into an issue in [arospkg-index](https://github.com/tomaszstaniak/arospkg-index/issues). apkg-pack 0.3.0-rc1 needs no local copy: `python3 apkg-pack-0.3.0-rc1.pyz submit <download-url> --dry-run` makes its own read-only clone and also shows the pull request it would open.
 
 ### Screenshots
 
-Add screenshots of the program to the same pull request with `--screenshot`, once per picture, in the order they are to be shown. `--caption` gives each its caption, in the same order:
+Screenshots need the pre-release [apkg-pack 0.3.0-rc1](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-pack-v0.3.0-rc1/apkg-pack-0.3.0-rc1.pyz). Add them to the same pull request with `--screenshot`, once per picture, in the order they are to be shown. `--caption` gives each its caption, in the same order:
 
 ```text
-python3 apkg-pack.pyz submit <download-url> --pr --screenshot main.png --caption "The main window" --screenshot prefs.png --caption "Settings"
+python3 apkg-pack-0.3.0-rc1.pyz submit <download-url> --pr --screenshot main.png --caption "The main window" --screenshot prefs.png --caption "Settings"
 ```
 
 | rule | value |
@@ -158,12 +158,12 @@ python3 apkg-pack.pyz submit <download-url> --pr --screenshot main.png --caption
 | format | PNG |
 | count | at most 6 |
 | size | at most 1280 x 800 pixels and 512 KiB each |
-| caption | plain ASCII, at most 120 characters |
+| caption | plain ASCII without `"` or `\`, at most 120 characters |
 | content | a real screenshot of that program on AROS |
 
 The files go into `gallery/<id>/` of the catalogue repository (`1.png`, `2.png`, ..., `captions.txt`). They belong to the application, not to one build, and are not part of your archive. The screenshots you give are the application's whole gallery: they take the place of the ones the catalogue already has for it. The icon needs nothing from you; the catalogue takes it from the archive.
 
-These options need an apkg-pack that has them: `python3 apkg-pack.pyz submit --help` lists `--screenshot` when it does. The public catalogue does not publish pictures yet, so submitted screenshots are not shown in PkgManager until it does. [RFC 0003](../rfc/0003-storefront-metadata.md) describes the format.
+apkg-pack 0.2.0 does not have these options. The public catalogue does not publish pictures yet, so submitted screenshots are not shown in PkgManager until it does. [RFC 0003](../rfc/0003-storefront-metadata.md) describes the format.
 
 <a id="6-after-you-submit"></a>
 ## 5. Review and publication

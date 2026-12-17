@@ -1,8 +1,10 @@
 # Publish an existing archive in AROS Packages
 
-AROS Packages is the shared package repository of apkg. This guide is for an author who already publishes a ZIP, for example on AROS Archives, Aminet or a GitHub release, and wants apkg to install it. You keep the archive as it is. You write one small manifest beside it, check the two together and submit them.
+This guide uses the public pre-release **apkg-pack 0.3.0-rc1**. Installing a system package needs **apkg 0.9**, which is not released yet; see [apkg 0.9: where it stands](../../README.md#apkg-09-where-it-stands).
 
-You do not build anything for apkg 0.9 and you do not run a channel of your own. After a maintainer accepts the submission, the catalogue signs the package and publishes it for apkg 0.9. Application packages also reach apkg 0.8.
+AROS Packages is the shared package repository of apkg, kept in [arospkg-index](https://github.com/tomaszstaniak/arospkg-index). arospkg 0.8.x reads the catalogue files on its `main` branch; apkg 0.9 reads the signed channel on its `channel` branch. This guide is for an author who already publishes a ZIP, for example on AROS Archives, Aminet or a GitHub release, and wants apkg to install it. You keep the archive as it is. You write one small manifest beside it, check the two together and submit them.
+
+You do not build anything for apkg 0.9 and you do not run a channel of your own. After a maintainer accepts the submission, the catalogue signs the package and publishes it for apkg 0.9. Application packages also reach arospkg 0.8.x, through its catalogue files.
 
 You host the ZIP and nothing else. Nobody copies it to another server. apkg 0.9 downloads your ZIP from your address, checks its size and SHA-256, and builds the signed package from it on the user's computer. The catalogue publishes only the signature and a few small files that say which file of your ZIP goes where. If the bytes at your address change or disappear, apkg refuses to install that version and says why.
 
@@ -10,18 +12,19 @@ You need Python 3.11 or later and [apkg-pack 0.3.0-rc1](https://github.com/tomas
 
 ## 1. Prepare
 
-Upload the archive to an HTTPS address that will always return the same bytes, and keep it there for as long as people may install that version. A new release gets a new file name or a new address. The same ZIP can serve AROS Archives, Aminet and apkg. An LHA archive works too, up to 64 MiB; a ZIP may be up to 1 GiB.
+Upload the archive to an HTTPS address that will always return the same bytes, and keep it there for as long as people may install that version. A new release gets a new file name or a new address. The same ZIP can serve AROS Archives, Aminet and apkg. A ZIP may be up to 1 GiB. An LHA archive works too, up to 64 MiB for apkg 0.9 (arospkg 0.8.8 reads LHA archives up to 256 MiB).
 
-Keep the manifest alongside your project files, outside the archive. Start with [example-app.toml](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-pack-v0.3.0-rc1/example-app.toml) for an application in its own drawer.
+Keep the manifest alongside your project files, outside the archive. Start with [example-app.toml](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-pack-v0.3.0-rc1/example-app.toml) for an application in its own drawer:
 
 <!-- validate: none -->
 ```toml
+# Archive layout: MyApp/MyApp and MyApp.info at the top level.
 id              = "myapp"
 version         = "1.2"
 revision        = 1
-summary         = "One line about what it does"
+summary         = "Display a short welcome message"
 category        = "utility/misc"
-license         = "MIT"
+# license       = "MIT"  # Set this to your project license if known.
 kind            = "app"
 arch            = "x86_64"
 abi             = "v1"
@@ -29,11 +32,9 @@ subdir          = "MyApp"
 icon            = "MyApp.info"
 depends         = []
 depends_checked = true
-
-[[requires_system]]
-type = "library"
-id   = "muimaster.library"
 ```
+
+`license` is optional. Give it when you know it: people see it before they install. A library the program needs from the system goes into `requires_system`; see [requirements](metadata.md#requirements-and-dependencies).
 
 Use [example-system.toml](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-pack-v0.3.0-rc1/example-system.toml) for files installed relative to `SYS:`. The following commands use this example. Substitute your own package ID, paths and archive URL.
 
@@ -111,7 +112,9 @@ Use `kind = "system"` only for files that must go into the system itself: librar
 
 ### How people install a system package
 
-Only apkg 0.9 installs a system package, and it never changes the `SYS:` it is running from. PkgManager does not install system packages yet. A person installs yours with apkg from the AROS boot medium, with the installed disk attached, here as `DH0:`. If the boot medium has no apkg 0.9, its `apkg` command can be run from any other drawer, for example `RAM:`. For mainline AROS x86_64 the command is:
+Only apkg 0.9 installs a system package, and it never changes the `SYS:` it is running from. PkgManager does not install system packages yet. apkg 0.9 is not released on its own yet: it comes with the [AROS Distribution Kit 0.9.0-rc1](https://github.com/tomaszstaniak/aros-snapshots/releases/tag/kit-0.9.0-rc1), and AROS mainline nightly snapshots from 20261210 on carry it as `C:apkg`, built from an earlier commit. The arospkg 0.8.8 `apkg` does not have these commands.
+
+A person installs your package with apkg 0.9 from the AROS boot medium, with the installed disk attached, here as `DH0:`. If the boot medium has no apkg 0.9, its `apkg` command can be run from any other drawer, for example `RAM:`. For mainline AROS x86_64 the apkg 0.9 command is:
 
 ```text
 apkg channel-update DH0: https://raw.githubusercontent.com/tomaszstaniak/arospkg-index/channel/x86_64-aros-v1-native/ 091dcba5ce29888f9f28970319dac1df mytool --policy policy.json --target x86_64-aros-v1-native --yes
@@ -123,7 +126,7 @@ apkg channel-update DH0: https://raw.githubusercontent.com/tomaszstaniak/arospkg
 - **A disk apkg already manages**, for example one with `aros-base` from a distribution, keeps its own policy. `--policy` must then name that policy file, and it must already trust the AROS Packages system authority, or apkg refuses.
 - **Files unpacked by hand earlier.** If the person had unpacked your ZIP onto the disk before, apkg stops at the first file that differs and names it. With `--takeover` it replaces those files with the reviewed ones and keeps edited configuration files.
 - **Updates.** The same command installs a newer reviewed version. It keeps edited configuration files and the person's own files, and leaves `aros-base` alone. An `aros-base` update leaves your files alone too.
-- **Without a network on the boot medium.** apkg downloads your ZIP from its address. Prepare a mirror on the running system first, onto a disk that survives the restart, then point the command at it:
+- **Without a network on the boot medium.** apkg downloads your ZIP from its address. Prepare a mirror on the running system first, onto a disk that survives the restart, then point the command at it (apkg 0.9):
 
 ```text
 apkg init RAM:Mirror-Root x86_64-aros-v1-native policy.json --yes

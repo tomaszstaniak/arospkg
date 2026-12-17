@@ -1,6 +1,6 @@
 # Package layout and testing
 
-For arospkg 0.8.0 and apkg-pack 0.2.0. To create and submit a new package, follow the [publishing guide](authoring.md). This page covers archive layout, target testing and existing archives maintained by someone other than their author.
+For arospkg 0.8.8 and apkg-pack 0.2.0. To create and submit a new package, follow the [publishing guide](authoring.md). This page covers archive layout, target testing and existing archives maintained by someone other than their author.
 
 ## 1. The archive
 
@@ -23,7 +23,7 @@ The program must tolerate its drawer being renamed or moved. Use `PROGDIR:` for 
 
 Empty drawers are preserved. File protection bits and comments are not restored, so a script that needs the `s` bit should be started with `Execute`. Put the required stack size in the program icon for a Workbench launch.
 
-Existing ZIP and LHA uploads can also be listed. Supported ZIP methods are stored and deflate; supported LHA methods are `-lh0-`, `-lh5-`, `-lh6-`, `-lh7-` and directory entries, with header levels 0–2.
+Existing ZIP and LHA uploads can also be listed. Supported ZIP methods are stored and deflate; supported LHA methods are `-lh0-`, `-lh5-`, `-lh6-`, `-lh7-` and directory entries, with header levels 0 to 2.
 
 | Limit | arospkg 0.8.6 | 0.6 to 0.8.5 |
 |---|---|---|
@@ -130,5 +130,3 @@ Test the ZIP you intend to publish on each CPU and ABI you claim to support:
 Authors: [upload and submit with apkg-pack](authoring.md#4-upload-and-submit).
 
 Maintainers: submit the manifest to [arospkg-index](https://github.com/tomaszstaniak/arospkg-index). Keep corrections in `overrides/` and runtime evidence in `runtime-tests/`. The workflow owns `review/`, `history.json` and the generated indexes. See [maintainer notes](authoring.md#notes-for-maintainers).
-
-This page replaces the September 2026 installation walkthrough. Its old terminal transcript is retained in Git history, not as current instructions.

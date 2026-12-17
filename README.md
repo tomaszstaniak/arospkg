@@ -4,6 +4,10 @@ Find, install and remove AROS software from a window or the Shell.
 **PkgManager** is the graphical interface; **apkg** is the command-line tool.
 Both use the same catalogue and installed packages.
 
+This page describes the stable release, **arospkg 0.8.8**. The next
+version, apkg 0.9, is in development as a common engine shared with pkg;
+see [apkg 0.9: where it stands](#apkg-09-where-it-stands).
+
 ## Downloads
 
 **[Download 0.8.8 for AROS (x86_64, ABIv11)](https://github.com/tomaszstaniak/arospkg/releases/download/v0.8.8/arospkg-0.8.8.x86_64-aros-v11.zip)**
@@ -12,7 +16,7 @@ Both use the same catalogue and installed packages.
 · [Raspberry Pi (experimental, nightly 2026-11-24 or later)](https://github.com/tomaszstaniak/arospkg/releases/download/v0.8.8/arospkg-0.8.8.aarch64-aros-raspi.zip)
 · i386 ABIv0: no longer built; [0.7.8](https://github.com/tomaszstaniak/arospkg/releases/download/v0.7.8/arospkg-0.7.8.i386-aros-v0.zip) is the last release
 
-New in 0.7: `apkg self-update` and **About** > **Update arospkg** in PkgManager update apkg and PkgManager together, to the same release, wherever arospkg is installed: an unpacked drawer, the package `arospkg`, or a copy such as `C:apkg`. Everything is checked before a file is replaced, and an interrupted update is finished or undone on the next run. On 0.4.x to 0.6.0, run `apkg self-update` twice: the first run updates apkg, the second PkgManager ([details](docs/self-update.md#from-060-and-earlier)).
+Since 0.7, `apkg self-update` and **About** > **Update arospkg** in PkgManager update apkg and PkgManager together, to the same release, wherever arospkg is installed: an unpacked drawer, the package `arospkg`, or a copy such as `C:apkg`. Everything is checked before a file is replaced, and an interrupted update is finished or undone on the next run. On 0.4.x to 0.6.0, run `apkg self-update` twice: the first run updates apkg, the second PkgManager ([details](docs/self-update.md#from-060-and-earlier)).
 
 [Updating from PkgManager (0.7.1)](docs/screenshots/0.7.1/README.md) ·
 [Screenshots of 0.5.0 on AROS One](docs/screenshots/0.5.0/README.md) ·
@@ -83,7 +87,7 @@ not publish pictures yet; a distribution can already put its own into
 
 ## Use the Shell
 
-For example, find and install the Soliton card game:
+The commands in this section are those of arospkg 0.8.8. For example, find and install the Soliton card game:
 
 ```text
 apkg search soliton
@@ -147,7 +151,8 @@ If `show` reports a CPU or ABI mismatch, choose a build for your system.
 
 You build your program as usual. `apkg-pack` describes the built drawer
 once, checks it and packs it into a ZIP that apkg installs. Upload the ZIP
-where you normally publish, then submit its URL to the catalogue:
+where you normally publish, then submit its URL to the catalogue. With
+apkg-pack 0.2.0, the current stable version:
 
 ```text
 python3 apkg-pack.pyz init build/MyApp
@@ -162,6 +167,14 @@ support is experimental. Your sources
 can stay private, and packing needs no GitHub account or network. It packs,
 it does not compile, and its checks do not test the program on AROS. Read
 the [authoring guide](docs/guide/authoring.md).
+
+Already publishing a ZIP or LHA archive, for example on AROS Archives or
+Aminet? The public pre-release
+[apkg-pack 0.3.0-rc1](https://github.com/tomaszstaniak/arospkg/releases/tag/apkg-pack-v0.3.0-rc1)
+(file `apkg-pack-0.3.0-rc1.pyz`) checks a manifest kept beside that archive
+and submits both, without repacking. It also handles system packages and
+screenshots. See
+[Publish an existing archive in AROS Packages](docs/guide/aros-packages.md).
 
 ## What it looks like
 
@@ -194,11 +207,34 @@ Start at [`docs/README.md`](docs/README.md):
 - [release notes](https://github.com/tomaszstaniak/arospkg/releases)
   for changes and known limitations.
 
-## Integration with pkg
+<a id="integration-with-pkg"></a>
+## apkg 0.9: where it stands
 
-Work is under way to combine arospkg and John Knipper's pkg in [apkg-fusion](https://github.com/pomaros/apkg-fusion). The integration uses arospkg's client and context model with pkg's services, including signed publication and a package portal.
+apkg 0.9 is the next version of apkg. It is the common engine of
+[apkg-fusion](https://github.com/pomaros/apkg-fusion), which combines
+arospkg with pkg and is developed together with pkg's author, Jonx (John
+Knipper). It brings signed packages, package channels, system packages and
+support for building distributions.
 
-The first shared release, maintainer responsibilities and migration commitments still need joint agreement. The instructions here describe released arospkg 0.8.8, not the fusion builds. See the [maintainer handoff](https://github.com/pomaros/apkg-fusion/blob/main/docs/fusion/maintainer-agreement.md) and [integration plan](https://github.com/pomaros/apkg-fusion/blob/main/PLAN.md).
+| Status | What |
+|---|---|
+| Stable | **arospkg 0.8.8** (apkg and PkgManager), released 2026-12-08, and **apkg-pack 0.2.0**. The guides in this repository describe them unless a section says otherwise. |
+| Public pre-release | **[apkg-pack 0.3.0-rc1](https://github.com/tomaszstaniak/arospkg/releases/tag/apkg-pack-v0.3.0-rc1)**: a manifest beside an archive you already publish, system packages, screenshots. |
+| Public pre-release | **[AROS Distribution Kit 0.9.0-rc1](https://github.com/tomaszstaniak/aros-snapshots/releases/tag/kit-0.9.0-rc1)**, for distribution maintainers: apkg and PkgManager built from the apkg 0.9 candidate, with the scripts that build a distribution for x86_64 PCs. This is where maintainers get the 0.9 engine today. |
+| In use, built from an earlier commit | AROS mainline nightly snapshots from 20261210 on carry `C:apkg` built from an earlier apkg-fusion commit (20406a6). |
+| Live | **AROS Packages for apkg 0.9**: the branch [`channel`](https://github.com/tomaszstaniak/arospkg-index/tree/channel) of arospkg-index serves the signed 0.9 channel. The 0.8.x catalogue files on its `main` branch stay in place for arospkg 0.8.x. |
+| Candidate, not published | **apkg 0.9.0**: the branch [`integration-0.9.0`](https://github.com/pomaros/apkg-fusion/tree/integration-0.9.0) of apkg-fusion. It has no tag and no download of its own yet; the release is tagged when both authors agree on it. |
+| Not available yet | PkgManager installing system packages; updating a running system to a newer distribution release (the kit updates from the boot ISO of the newer release); pictures in the public catalogue. |
+
+apkg 0.9 commands name the package root first, for example
+`apkg list ROOT`, `apkg verify ROOT NAME --strict` or `apkg prune ROOT`.
+They are not the arospkg 0.8.8 commands shown above, which keep working
+with the 0.8.x catalogue. Each guide says which version its examples are
+for.
+
+For the plan and the shared responsibilities, see the apkg-fusion
+[integration plan](https://github.com/pomaros/apkg-fusion/blob/main/PLAN.md)
+and [maintainer handoff](https://github.com/pomaros/apkg-fusion/blob/main/docs/fusion/maintainer-agreement.md).
 
 ## Layout
 
@@ -217,7 +253,7 @@ The first shared release, maintainer responsibilities and migration commitments 
 You need an x86_64 AROS cross toolchain for ABIv11 (GCC 10.5 was used) and
 the matching SDK with `libz.static.a`. The default build uses vendored
 Mbed TLS 3.6.7 and jitterentropy 3.7.0. `TLS=openssl` selects an alternative
-backend; the 0.4.0 release uses Mbed TLS.
+backend; the release archives use Mbed TLS.
 
 ```
 TC=/path/to/toolchain SDK=/path/to/sdk sh src/build.sh       # apkg
@@ -246,8 +282,9 @@ The published release descriptions are kept in `release/notes-<version>.md`
 builds, then use it for the GitHub release notes.
 
 `tests/run-host-tests.sh` runs the unit tests on the host: ZIP, LHA,
-SHA-256, the upgrade planner, the ARexx parser, the index generator and the
-documentation examples. It needs a C compiler, Python 3 and `lha` (lhasa).
+SHA-256, the upgrade planner, the ARexx parser, the index generator, the
+documentation examples and the links and command names in the documentation
+(`tests/test_doc_links.py`). It needs a C compiler, Python 3 and `lha` (lhasa).
 
 The tests on AROS (`tests/*.script`, `tests/arexx/`, `tests/show/`) run on
 AROS One under QEMU. The shell scripts that drive them were written for our

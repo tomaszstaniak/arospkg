@@ -1,13 +1,13 @@
 ---
 title: "arospkg metadata reference"
 status: reference
-describes: arospkg 0.8.0 and apkg-pack 0.2.0, checked 2026-11-23
+describes: arospkg 0.8.8, apkg-pack 0.2.0 and 0.3.0-rc1, checked 2026-12-17
 audience: index maintainers, application authors, tool writers
 ---
 
 # arospkg metadata reference
 
-Supported fields for released arospkg 0.8.0. The format has not changed since 0.7.3. Start with the [publishing guide](authoring.md) for new packages or [archive layout and testing](packaging.md) for existing uploads.
+Supported fields for the stable arospkg 0.8.8 and its catalogue files (`index-v3.json` and the older index files on the `main` branch of arospkg-index). A few fields and values are used only by apkg 0.9, through AROS Packages: `kind = "system"` and `config`. They are marked where they appear, and apkg-pack 0.3.0-rc1 is the version that checks them. Start with the [publishing guide](authoring.md) for new packages or [archive layout and testing](packaging.md) for existing uploads.
 
 ## Three files, three writers
 
@@ -73,7 +73,7 @@ An author who uses `apkg-pack` writes the description once with `init` and never
 | `summary` | string | no | `""` | `summary` | shown; searched | One line, no trailing full stop. Client keeps 159 characters. |
 | `category` | string | no | `""` | `category` | shown; searched | AROS Archives style, `"game/strategy"`. Client keeps 63 characters. |
 | `kind` | string | yes | none | `kind` | shown in ARexx `INFO`; no effect on installing | Package kind, for example `"app"` or `"tool"`. Client keeps 15 characters. `"system"` is a [system package](#system-packages), installed by apkg 0.9 only. |
-| `license` | string | no | absent | `license` | shown by `show` and in the window | Free text. Nothing checks it. Client keeps 63 characters. |
+| `license` | string | no | absent | `license` | shown by `show` and in the window | Free text, optional. Give it when you know it: people see it before they install. Nothing checks it. Client keeps 63 characters. |
 
 ### Target
 
@@ -428,7 +428,7 @@ Other things under the root, all the client's:
 | `installs_on`, `runs_on`, `does_not_run_on` | none | none | only claims that were tested |
 | the program starts and keeps user data | none | none | ✔, recorded in `runtime-tests/` |
 
-**Neither tool authenticates anything.** A SHA-256 in the index proves that a download is the file the index names. It does not prove who wrote the index, and nothing is signed.
+**Neither tool authenticates anything.** A SHA-256 in the 0.8.x index proves that a download is the file the index names. It does not prove who wrote the index, and the 0.8.x index is not signed. The AROS Packages channel for apkg 0.9 is signed; see [system packages](#system-packages).
 
 ## Running `mkindex.py`
 
@@ -447,5 +447,5 @@ Skeleton and excluded manifests are omitted with a reason. An invalid approved m
 - Strings must follow the ASCII restrictions above. Display fields can be shortened by the client.
 - With an empty `subdir`, metadata at the archive root is installed too. Prefer a named application drawer.
 - The drawer icon field is checked for existence; a maintainer must confirm it is the intended icon.
-- SHA-256 checks identify the expected bytes. The catalogue is unsigned, and archive review does not establish runtime compatibility or application safety.
-- Cached archives remain after removal. There is no automatic cache pruning in 0.8.0; rollback depends on the saved previous archive and registry.
+- SHA-256 checks identify the expected bytes. The 0.8.x catalogue is unsigned, and archive review does not establish runtime compatibility or application safety.
+- Cached archives remain after removal. There is no automatic cache pruning in arospkg 0.8.8; rollback depends on the saved previous archive and registry.

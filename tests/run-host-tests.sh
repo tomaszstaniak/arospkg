@@ -155,6 +155,8 @@ echo "== test_media"
 python3 "$HERE/test_media.py" || fail=1
 echo "== test_doc_examples"
 python3 "$HERE/test_doc_examples.py" || fail=1
+echo "== test_doc_links"
+python3 "$HERE/test_doc_links.py" || fail=1
 echo "== test_presentation"
 python3 "$HERE/test_presentation.py" || fail=1
 echo "== test_help"

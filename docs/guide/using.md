@@ -1,6 +1,6 @@
 # Using arospkg
 
-Install programs with apkg in the Shell or PkgManager on the desktop, start them, keep them up to date and remove them. [Choose the archive for your CPU and ABI](../../README.md#downloads). This guide describes **0.8.0**. Mainline x86_64 ABIv1 and Raspberry Pi aarch64 ABIv1 builds remain experimental (i386 ABIv0 is no longer built; 0.7.8 is its last release); see the [release notes](../../release/notes-0.8.0.md).
+Install programs with apkg in the Shell or PkgManager on the desktop, start them, keep them up to date and remove them. [Choose the archive for your CPU and ABI](../../README.md#downloads). This guide describes the stable **arospkg 0.8.8** and its commands. Mainline x86_64 ABIv1 and Raspberry Pi aarch64 ABIv1 builds remain experimental (i386 ABIv0 is no longer built; 0.7.8 is its last release); see the [release notes](../../release/notes-0.8.8.md). apkg 0.9, in development, has different commands and is not covered here; see [apkg 0.9: where it stands](../../README.md#apkg-09-where-it-stands).
 
 ## Install apkg
 
@@ -12,7 +12,7 @@ apkg --version
 apkg update
 ```
 
-Check that the version and ABI match the archive you downloaded. Keep your existing `SYS:Packages`. Use this manual installation when upgrading from 0.3.x. From 0.4–0.6, follow the [two-step self-update instructions](../self-update.md#from-060-and-earlier).
+Check that the version and ABI match the archive you downloaded. Keep your existing `SYS:Packages`. Use this manual installation when upgrading from 0.3.x. From 0.4 to 0.6.0, follow the [two-step self-update instructions](../self-update.md#from-060-and-earlier).
 
 PkgManager is included in the x86_64 ABIv11, mainline and Raspberry Pi archives. Keep its unpacked folder on disk. To use the graphical interface, double-click its icon or run `Run PkgManager` from that folder. PkgManager fetches the catalogue by itself when there is none yet. Click **Install** at the end of a package's row. The [PkgManager section](#pkgmanager) describes the window.
 
@@ -251,7 +251,7 @@ Files you changed, and files apkg did not install, are kept; apkg lists them, an
 
 ### Cached archives
 
-Downloads in `<root>/cache/` can remain after a package is removed. arospkg 0.8.0 has no automatic cache pruning or `clean` command. Rollback needs the previous archive and its registry record; deleting them removes that rollback option. Do not delete cache or transaction files while an operation or recovery is in progress.
+Downloads in `<root>/cache/` can remain after a package is removed. arospkg 0.8.8 has no automatic cache pruning or `clean` command. Rollback needs the previous archive and its registry record; deleting them removes that rollback option. Do not delete cache or transaction files while an operation or recovery is in progress.
 
 ## PkgManager
 
