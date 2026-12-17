@@ -55,10 +55,22 @@ def version():
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--output", default=str(ROOT / "dist" / "apkg-pack.pyz"))
+    ap.add_argument("--release", metavar="X.Y.Z[-rcN]",
+                    help="the version a release candidate is built as, from a clean checkout: the "
+                         "file then has the same bytes as the one built later at tag apkg-pack-vX.Y.Z, "
+                         "so the tested file is the published one")
     a = ap.parse_args()
     out = Path(a.output)
     out.parent.mkdir(parents=True, exist_ok=True)
     v = version()
+    if a.release:
+        if v.endswith("-dirty"):
+            sys.exit("--release needs a clean checkout; this one has changes")
+        exact = subprocess.run(["git", "-C", str(ROOT), "describe", "--tags", "--exact-match", "--match",
+                                "apkg-pack-v*"], capture_output=True, text=True).stdout.strip()
+        if exact and exact != "apkg-pack-v" + a.release:
+            sys.exit(f"--release {a.release}: this commit is tagged {exact}")
+        v = a.release
     tmp = out.with_name(out.name + ".part")
     with open(tmp, "wb") as f:
         f.write(b"#!/usr/bin/env python3\n")
