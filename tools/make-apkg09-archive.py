@@ -83,8 +83,8 @@ def string(text):
 
 
 def icon(kind, default_tool=None, tooltypes=()):
-    """kind: 'project' (default_tool runs it) or 'drawer'."""
-    wbtype = {'drawer': 2, 'project': 4}[kind]
+    """kind: 'tool' (a program), 'project' (default_tool runs it) or 'drawer'."""
+    wbtype = {'drawer': 2, 'tool': 3, 'project': 4}[kind]
     drawer = kind == 'drawer'
     gadget = struct.pack('>LhhhhHHHLLLLLHL', 0, 0, 0, W, H + 1, 4, 3, 1, 1, 0, 0, 0, 0, 0, 1)
     data = struct.pack('>HH', 0xE310, 1) + gadget + struct.pack(
@@ -125,6 +125,8 @@ def main():
     ap.add_argument('--revision', type=int, default=1)
     ap.add_argument('--build-url', default='')
     ap.add_argument('--date', help='YYYY-MM-DDTHH:MM:SS of every entry (default: the engine commit time, UTC)')
+    ap.add_argument('--sfx', type=Path, help='the AROS self-extracting program (tools/build-apkg09-sfx.sh): '
+                    'also write <name>.run, it with the ZIP appended, and its icon')
     ap.add_argument('--out', required=True, type=Path)
     a = ap.parse_args()
 
@@ -149,7 +151,7 @@ def main():
 
     src = HERE / 'release/apkg-0.9'
     install = (src / 'Install').read_text().replace('@VERSION@', a.version)
-    readme = (src / 'README.txt').read_text().replace('@VERSION@', a.version).replace('@ENGINE@', engine)
+    readme = (src / 'README.txt').read_text().replace('@VERSION@', a.version).replace('@REVISION@', str(a.revision)).replace('@ENGINE@', engine)
     for text in (install, readme):
         if any(h in text for h in TEMPORARY_HOSTS) or ENDPOINT not in install:
             sys.exit('the Install script or README names a temporary address, or not AROS Packages')
@@ -211,10 +213,32 @@ def main():
             add(d, b'', 0o040755)
         for n in sorted(files):
             add(f'{top}/{n}', files[n], 0o100755 if n in executable else 0o100644)
-    (a.out / 'BUILD.json').write_bytes(files['BUILD.json'])
-    digest = sha256(zpath.read_bytes())
-    (a.out / 'SHA256SUMS').write_text(f'{digest}  {zpath.name}\n')
-    print(json.dumps({'archive': str(zpath), 'sha256': digest, 'bytes': zpath.stat().st_size,
+    zbytes = zpath.read_bytes()
+    digest = sha256(zbytes)
+    sums = {zpath.name: digest}
+    outer = dict(build)
+    if a.sfx:
+        # The program, the ZIP, then the trailer apkg-sfx.c reads: offset and
+        # length of the ZIP, its SHA-256 and the drawer it holds.
+        stub = a.sfx.read_bytes()
+        if any(bad in stub for bad in (b'/Users/', b'/private/', b'/Volumes/', b'/home/runner')):
+            sys.exit(f'{a.sfx} names a build machine path')
+        top_b = top.encode()
+        if len(top_b) > 32:
+            sys.exit('drawer name too long for the trailer')
+        trailer = (b'APKGSFX1' + struct.pack('<QQ', len(stub), len(zbytes)) + bytes.fromhex(digest)
+                   + top_b.ljust(32, b'\0') + b'APKGSFXE')
+        run = a.out / f'{name}.run'
+        run.write_bytes(stub + zbytes + trailer)
+        os.chmod(run, 0o755)
+        (a.out / f'{name}.run.info').write_bytes(icon('tool'))
+        for p in (run, a.out / f'{name}.run.info'):
+            sums[p.name] = sha256(p.read_bytes())
+        outer['self_extracting'] = {'file': run.name, 'sha256': sums[run.name], 'program_sha256': sha256(stub),
+                                    'zip_sha256': digest}
+    (a.out / 'BUILD.json').write_text(json.dumps(outer, indent=1, sort_keys=True) + '\n')
+    (a.out / 'SHA256SUMS').write_text(''.join(f'{d}  {n}\n' for n, d in sorted(sums.items())))
+    print(json.dumps({'archive': str(zpath), 'sha256': digest, 'files': sums, 'bytes': zpath.stat().st_size,
                       'engine': engine_commit, 'arospkg': arospkg_commit,
                       'apkg_sha256': build['files']['apkg'], 'pkgmanager_sha256': build['files']['PkgManager']}))
 

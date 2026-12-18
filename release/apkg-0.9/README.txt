@@ -14,9 +14,23 @@ Not for: ABIv11 distributions (AROS One and others), Raspberry Pi, i386.
 Install
 -------
 
-1. Unpack the archive. Mainline AROS has no ZIP unpacker of its own: unpack
-   it on another computer and copy the drawer over, or use an unarchiver
-   you already have.
+1. Get the files onto AROS. There are two downloads with the same content:
+
+   apkg-@VERSION@-r@REVISION@-aros-x86_64-abiv1-pc.run   for AROS itself: one file
+       that unpacks itself (mainline AROS has no ZIP unpacker). Save it in
+       any drawer and, in a Shell there, run it:
+
+         apkg-@VERSION@-r@REVISION@-aros-x86_64-abiv1-pc.run
+
+       It checks its own checksum, then writes the drawer apkg-@VERSION@
+       beside itself (or into another drawer: add TO <drawer>). It never
+       writes over a drawer of that name. With its icon (the .run.info
+       download) it can be started from Wanderer and offers to run Install.
+       If the Shell says it is not executable: Protect <file> +e
+
+   apkg-@VERSION@-r@REVISION@-aros-x86_64-abiv1-pc.zip   the same as a ZIP, to unpack
+       on another computer and copy over, or with an unarchiver you have.
+
 2. Connect AROS to the network. Install adds AROS Packages, which it reads
    over HTTPS.
 3. Double-click Install in the unpacked drawer, or in a Shell:
