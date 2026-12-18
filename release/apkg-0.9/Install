@@ -120,29 +120,36 @@ If "$pm" EQ "$dest/PkgManager"
 EndIf
 Copy >NIL: README.txt Config/policy-apps.json $dest CLONE QUIET
 
+; The applications drawer is set up with this archive's apkg, the engine of
+; the PkgManager installed above (a system's own C:apkg may be older).
+Copy >NIL: apkg T:apkg-install-tool CLONE QUIET
+Protect >NIL: T:apkg-install-tool +rwed
+
 ; The applications drawer SYS:Packages, trusting AROS Packages for
 ; applications only (Config/policy-apps.json grants no system files).
 If NOT EXISTS SYS:Packages/.apkg/state
-  C:apkg >>T:apkg-install.log init SYS:Packages $target Config/policy-apps.json --yes
+  T:apkg-install-tool >>T:apkg-install.log init SYS:Packages $target Config/policy-apps.json --yes
   Set st $RC
   If $st GT 0 VAL
     Echo "Setting up SYS:Packages failed (status $st)." >>T:apkg-install.log
     Echo "RESULT failed: SYS:Packages" >>T:apkg-install.log
+    Delete >NIL: T:apkg-install-tool QUIET
     Type T:apkg-install.log
     Quit 10
   EndIf
   Echo "Set up SYS:Packages for applications." >>T:apkg-install.log
 EndIf
-C:apkg >T:apkg-install-sources source-list SYS:Packages
+T:apkg-install-tool >T:apkg-install-sources source-list SYS:Packages
 Search >NIL: T:apkg-install-sources $chan QUIET
 If WARN
-  C:apkg >>T:apkg-install.log source-add SYS:Packages "AROS Packages" $url $chan --yes
+  T:apkg-install-tool >>T:apkg-install.log source-add SYS:Packages "AROS Packages" $url $chan --yes
   Set st $RC
   If $st GT 0 VAL
     Echo "Adding AROS Packages failed (status $st). It needs a network connection:" >>T:apkg-install.log
     Echo "connect, then run Install again. apkg and PkgManager are installed." >>T:apkg-install.log
     Echo "RESULT partial: AROS Packages not added" >>T:apkg-install.log
     Copy >NIL: T:apkg-install.log $dest/Install.log QUIET
+    Delete >NIL: T:apkg-install-tool QUIET
     Type T:apkg-install.log
     Quit 5
   EndIf
@@ -150,7 +157,7 @@ If WARN
 Else
   Echo "AROS Packages is already a software source." >>T:apkg-install.log
 EndIf
-Delete >NIL: T:apkg-install-version T:apkg-install-sources QUIET
+Delete >NIL: T:apkg-install-version T:apkg-install-sources T:apkg-install-tool QUIET
 
 Echo "Done. Start PkgManager by double-clicking it in SYS:Tools/PackageManager," >>T:apkg-install.log
 Echo "or in a Shell: Run $pm" >>T:apkg-install.log

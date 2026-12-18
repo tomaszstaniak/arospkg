@@ -92,6 +92,9 @@ Known limitations
   system updates. If the system is later registered with a system channel
   (a snapshot or a distribution), aros-base takes over C:apkg, and system
   updates bring their own apkg.
+- On a system managed by an earlier apkg 0.9 (a snapshot up to 2026-12-13
+  registered by hand), C:apkg stays that earlier apkg, whose commands
+  differ (no --yes). Use PkgManager, or update the system.
 - Applications only: this archive gives AROS Packages no right to change
   system files. Updating AROS itself is done from a newer boot ISO, or from
   a system update source that a distribution or AROS Snapshots sets up.
