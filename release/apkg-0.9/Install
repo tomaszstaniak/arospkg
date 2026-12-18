@@ -1,0 +1,159 @@
+; Installs apkg @VERSION@ and PkgManager on AROS x86_64 ABIv1 and connects
+; the applications drawer SYS:Packages to AROS Packages.
+;
+; Double-click the Install icon, or in a Shell:
+;   CD <the unpacked drawer>
+;   Execute Install
+;
+; What it does depends on the system (README.txt says the same):
+;   no apkg yet                  C:apkg and SYS:Tools/PackageManager/PkgManager
+;   apkg 0.9 not managing SYS:   the same; the previous C:apkg is kept as
+;                                SYS:Tools/PackageManager/apkg-previous
+;   apkg 0.9 managing SYS:       C:apkg belongs to the system and is left as
+;                                it is; PkgManager only if the system has none
+;   arospkg 0.8 (SYS:Packages/db) nothing is changed: keep using arospkg 0.8
+; Running it again is safe; the Install of a newer archive updates apkg and
+; PkgManager. What happened is in SYS:Tools/PackageManager/Install.log.
+FailAt 21
+Set dest SYS:Tools/PackageManager
+Set chan 091dcba5ce29888f9f28970319dac1df
+Set url https://raw.githubusercontent.com/tomaszstaniak/arospkg-index/channel/x86_64-aros-v1-native
+Set target x86_64-aros-v1-native
+Echo "apkg @VERSION@ for AROS x86_64 ABIv1" >T:apkg-install.log
+
+If NOT EXISTS apkg
+  Echo "Start Install from its own drawer: in a Shell, CD into the unpacked drawer first." >>T:apkg-install.log
+  Echo "RESULT failed: not started from the unpacked drawer" >>T:apkg-install.log
+  Type T:apkg-install.log
+  Quit 10
+EndIf
+If NOT EXISTS Config/policy-apps.json
+  Echo "Config/policy-apps.json is missing: unpack the whole archive again." >>T:apkg-install.log
+  Echo "RESULT failed: incomplete drawer" >>T:apkg-install.log
+  Type T:apkg-install.log
+  Quit 10
+EndIf
+
+; arospkg 0.8 keeps its records in SYS:Packages/db. apkg 0.9 does not take
+; them over in this release, so nothing is changed.
+If EXISTS SYS:Packages/db
+  Echo "arospkg 0.8 manages SYS:Packages (SYS:Packages/db exists)." >>T:apkg-install.log
+  Echo "apkg @VERSION@ does not take over an installation of arospkg 0.8. Nothing was changed." >>T:apkg-install.log
+  Echo "Keep using arospkg 0.8.8; README.txt says more." >>T:apkg-install.log
+  Echo "RESULT refused: arospkg 0.8" >>T:apkg-install.log
+  Type T:apkg-install.log
+  Quit 10
+EndIf
+
+Set mode fresh
+If EXISTS C:apkg
+  C:apkg >T:apkg-install-version --version
+  Search >NIL: T:apkg-install-version "apkg-fusion" QUIET
+  If WARN
+    Search >NIL: T:apkg-install-version "apkg 0.9" QUIET
+    If WARN
+      Echo "C:apkg is not apkg 0.9. It says:" >>T:apkg-install.log
+      Type >>T:apkg-install.log T:apkg-install-version
+      Echo "It is arospkg 0.8 or another program. Nothing was changed; README.txt says more." >>T:apkg-install.log
+      Echo "RESULT refused: C:apkg is not apkg 0.9" >>T:apkg-install.log
+      Type T:apkg-install.log
+      Quit 10
+    EndIf
+  EndIf
+  Set mode unmanaged
+EndIf
+If EXISTS SYS:.apkg/state
+  Set mode managed
+EndIf
+Echo "System: $mode" >>T:apkg-install.log
+
+If NOT EXISTS $dest
+  MakeDir $dest
+EndIf
+If NOT EXISTS SYS:Tools/PackageManager.info
+  Copy >NIL: Icons/PackageManager.info SYS:Tools/PackageManager.info QUIET
+EndIf
+
+If "$mode" EQ "managed"
+  Echo "apkg 0.9 manages this system: C:apkg belongs to the system package aros-base" >>T:apkg-install.log
+  Echo "and is updated with the system. It was left as it is." >>T:apkg-install.log
+Else
+  If "$mode" EQ "unmanaged"
+    If NOT EXISTS $dest/apkg-installed
+      If NOT EXISTS $dest/apkg-previous
+        Copy >NIL: C:apkg $dest/apkg-previous CLONE QUIET
+        Echo "The previous C:apkg is kept as $dest/apkg-previous." >>T:apkg-install.log
+      EndIf
+    EndIf
+  EndIf
+  Copy >NIL: apkg C:apkg CLONE QUIET
+  Set st $RC
+  If $st GT 0 VAL
+    Echo "Copying apkg to C:apkg failed." >>T:apkg-install.log
+    Echo "RESULT failed: C:apkg" >>T:apkg-install.log
+    Type T:apkg-install.log
+    Quit 10
+  EndIf
+  Protect >NIL: C:apkg +rwed
+  Echo "@VERSION@" >$dest/apkg-installed
+  Echo "Installed C:apkg." >>T:apkg-install.log
+EndIf
+
+Set pm $dest/PkgManager
+If "$mode" EQ "managed"
+  If EXISTS SYS:Utilities/PkgManager
+    Set pm SYS:Utilities/PkgManager
+    Echo "PkgManager comes with this system ($pm): left as it is." >>T:apkg-install.log
+  EndIf
+EndIf
+If "$pm" EQ "$dest/PkgManager"
+  Copy >NIL: PkgManager PkgManager.info $dest CLONE QUIET
+  Set st $RC
+  If $st GT 0 VAL
+    Echo "Copying PkgManager to $dest failed (is PkgManager running? Quit it first)." >>T:apkg-install.log
+    Echo "RESULT failed: PkgManager" >>T:apkg-install.log
+    Type T:apkg-install.log
+    Quit 10
+  EndIf
+  Protect >NIL: $dest/PkgManager +rwed
+  Echo "Installed $dest/PkgManager." >>T:apkg-install.log
+EndIf
+Copy >NIL: README.txt Config/policy-apps.json $dest CLONE QUIET
+
+; The applications drawer SYS:Packages, trusting AROS Packages for
+; applications only (Config/policy-apps.json grants no system files).
+If NOT EXISTS SYS:Packages/.apkg/state
+  C:apkg >>T:apkg-install.log init SYS:Packages $target Config/policy-apps.json --yes
+  Set st $RC
+  If $st GT 0 VAL
+    Echo "Setting up SYS:Packages failed (status $st)." >>T:apkg-install.log
+    Echo "RESULT failed: SYS:Packages" >>T:apkg-install.log
+    Type T:apkg-install.log
+    Quit 10
+  EndIf
+  Echo "Set up SYS:Packages for applications." >>T:apkg-install.log
+EndIf
+C:apkg >T:apkg-install-sources source-list SYS:Packages
+Search >NIL: T:apkg-install-sources $chan QUIET
+If WARN
+  C:apkg >>T:apkg-install.log source-add SYS:Packages "AROS Packages" $url $chan --yes
+  Set st $RC
+  If $st GT 0 VAL
+    Echo "Adding AROS Packages failed (status $st). It needs a network connection:" >>T:apkg-install.log
+    Echo "connect, then run Install again. apkg and PkgManager are installed." >>T:apkg-install.log
+    Echo "RESULT partial: AROS Packages not added" >>T:apkg-install.log
+    Copy >NIL: T:apkg-install.log $dest/Install.log QUIET
+    Type T:apkg-install.log
+    Quit 5
+  EndIf
+  Echo "Added AROS Packages as a software source." >>T:apkg-install.log
+Else
+  Echo "AROS Packages is already a software source." >>T:apkg-install.log
+EndIf
+Delete >NIL: T:apkg-install-version T:apkg-install-sources QUIET
+
+Echo "Done. Start PkgManager by double-clicking it in SYS:Tools/PackageManager," >>T:apkg-install.log
+Echo "or in a Shell: Run $pm" >>T:apkg-install.log
+Echo "RESULT ok: $mode" >>T:apkg-install.log
+Copy >NIL: T:apkg-install.log $dest/Install.log QUIET
+Type T:apkg-install.log
