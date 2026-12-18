@@ -1,0 +1,223 @@
+#!/usr/bin/env python3
+"""Builds the standalone archive of apkg 0.9 and PkgManager for AROS
+x86_64 ABIv1: the two programs, an Install script started from Wanderer or
+a Shell, the trust policy of AROS Packages for applications, a README and
+the licences.
+
+    make-apkg09-archive.py --apkg apkg --pkgmanager PkgManager \
+        --engine-source DIR --policy policy-apps.json --channels channels.json \
+        --version 0.9.0-rc1 --revision 1 --out dist/
+
+--apkg and --pkgmanager are AROS builds (tools/build-pkgmanager-mainline.sh
+of the engine); --engine-source is the engine's source tree they were built
+from (its commit, the licences of its third-party parts); --policy and
+--channels are the files of the same name on the `channel` branch of
+arospkg-index, checked here against the ids AROS Packages is known by.
+
+Writes OUT/<name>.zip (name after docs/platform/release-naming of the
+project: apkg-<version>-r<revision>-aros-x86_64-abiv1-pc), OUT/SHA256SUMS
+and OUT/BUILD.json. The ZIP is the same byte for byte for the same inputs:
+entries in name order, all dated --date (default: the engine commit's
+time).
+"""
+import argparse, hashlib, json, os, struct, subprocess, sys, time, zipfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent.parent
+TARGET = 'x86_64-aros-v1-native'
+# AROS Packages, as aros-snapshots scripts/make-distribution.py knows it.
+APPS_AUTHORITY = 'fe83988c3db200517210a82e2ff40055'
+SYSTEM_AUTHORITY = '7321350c9d455e36f08f2ee464247a04'
+CHANNEL = '091dcba5ce29888f9f28970319dac1df'
+ENDPOINT = 'https://raw.githubusercontent.com/tomaszstaniak/arospkg-index/channel/' + TARGET
+TEMPORARY_HOSTS = ('on-forge.com',)
+
+
+# Classic planar Workbench icons (every AROS icon.library reads them).
+W, H, DEPTH = 40, 32, 2
+
+
+def art(kind):
+    a = [[0] * W for _ in range(H)]
+
+    def rect(x0, y0, x1, y1, pen, fill=True):
+        for y in range(y0, y1 + 1):
+            for x in range(x0, x1 + 1):
+                if fill or y in (y0, y1) or x in (x0, x1):
+                    a[y][x] = pen
+    if kind == 'drawer':
+        rect(3, 8, 36, 29, 3)
+        rect(3, 8, 36, 29, 1, fill=False)
+        rect(3, 4, 16, 8, 3)
+        rect(3, 4, 16, 8, 1, fill=False)
+        rect(12, 14, 27, 25, 2)       # a parcel on the drawer
+        rect(12, 14, 27, 25, 1, fill=False)
+        rect(18, 14, 21, 25, 1, fill=False)
+    else:                             # a parcel with an arrow into it
+        rect(6, 12, 33, 29, 3)
+        rect(6, 12, 33, 29, 1, fill=False)
+        rect(18, 12, 21, 29, 2)
+        rect(18, 12, 21, 29, 1, fill=False)
+        for i in range(5):
+            for x in range(15 + i, 25 - i):
+                a[6 + i][x] = 1
+        rect(18, 1, 21, 6, 1)
+    return a
+
+
+def planes(a):
+    out = b''
+    words = (W + 15) // 16
+    for p in range(DEPTH):
+        for y in range(H):
+            row = 0
+            for x in range(words * 16):
+                row = (row << 1) | (((a[y][x] >> p) & 1) if x < W else 0)
+            out += row.to_bytes(words * 2, 'big')
+    return out
+
+
+def string(text):
+    b = text.encode('latin-1') + b'\0'
+    return struct.pack('>L', len(b)) + b
+
+
+def icon(kind, default_tool=None, tooltypes=()):
+    """kind: 'project' (default_tool runs it) or 'drawer'."""
+    wbtype = {'drawer': 2, 'project': 4}[kind]
+    drawer = kind == 'drawer'
+    gadget = struct.pack('>LhhhhHHHLLLLLHL', 0, 0, 0, W, H + 1, 4, 3, 1, 1, 0, 0, 0, 0, 0, 1)
+    data = struct.pack('>HH', 0xE310, 1) + gadget + struct.pack(
+        '>BBLLllLLl', wbtype, 0, 1 if default_tool else 0, 1 if tooltypes else 0,
+        -0x80000000, -0x80000000, 1 if drawer else 0, 0, 0 if drawer else 65536)
+    if drawer:
+        # OldDrawerData: a NewWindow and the view's position.
+        data += struct.pack('>hhhhBBLLLLLLLhhHHH', 50, 50, 400, 200, 255, 255, 0, 0, 0, 0, 0, 0, 0,
+                            90, 40, 65535, 65535, 1) + struct.pack('>ll', 0, 0)
+    data += struct.pack('>hhhhhLBBL', 0, 0, W, H, DEPTH, 1, 3, 0, 0) + planes(art('drawer' if drawer else 'install'))
+    if default_tool:
+        data += string(default_tool)
+    if tooltypes:
+        data += struct.pack('>L', (len(tooltypes) + 1) * 4) + b''.join(string(t) for t in tooltypes)
+    if drawer:
+        data += struct.pack('>LH', 0, 0)   # DrawerData2: flags and view mode, defaults
+    return data
+
+
+def sha256(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def git(tree, *args):
+    return subprocess.run(['git', '-C', str(tree), *args], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    ap.add_argument('--apkg', required=True, type=Path)
+    ap.add_argument('--pkgmanager', required=True, type=Path)
+    ap.add_argument('--engine-source', required=True, type=Path)
+    ap.add_argument('--engine-repository', default='https://github.com/pomaros/apkg-fusion')
+    ap.add_argument('--policy', required=True, type=Path)
+    ap.add_argument('--channels', required=True, type=Path)
+    ap.add_argument('--catalogue-commit', default='', help='the commit of arospkg-index `channel` the policy came from')
+    ap.add_argument('--version', default='0.9.0-rc1')
+    ap.add_argument('--revision', type=int, default=1)
+    ap.add_argument('--build-url', default='')
+    ap.add_argument('--date', help='YYYY-MM-DDTHH:MM:SS of every entry (default: the engine commit time, UTC)')
+    ap.add_argument('--out', required=True, type=Path)
+    a = ap.parse_args()
+
+    policy_bytes = a.policy.read_bytes()
+    policy = json.loads(policy_bytes)
+    channels = json.loads(a.channels.read_text())
+    authorities = {x['id'] for x in policy['body']['authorities']}
+    if APPS_AUTHORITY not in authorities or SYSTEM_AUTHORITY in authorities:
+        sys.exit(f'{a.policy}: not the applications policy of AROS Packages (authorities {sorted(authorities)})')
+    if CHANNEL not in {c['id'] for c in policy['body']['channels']}:
+        sys.exit(f'{a.policy}: does not trust the x86_64 ABIv1 channel {CHANNEL}')
+    if channels.get('channels', {}).get(TARGET) != CHANNEL or channels.get('authorities', {}).get('apps') != APPS_AUTHORITY:
+        sys.exit(f'{a.channels}: AROS Packages names other ids than this script knows')
+
+    engine_commit = git(a.engine_source, 'rev-parse', 'HEAD')
+    arospkg_commit = git(HERE, 'rev-parse', 'HEAD')
+    when = a.date or git(a.engine_source, 'log', '-1', '--format=%cd', '--date=format-local:%Y-%m-%dT%H:%M:%S')
+    stamp = time.strptime(when, '%Y-%m-%dT%H:%M:%S')[:6]
+    name = f'apkg-{a.version}-r{a.revision}-aros-x86_64-abiv1-pc'
+    top = f'apkg-{a.version}'
+    engine = f'{a.engine_repository} {engine_commit[:12]}'
+
+    src = HERE / 'release/apkg-0.9'
+    install = (src / 'Install').read_text().replace('@VERSION@', a.version)
+    readme = (src / 'README.txt').read_text().replace('@VERSION@', a.version).replace('@ENGINE@', engine)
+    for text in (install, readme):
+        if any(h in text for h in TEMPORARY_HOSTS) or ENDPOINT not in install:
+            sys.exit('the Install script or README names a temporary address, or not AROS Packages')
+    if CHANNEL not in install:
+        sys.exit('the Install script names another channel')
+
+    lic = a.engine_source
+    files = {
+        'Install': install.encode(),
+        'Install.info': icon('project', 'C:IconX', ['WINDOW=CON:20/40/600/320/Install apkg/AUTO/WAIT/CLOSE',
+                                                   'STACK=65536']),
+        'README.txt': readme.encode(),
+        'apkg': a.apkg.read_bytes(),
+        'PkgManager': a.pkgmanager.read_bytes(),
+        'PkgManager.info': (HERE / 'release/icons/PkgManager.info').read_bytes(),
+        'Icons/PackageManager.info': icon('drawer'),
+        'Config/policy-apps.json': policy_bytes,
+        'Licenses/apkg': (lic / 'LICENSE').read_bytes(),
+        'Licenses/arospkg': (HERE / 'release/LICENSE').read_bytes(),
+        'Licenses/mbedtls': (lic / 'third_party/mbedtls/LICENSE').read_bytes(),
+        'Licenses/cacert': (lic / 'third_party/cacert/README.md').read_bytes()
+                           + b'\n\n' + (HERE / 'release/licenses/MPL-2.0.txt').read_bytes(),
+        'Licenses/zlib': (HERE / 'release/licenses/zlib-LICENSE').read_bytes(),
+        'Licenses/zunekit': (lic / 'components/arospkg/third_party/zunekit/LICENSE').read_bytes(),
+    }
+    build = {
+        'name': name, 'version': a.version, 'revision': a.revision, 'target': TARGET,
+        'engine': {'repository': a.engine_repository, 'commit': engine_commit},
+        'arospkg': {'repository': 'https://github.com/tomaszstaniak/arospkg', 'commit': arospkg_commit},
+        'aros_packages': {'channel': CHANNEL, 'endpoint': ENDPOINT, 'catalogue_commit': a.catalogue_commit,
+                          'policy_sha256': sha256(policy_bytes)},
+        'files': {n: sha256(b) for n, b in sorted(files.items())},
+        'build': a.build_url,
+    }
+    files['BUILD.json'] = (json.dumps(build, indent=1, sort_keys=True) + '\n').encode()
+    files['SHA256SUMS'] = ''.join(f'{sha256(b)}  {n}\n' for n, b in sorted(files.items())).encode()
+    for n, b in files.items():
+        for bad in (b'/Users/', b'/private/', b'/Volumes/', b'/home/runner'):
+            if bad in b and n not in ('apkg', 'PkgManager'):
+                sys.exit(f'{n} names a build machine path ({bad.decode()})')
+
+    executable = {'Install', 'apkg', 'PkgManager'}
+    a.out.mkdir(parents=True, exist_ok=True)
+    zpath = a.out / f'{name}.zip'
+    with zipfile.ZipFile(zpath, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        def add(entry, data, mode):
+            info = zipfile.ZipInfo(entry, stamp)
+            info.create_system = 3
+            info.external_attr = (mode & 0xFFFF) << 16
+            if entry.endswith('/'):
+                info.external_attr |= 0x10
+                z.writestr(info, b'')
+            else:
+                info.compress_type = zipfile.ZIP_DEFLATED
+                z.writestr(info, data)
+        add(f'{top}.info', icon('drawer'), 0o100644)
+        dirs = sorted({f'{top}/'} | {f'{top}/{n.rsplit("/", 1)[0]}/' for n in files if '/' in n})
+        for d in dirs:
+            add(d, b'', 0o040755)
+        for n in sorted(files):
+            add(f'{top}/{n}', files[n], 0o100755 if n in executable else 0o100644)
+    (a.out / 'BUILD.json').write_bytes(files['BUILD.json'])
+    digest = sha256(zpath.read_bytes())
+    (a.out / 'SHA256SUMS').write_text(f'{digest}  {zpath.name}\n')
+    print(json.dumps({'archive': str(zpath), 'sha256': digest, 'bytes': zpath.stat().st_size,
+                      'engine': engine_commit, 'arospkg': arospkg_commit,
+                      'apkg_sha256': build['files']['apkg'], 'pkgmanager_sha256': build['files']['PkgManager']}))
+
+
+if __name__ == '__main__':
+    main()
