@@ -12,7 +12,7 @@ Current stable release: **0.8.8**. Start with the guide for your task. Each guid
 ## Publishing an application
 
 - [Authoring guide](guide/authoring.md): prepare, validate and submit a package with apkg-pack 0.2.0.
-- [Publish an existing archive in AROS Packages](guide/aros-packages.md): a manifest beside a ZIP you already publish, and system packages, with the pre-release apkg-pack 0.3.0-rc1.
+- [Publish an existing archive in AROS Packages](guide/aros-packages.md): a manifest beside a ZIP you already publish, and system packages, with the pre-release apkg-pack 0.3.0-rc2.
 - [Metadata reference](guide/metadata.md): every manifest field; fields used only by apkg 0.9 are marked.
 - [Archive layout and testing](guide/packaging.md): package structure, limits and runtime checks.
 

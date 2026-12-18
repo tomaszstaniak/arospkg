@@ -1,6 +1,6 @@
 # Publish your program with apkg-pack
 
-`apkg-pack` turns a built AROS application drawer into a ZIP and prepares its catalogue entry. This guide covers the stable **apkg-pack 0.2.0** and packages for **arospkg 0.8.8**. Sections that need the public pre-release [apkg-pack 0.3.0-rc1](https://github.com/tomaszstaniak/arospkg/releases/tag/apkg-pack-v0.3.0-rc1) say so and use its file name, `apkg-pack-0.3.0-rc1.pyz`. Packages accepted into the catalogue are published both for arospkg 0.8.x and, through AROS Packages, for apkg 0.9.
+`apkg-pack` turns a built AROS application drawer into a ZIP and prepares its catalogue entry. This guide covers the stable **apkg-pack 0.2.0** and packages for **arospkg 0.8.8**. Sections that need the public pre-release [apkg-pack 0.3.0-rc2](https://github.com/tomaszstaniak/arospkg/releases/tag/apkg-pack-v0.3.0-rc2) say so and use its file name, `apkg-pack-0.3.0-rc2.pyz`. Packages accepted into the catalogue are published both for arospkg 0.8.x and, through AROS Packages, for apkg 0.9.
 
 Already publishing a ZIP on AROS Archives, Aminet or a release page? Keep it as it is and follow [Publish an existing archive in AROS Packages](aros-packages.md). That guide also covers system packages.
 
@@ -143,14 +143,14 @@ git clone https://github.com/tomaszstaniak/arospkg-index.git
 python3 apkg-pack.pyz submit <download-url> --index arospkg-index --dry-run
 ```
 
-The dry run only prints the catalogue entry it would add. It writes nothing into the copy and sends nothing. To have the package listed without a pull request, copy that output into an issue in [arospkg-index](https://github.com/tomaszstaniak/arospkg-index/issues). apkg-pack 0.3.0-rc1 needs no local copy: `python3 apkg-pack-0.3.0-rc1.pyz submit <download-url> --dry-run` makes its own read-only clone and also shows the pull request it would open.
+The dry run only prints the catalogue entry it would add. It writes nothing into the copy and sends nothing. To have the package listed without a pull request, copy that output into an issue in [arospkg-index](https://github.com/tomaszstaniak/arospkg-index/issues). apkg-pack 0.3.0-rc2 needs no local copy: `python3 apkg-pack-0.3.0-rc2.pyz submit <download-url> --dry-run` makes its own read-only clone and also shows the pull request it would open.
 
 ### Screenshots
 
-Screenshots need the pre-release [apkg-pack 0.3.0-rc1](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-pack-v0.3.0-rc1/apkg-pack-0.3.0-rc1.pyz). Add them to the same pull request with `--screenshot`, once per picture, in the order they are to be shown. `--caption` gives each its caption, in the same order:
+Screenshots need the pre-release [apkg-pack 0.3.0-rc2](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-pack-v0.3.0-rc2/apkg-pack-0.3.0-rc2.pyz). Add them to the same pull request with `--screenshot`, once per picture, in the order they are to be shown. `--caption` gives each its caption, in the same order:
 
 ```text
-python3 apkg-pack-0.3.0-rc1.pyz submit <download-url> --pr --screenshot main.png --caption "The main window" --screenshot prefs.png --caption "Settings"
+python3 apkg-pack-0.3.0-rc2.pyz submit <download-url> --pr --screenshot main.png --caption "The main window" --screenshot prefs.png --caption "Settings"
 ```
 
 | rule | value |

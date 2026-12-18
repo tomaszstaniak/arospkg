@@ -174,8 +174,8 @@ the [authoring guide](docs/guide/authoring.md).
 
 Already publishing a ZIP or LHA archive, for example on AROS Archives or
 Aminet? The public pre-release
-[apkg-pack 0.3.0-rc1](https://github.com/tomaszstaniak/arospkg/releases/tag/apkg-pack-v0.3.0-rc1)
-(file `apkg-pack-0.3.0-rc1.pyz`) checks a manifest kept beside that archive
+[apkg-pack 0.3.0-rc2](https://github.com/tomaszstaniak/arospkg/releases/tag/apkg-pack-v0.3.0-rc2)
+(file `apkg-pack-0.3.0-rc2.pyz`) checks a manifest kept beside that archive
 and submits both, without repacking. It also handles system packages and
 screenshots. See
 [Publish an existing archive in AROS Packages](docs/guide/aros-packages.md).
@@ -223,7 +223,7 @@ support for building distributions.
 | Status | What |
 |---|---|
 | Stable | **arospkg 0.8.8** (apkg and PkgManager), released 2026-12-08, and **apkg-pack 0.2.0**. The guides in this repository describe them unless a section says otherwise. |
-| Public pre-release | **[apkg-pack 0.3.0-rc1](https://github.com/tomaszstaniak/arospkg/releases/tag/apkg-pack-v0.3.0-rc1)**: a manifest beside an archive you already publish, system packages, screenshots. |
+| Public pre-release | **[apkg-pack 0.3.0-rc2](https://github.com/tomaszstaniak/arospkg/releases/tag/apkg-pack-v0.3.0-rc2)**: a manifest beside an archive you already publish (or written from it with `init`), system packages, screenshots. |
 | Public pre-release | **[AROS Distribution Kit 0.9.0-rc2](https://github.com/tomaszstaniak/aros-snapshots/releases/tag/kit-0.9.0-rc2)**, for distribution maintainers: apkg and PkgManager built from the apkg 0.9 candidate, with the scripts that build a distribution for x86_64 PCs. This is where maintainers get the 0.9 engine today. |
 | In use | AROS mainline nightly snapshots carry `C:apkg`: those from 20261210 to 20261213 an earlier commit (20406a6); the next nightly will carry the kit's commit (d0e7329), none is published yet. |
 | Live | **AROS Packages for apkg 0.9**: the branch [`channel`](https://github.com/tomaszstaniak/arospkg-index/tree/channel) of arospkg-index serves the signed 0.9 channel. The 0.8.x catalogue files on its `main` branch stay in place for arospkg 0.8.x. |
