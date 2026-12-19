@@ -29,7 +29,10 @@ TARGET = 'x86_64-aros-v1-native'
 APPS_AUTHORITY = 'fe83988c3db200517210a82e2ff40055'
 SYSTEM_AUTHORITY = '7321350c9d455e36f08f2ee464247a04'
 CHANNEL = '091dcba5ce29888f9f28970319dac1df'
-ENDPOINT = 'https://raw.githubusercontent.com/tomaszstaniak/arospkg-index/channel/' + TARGET
+# Where AROS Packages is fetched from, without the target. The stable
+# address is https://apkg.cc/packages (the server redirects it to the
+# GitHub copy); --packages-base picks it once that redirect answers.
+PACKAGES_BASE = 'https://raw.githubusercontent.com/tomaszstaniak/arospkg-index/channel'
 TEMPORARY_HOSTS = ('on-forge.com',)
 
 
@@ -132,6 +135,7 @@ def main():
     ap.add_argument('--date', help='YYYY-MM-DDTHH:MM:SS of every entry (default: the engine commit time, UTC)')
     ap.add_argument('--sfx', type=Path, help='the AROS self-extracting program (tools/build-apkg-sfx.sh): '
                     'also write <name>.run, it with the ZIP appended, and its icon')
+    ap.add_argument('--packages-base', default=PACKAGES_BASE, help='address of AROS Packages without the target (default: %(default)s)')
     ap.add_argument('--out', required=True, type=Path)
     a = ap.parse_args()
 
@@ -164,7 +168,10 @@ def main():
     engine = f'{a.engine_repository} {engine_commit[:12]}'
 
     src = HERE / 'release/apkg'
-    install = (src / 'Install').read_text().replace('@VERSION@', a.version)
+    ENDPOINT = a.packages_base.rstrip('/') + '/' + TARGET
+    if not ENDPOINT.startswith('https://'):
+        sys.exit('--packages-base must be an https address')
+    install = (src / 'Install').read_text().replace('@VERSION@', a.version).replace('@PACKAGES@', ENDPOINT)
     readme = (src / 'README.txt').read_text().replace('@VERSION@', a.version).replace('@REVISION@', str(a.revision)).replace('@ENGINE@', engine)
     for text in (install, readme):
         if any(h in text for h in TEMPORARY_HOSTS) or ENDPOINT not in install:
