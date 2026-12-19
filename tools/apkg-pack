@@ -333,11 +333,11 @@ def cmd_init(a):
     path = Path(a.drawer).resolve()
     archive = path.is_file() and path.suffix.lower() in ARCHIVE_SUFFIXES
     if not archive and not path.is_dir():
-        fail(f"{a.drawer}: neither a drawer nor an archive (ZIP or LHA)")
+        fail(f"{a.drawer}: not a drawer or an archive (ZIP or LHA)")
     drawer = path
     out = path.parent / f"{path.stem}.arospkg.toml" if archive else manifest_path(drawer)
     if out.exists():
-        fail(f"{out} already exists; apkg-pack does not overwrite a description. "
+        fail(f"{out} already exists, and apkg-pack does not overwrite it. "
              "Edit it, or delete it to start again.")
     if archive:
         names, arches, ver = archive_facts(path)
@@ -413,19 +413,19 @@ def cmd_init(a):
     if reqs is None:
         missing.append("requires_system (--requires LIB or --no-requires)")
     if missing:
-        fail("not written; still needed: " + ", ".join(missing))
+        fail("Nothing written. Still needed: " + ", ".join(missing))
     m = {k: v for k, v in m.items() if v not in (None, "")}
     problems = mkindex.check(m, "author")
     if problems:
         report(problems, out.name)
-        fail("not written")
+        fail("Nothing written.")
     # LF on every host: the file goes into the archive byte for byte.
     out.write_text(write_toml(m), encoding="utf-8", newline="\n")
-    print(f"written {out}")
+    print(f"Wrote {out}")
     if archive:
         if m.get("config"):
-            print("config: " + ", ".join(m["config"]) + " (an edited copy is kept on update; "
-                  "edit the list if other files are a person's settings)")
+            print("config: " + ", ".join(m["config"]) + " (a user's edited copy is kept on update; "
+                  "add any other files that hold user settings)")
         print(f"Next: apkg-pack check --manifest {out.name} {a.drawer}")
     else:
         print("Next: apkg-pack check " + a.drawer)
@@ -443,7 +443,7 @@ def prompt(q, default=None):
 def load_drawer(drawer):
     mp = manifest_path(drawer)
     if not mp.is_file():
-        fail(f"{mp} not found; run apkg-pack init {drawer} first")
+        fail(f"{mp} not found. Run apkg-pack init {drawer} first.")
     return parse_author(mp.read_text(encoding="utf-8"), mp.name), mp
 
 
@@ -455,9 +455,9 @@ def check_drawer(drawer, m, where):
     problems += mkindex.check_members(m, names, "the drawer")
     for n, s in sizes.items():
         if s > FILE_MAX:
-            problems.append(f"member {n}: {s} bytes; the client installs files up to {FILE_MAX}")
+            problems.append(f"member {n}: {s} bytes; apkg installs files of at most {FILE_MAX} bytes")
     if sum(sizes.values()) > TOTAL_MAX:
-        problems.append(f"subdir: {sum(sizes.values())} bytes unpacked; the client takes {TOTAL_MAX}")
+        problems.append(f"subdir: {sum(sizes.values())} bytes unpacked; apkg installs at most {TOTAL_MAX} bytes per package")
     arches, _ = elf_facts(drawer)
     if arches and m.get("arch") and arches != {m["arch"]}:
         if m.get("kind") == mkindex.SYSTEM_KIND and m["arch"] in arches:
@@ -476,7 +476,7 @@ def check_drawer(drawer, m, where):
         names.add(f"{drawer.name}/{APP_FILE_NAME}")
     elif (drawer / APP_FILE_NAME).is_file():
         problems.append(f"{drawer.name}/{APP_FILE_NAME}: the drawer says how to start it, the manifest "
-                        "has no [launch]; add [launch] to the manifest and let apkg-pack write the file")
+                        "has no [launch]. Add [launch] to the manifest; apkg-pack then writes the file")
     return report(problems, where), names, sizes
 
 
@@ -497,8 +497,8 @@ def load_manifest_file(path):
 def cmd_check_manifest(a):
     mp, ap_ = Path(a.manifest), Path(a.path)
     if ap_.is_dir():
-        fail(f"{a.path}: a drawer; --manifest goes with an archive (ZIP or LHA). "
-             "For a drawer, keep the manifest beside it as DRAWER.arospkg.toml")
+        fail(f"{a.path} is a drawer, but --manifest needs an archive (ZIP or LHA). "
+             "For a drawer, keep the manifest beside it as DRAWER.arospkg.toml.")
     try:
         data = ap_.read_bytes()
     except OSError as exc:
@@ -512,7 +512,7 @@ def cmd_check_manifest(a):
     rep = package_check.check(m, mp.name, data, ap_.name)
     print(package_check.format_report(rep, title, show_all=a.list))
     if rep.problems:
-        print(f"not ready: {len(rep.problems)} problem(s) above")
+        print(f"Not ready: {len(rep.problems)} problem(s) above.")
         sys.exit(1)
     print(f"ok: {m['id']} {m['version']} for {m['arch']}/{m['abi']}; "
           f"{len(data)} bytes, sha256 {rep.facts['sha256']}")
@@ -534,7 +534,7 @@ def cmd_check(a):
     data = p.read_bytes()
     text, names = read_embedded(data)
     if text is None:
-        fail(f"{p}: no .arospkg/manifest.toml in the archive")
+        fail(f"{p}: the archive has no .arospkg/manifest.toml")
     m = parse_author(text, f"{p.name}:.arospkg/manifest.toml")
     more = []
     app_member = f"{m.get('subdir')}/{APP_FILE_NAME}" if m.get("subdir") else APP_FILE_NAME
@@ -542,7 +542,7 @@ def cmd_check(a):
         more = mkindex.app_description_problems(m, read_member(data, app_member), f"{p.name}:{app_member}")
     elif "launch" in m:
         more = [f"{p.name}: the manifest has [launch] but the archive has no {app_member}; "
-                "build it with apkg-pack build"]
+                "build the archive with apkg-pack build"]
     rc = report(mkindex.check(m, "author") + mkindex.check_members(m, names) + more, p.name)
     if rc == 0:
         print(f"ok: {m['id']} {m['version']} for {m['arch']}/{m['abi']}; "
@@ -554,11 +554,11 @@ def cmd_build(a):
     drawer = Path(a.drawer).resolve()
     out = Path(a.output).resolve()
     if drawer in out.parents:
-        fail(f"{a.output} is inside the drawer; it would be packed into itself")
+        fail(f"{a.output} is inside the drawer being packed. Write it somewhere else.")
     m, mp = load_drawer(drawer)
     rc, names, _ = check_drawer(drawer, m, mp.name)
     if rc:
-        fail("not built")
+        fail("Nothing built.")
     # Same inputs, same bytes: fixed order, time, permissions and compression.
     epoch = int(a.epoch if a.epoch is not None else os.environ.get("SOURCE_DATE_EPOCH", 315532800))
     stamp = tuple(__import__("time").gmtime(max(epoch, 315532800))[:6])
@@ -595,9 +595,9 @@ def cmd_build(a):
     if text != manifest_text or problems:
         tmp.unlink()
         report(problems or ["the manifest read back differs from the one written"], out.name)
-        fail("not built")
+        fail("Nothing built.")
     tmp.replace(out)
-    print(f"written {out}: {len(data)} bytes, sha256 {hashlib.sha256(data).hexdigest()}")
+    print(f"Wrote {out}: {len(data)} bytes, sha256 {hashlib.sha256(data).hexdigest()}")
     print("Upload it to a URL that will not change, then: apkg-pack submit <url>")
 
 
@@ -609,7 +609,7 @@ def fetch(url, local):
         with urllib.request.urlopen(req, timeout=120) as r:
             data = r.read(DOWNLOAD_MAX + 1)
     except urllib.error.HTTPError as exc:
-        fail(f"{url}: the server answered {exc.code} {exc.reason}; upload the archive there first")
+        fail(f"{url}: the server answered {exc.code} {exc.reason}. Check that the archive is uploaded at this URL.")
     except urllib.error.URLError as exc:
         why = exc.reason
         hint = ""
@@ -620,7 +620,7 @@ def fetch(url, local):
     except (OSError, TimeoutError) as exc:
         fail(f"{url}: cannot be downloaded: {exc}")
     if len(data) > DOWNLOAD_MAX:
-        fail(f"{url}: larger than the {DOWNLOAD_MAX} bytes the client downloads")
+        fail(f"{url}: larger than {DOWNLOAD_MAX} bytes, the most apkg downloads")
     return data
 
 
@@ -635,7 +635,7 @@ def index_manifest(url, data, index_dir, external=None):
         rep = package_check.check(author, mname, data, url.rsplit("/", 1)[-1], url=url)
         if rep.problems:
             print(package_check.format_report(rep, f"apkg-pack submit: {mname} with {url}"), file=sys.stderr)
-            fail("not submitted")
+            fail("Nothing submitted.")
         author = {k: v for k, v in author.items() if k not in mkindex.PUBLICATION_FIELDS}
     else:
         text, names = read_embedded(data)
@@ -645,7 +645,7 @@ def index_manifest(url, data, index_dir, external=None):
         author = parse_author(text, "the archive's .arospkg/manifest.toml")
         problems = mkindex.check(author, "author") + mkindex.check_members(author, names)
         if report(problems, "the archive"):
-            fail("not submitted")
+            fail("Nothing submitted.")
     m = {"status": "approved", **author,
          "url": url, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
     mdir = index_dir / "manifests"
@@ -659,7 +659,7 @@ def index_manifest(url, data, index_dir, external=None):
         fail(ov)
     effective = {**m, **(ov or {})}
     if report(mkindex.check(effective), target.name):
-        fail("not submitted")
+        fail("Nothing submitted.")
     return target, m, effective, ov or {}
 
 
@@ -704,7 +704,7 @@ def gallery_change(a, index_dir, pid):
     if problems:
         for p in problems:
             print(p, file=sys.stderr)
-        fail("not submitted")
+        fail("Nothing submitted.")
     captions = [c.strip() for c in a.caption]
     if any(captions):
         files[cm.CAPTIONS] = ("\n".join(captions) + "\n").encode("ascii")
@@ -718,7 +718,7 @@ def gallery_differs(drawer, files):
 
 def cmd_submit(a):
     if not a.url.startswith("https://"):
-        fail("the URL must be https://; the client fetches nothing else")
+        fail("The URL must start with https://. apkg downloads nothing else.")
     external = None
     if a.manifest:
         em, why = load_manifest_file(a.manifest)
@@ -740,7 +740,7 @@ def cmd_submit(a):
         import publish_github
         index_dir = publish_github.anonymous_checkout(a.repo)
     else:
-        fail("submit needs --pr, --dry-run, or --index DIR with an arospkg-index checkout")
+        fail("submit needs one of --pr, --dry-run, or --index DIR (an arospkg-index checkout)")
     if not (index_dir / "manifests").is_dir():
         fail(f"{index_dir}: not an arospkg-index checkout (no manifests/)")
     target, m, effective, ov = index_manifest(a.url, data, index_dir, external)
@@ -754,7 +754,7 @@ def cmd_submit(a):
     if shots is not None and not gallery_differs(gallery, shots):
         shots = None
     if old == new and shots is None:
-        print(f"{name}: already up to date; nothing to submit")
+        print(f"{name}: already up to date. Nothing to submit.")
         return
     was = published_release(index_dir, m)
     if was and was[0] == m["version"] and was[1] == m.get("revision", 0) and was[2] != m["sha256"]:
@@ -769,8 +769,8 @@ def cmd_submit(a):
     if ov:
         print(f"overrides/{name} changes {', '.join(sorted(ov))} when the catalogue is made")
     if m.get("kind") == mkindex.SYSTEM_KIND:
-        print(f"note: kind = \"system\": a maintainer reviews every path before it is listed, and only "
-              "apkg 0.9 (the AROS Packages channel) installs it; apkg 0.8 does not list it")
+        print(f"note: kind = \"system\": a maintainer reviews every path before it is listed. Only "
+              "apkg 0.9 and later (the AROS Packages channel) install it; apkg 0.8 does not list it")
     diff = difflib.unified_diff((old or "").splitlines(True), new.splitlines(True),
                                 f"a/manifests/{name}", f"b/manifests/{name}")
     sys.stdout.writelines(diff)
@@ -789,7 +789,7 @@ def cmd_submit(a):
         return
     if old != new:
         target.write_text(new, encoding="utf-8", newline="\n")
-        print(f"\nwritten {target}")
+        print(f"\nWrote {target}")
     if shots is not None:
         if gallery.is_dir():
             for p in gallery.iterdir():
@@ -798,7 +798,7 @@ def cmd_submit(a):
         gallery.mkdir(parents=True, exist_ok=True)
         for n, data in shots.items():
             (gallery / n).write_bytes(data)
-        print(f"written {gallery} ({len(shots)} file(s))")
+        print(f"Wrote {gallery} ({len(shots)} file(s))")
     if a.pr:
         publish_github.open_pr(work, a.repo, target, m, also=[gallery] if shots is not None else [],
                                external=external is not None)

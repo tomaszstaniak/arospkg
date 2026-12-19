@@ -210,7 +210,7 @@ def system_archive(args,m,author,source,drawer,original,copied,configs,target,ke
  if 'amiga' in original or any('amiga' in entry for entry in original['files']+files):
   raise Refusal('a system package carries no Amiga metadata yet: remove the .ameta controls and semantic attributes')
  for entry in files:
-  if reserved_system_path(entry['path']):raise Refusal(f"{entry['path']}: the engine keeps this name in a root")
+  if reserved_system_path(entry['path']):raise Refusal(f"{entry['path']}: cannot include this path in a package. The name is reserved for apkg.")
   if len(entry['path'].split('/'))>32:raise Refusal(f"{entry['path']}: deeper than 32 components")
   if entry['type']!='file':continue
   # No CPU check here: a system tree holds files for other processors by

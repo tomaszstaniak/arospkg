@@ -31,8 +31,8 @@ def expect(name, change, want):
 
 
 expect("the base passes", {}, None)
-expect("abi missing", {"abi": None}, "abi None is not one the client knows")
-expect("abi unknown", {"abi": "v9"}, "abi 'v9' is not one the client knows")
+expect("abi missing", {"abi": None}, "abi None is not one apkg knows")
+expect("abi unknown", {"abi": "v9"}, "abi 'v9' is not one apkg knows")
 expect("abi v0 on i386", {"abi": "v0", "arch": "i386"}, None)
 expect("arch unknown", {"arch": "m68k"}, "arch 'm68k' is not one we build for")
 expect("abi v1", {"abi": "v1"}, None)
@@ -68,7 +68,7 @@ expect("launch: volume", L(executable="SYS:C/Dir"), "names a volume")
 expect("launch: parent", L(executable="../Demo"), "leads out of the drawer")
 expect("launch: dot component", L(executable="./Demo"), "'.' component")
 expect("launch: the icon", L(executable="Demo.info"), "is not a program")
-expect("launch: non-ASCII", L(executable="Démo"), "cannot carry")
+expect("launch: non-ASCII", L(executable="Démo"), "cannot store")
 expect("launch: workbench elsewhere", L(working_directory="Data"), "own drawer")
 expect("launch: workbench in its own subdrawer", L(executable="bin/Demo", working_directory="bin"), None)
 

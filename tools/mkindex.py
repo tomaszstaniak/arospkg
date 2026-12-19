@@ -240,11 +240,11 @@ def check(m, stage="index"):
     if m.get("id") and not cat.ID_RE.match(str(m["id"])):
         problems.append(f'id {m["id"]!r} is not a legal package id')
     if m.get("abi") not in ABIS:
-        problems.append(f'abi {m.get("abi")!r} is not one the client knows '
+        problems.append(f'abi {m.get("abi")!r} is not one apkg knows '
                         f'({", ".join(ABIS)}); it would refuse the entry')
     url = m.get("url")
     if isinstance(url, str) and url and not url.startswith("https://"):
-        problems.append("url is not https://; the client fetches nothing else")
+        problems.append("url is not https://; apkg downloads nothing else")
     size = m.get("size")
     if size not in (None, "") and (isinstance(size, bool) or not isinstance(size, int) or size <= 0):
         problems.append(f"size {size!r} is not a positive integer")
@@ -361,7 +361,7 @@ def check_relations(m):
     for k in REL_KEYS:
         v = m.get(k, [])
         if isinstance(v, list) and len(v) > REL_MAX:
-            problems.append(f"{k}: {len(v)} entries; the client reads at most {REL_MAX}")
+            problems.append(f"{k}: {len(v)} entries; apkg reads at most {REL_MAX}")
     # What the client keeps: ids and versions of at most 63 characters.
     for i, d in enumerate(dep):
         got = parse_depend(d)
@@ -413,7 +413,7 @@ def launch_path_problem(rel):
     if "\\" in rel:
         return f"{rel!r} uses '\\'; AROS paths use '/'"
     if not PLAIN.match(rel):
-        return f"{rel!r} has a character the client cannot carry (control, '\"' or non-ASCII)"
+        return f"{rel!r} has a character apkg cannot store (control, '\"' or non-ASCII)"
     for part in rel.split("/"):
         if part == "":
             return f"{rel!r} has an empty component"
@@ -440,7 +440,7 @@ def check_launch(launch):
     problems = []
     extra = set(launch) - set(LAUNCH_KEYS)
     if extra:
-        problems.append(f"launch: unknown key(s) {', '.join(sorted(extra))}; the client refuses a table "
+        problems.append(f"launch: unknown key(s) {', '.join(sorted(extra))}; apkg refuses a table "
                         f"it does not fully understand (known: {', '.join(LAUNCH_KEYS)})")
     exe = launch.get("executable")
     why = launch_path_problem(exe)
@@ -510,7 +510,7 @@ def check_notes(v):
         if not line.strip():
             problems.append(f"post_install_notes[{i}]: empty; remove the line")
         elif not PLAIN.match(line):
-            problems.append(f"post_install_notes[{i}]: has a character the client would read "
+            problems.append(f"post_install_notes[{i}]: has a character apkg would read "
                             "differently; use printable ASCII without '\"' or '\\'")
         elif len(line) > NOTES_LINE:
             problems.append(f"post_install_notes[{i}]: {len(line)} characters; maximum is {NOTES_LINE}")
@@ -535,14 +535,14 @@ def check_strings(m):
         else:
             limit = OPERATIONAL_MAX.get(k)
             if limit and len(v) > limit:
-                problems.append(f"{k} is {len(v)} characters; the client keeps {limit}")
+                problems.append(f"{k} is {len(v)} characters; apkg stores at most {limit}")
     for k, limit in DISPLAY_MAX.items():
         v = m.get(k)
         if isinstance(v, str) and len(v) > limit:
-            print(f"  note: {m.get('id')}: {k} is {len(v)} characters; the client shows {limit}")
+            print(f"  note: {m.get('id')}: {k} is {len(v)} characters; apkg shows {limit}")
     if isinstance(src, dict) and isinstance(src.get("repository"), str) \
             and len(src["repository"]) > SOURCE_MAX:
-        print(f"  note: {m.get('id')}: source.repository is longer than the {SOURCE_MAX} the client shows")
+        print(f"  note: {m.get('id')}: source.repository is longer than the {SOURCE_MAX} apkg shows")
     for k in ("installs_on", "runs_on", "does_not_run_on"):
         v = m.get(k, [])
         if not isinstance(v, list) or not all(isinstance(x, str) and PLAIN.match(x) for x in v):
@@ -584,7 +584,7 @@ def check_requires(reqs):
             # outcome, and refusing the manifest would mean only requirements
             # we can check may be declared, which is backwards.
             print(f'  note: requires_system[{i}] type {r["type"]!r} cannot be '
-                  f"checked by the client; it will report undetermined")
+                  f"checked by apkg; it will report undetermined")
         mv = r.get("min_version", 0)
         if isinstance(mv, bool) or not isinstance(mv, int) or mv < 0:
             problems.append(f"requires_system[{i}] min_version {mv!r} is not a "
@@ -725,10 +725,10 @@ def check_members(m, names, where="the archive"):
         parts = n.rstrip("/").split("/")
         if n.startswith(("/", "\\")) or ":" in n or ".." in parts \
                 or any(ord(ch) < 0x20 or ord(ch) == 0x7f for ch in n):
-            problems.append(f"member {n[:60]!r}: the client refuses this name (absolute, a volume, "
+            problems.append(f"member {n[:60]!r}: apkg refuses this name (absolute, a volume, "
                             "'..' or a control character); rename it")
         elif len(n.encode()) > MEMBER_MAX:
-            problems.append(f"member {n[:60]}...: longer than the {MEMBER_MAX} bytes the client reads")
+            problems.append(f"member {n[:60]}...: longer than the {MEMBER_MAX} bytes apkg reads")
         elif rel is not None and len(rel.rstrip("/").encode()) > PKGPATH_MAX:
             problems.append(f"member {rel[:60]}...: path inside the package longer than {PKGPATH_MAX} bytes")
         if rel is not None and not n.endswith("/"):
@@ -737,7 +737,7 @@ def check_members(m, names, where="the archive"):
     if isinstance(launch, dict) and (sub + "/" if sub else "") + APP_FILE not in names:
         files += 1          # the client writes application.json into the drawer
     if files > FILES_MAX:
-        problems.append(f"subdir: {files} files; the client installs at most {FILES_MAX}")
+        problems.append(f"subdir: {files} files; apkg installs at most {FILES_MAX}")
     if m.get("icon") and m["icon"] not in names:
         problems.append(f'icon: {m["icon"]!r} is not at that path in {where}')
     launch = m.get("launch")
@@ -820,7 +820,7 @@ def check_system_members(m, names, where="the archive"):
         elif len(path.split("/")) > SYSTEM_DEPTH_MAX:
             problems.append(f"member {inst[rel][:60]}: deeper than {SYSTEM_DEPTH_MAX} drawers")
         elif system_reserved(path):
-            problems.append(f"member {inst[rel]}: apkg keeps this name for itself in a system root "
+            problems.append(f"member {inst[rel]}: this name is reserved for apkg in a system package "
                             "(db or .pkg at the top, or a name starting with .apkg or .pkgold)")
         if not rel.endswith("/"):
             nfiles += 1
@@ -986,7 +986,7 @@ def main():
     if args.out:
         sys.exit("--out is gone: use --out-dir DIR, which gets index-v2.json and index.json")
     if args.media_out and not (args.media_base_url or "").startswith("https://"):
-        sys.exit("--media-out needs --media-base-url https://...: the client fetches nothing else")
+        sys.exit("--media-out needs --media-base-url https://...: apkg downloads nothing else")
     if (args.gallery or args.media_base_url) and not args.media_out:
         sys.exit("--gallery and --media-base-url do nothing without --media-out DIR")
 

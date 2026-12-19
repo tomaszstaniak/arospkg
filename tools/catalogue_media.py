@@ -133,7 +133,7 @@ def check_caption(text, for_index=True):
     if not PRINTABLE.match(text):
         return "use plain ASCII (no accents, tabs or other control characters)"
     if for_index and not PLAIN.match(text):
-        return "has '\"' or '\\', which the client would read differently; write it without"
+        return "has '\"' or '\\', which apkg would read differently; remove it"
     return None
 
 

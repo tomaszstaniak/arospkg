@@ -94,7 +94,7 @@ with tempfile.TemporaryDirectory() as d:
     # Reserved names, an application whose programs are for another CPU.
     (d / "db.zip").write_bytes(zipped([("db/x", b"1"), (".apkg-x/y", b"2")]))
     code, out = run("check", "--manifest", d / "sys.toml", d / "db.zip")
-    if code == 0 or "apkg keeps this name" not in out:
+    if code == 0 or "reserved for apkg" not in out:
         fails.append(f"reserved system names: {out}")
     (d / "arm.zip").write_bytes(zipped([("Demo/Demo", elf(183)), ("Demo.info", b"icon")]))
     code, out = run("check", "--manifest", d / "app.toml", d / "arm.zip")
@@ -148,7 +148,7 @@ with tempfile.TemporaryDirectory() as d:
         fails.append(f"submit --manifest: {out}")
     code, out = run("submit", "https://example.invalid/other.zip", "--manifest", d / "bad.toml",
                     "--use-local-copy", d / "sys.zip", "--index", index, "--dry-run")
-    if code == 0 or "not submitted" not in out:
+    if code == 0 or "Nothing submitted" not in out:
         fails.append(f"submit of a manifest with problems: {out}")
     # An address that cannot be downloaded: one line that says so, no traceback.
     code, out = run("submit", "https://127.0.0.1:9/sys.zip", "--manifest", d / "sys.toml", "--index", index,
