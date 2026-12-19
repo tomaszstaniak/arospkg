@@ -283,8 +283,10 @@ done:
         code = APKG_IO;
         goto done;
     }
-    char limit[24];
-    snprintf(limit, sizeof limit, "%llu", (unsigned long long)maximum);
+    /* No --max-filesize: some curl versions count the body of a redirect
+     * against it, so a server that answers 302 with a short page would make
+     * a small object (current) fail. The limit is kept below, on the bytes
+     * curl hands over. */
     const char *protocols =
         !strncmp(url, "https://", 8) ? "=https" : "=http,https";
     /* A channel object has two minutes; a fetch only ends when it stalls,
@@ -308,8 +310,6 @@ done:
                     (char *)protocols,
                     "--proto-redir",
                     (char *)protocols,
-                    "--max-filesize",
-                    limit,
                     "--write-out",
                     "%{stderr}\nAPKG_HTTP=%{http_code}\n",
                     "--url",
