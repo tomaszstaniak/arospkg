@@ -107,8 +107,8 @@ int main(int argc, char **argv)
     top[32] = 0;
     if (memcmp(t, "APKGSFX1", 8) || memcmp(t + 88, "APKGSFXE", 8) || !top[0] ||
         strpbrk(top, ":/") || off + len + TRAILER != (unsigned long long)size || !len) {
-        snprintf(text, sizeof text, "%s does not carry an apkg archive, or it is incomplete:\n"
-                 "download it again.", self);
+        snprintf(text, sizeof text, "%s is not a complete apkg archive.\n"
+                 "Download it again.", self);
         goto out;
     }
     zip = malloc((size_t)len);
@@ -139,7 +139,7 @@ int main(int argc, char **argv)
     UnLock(lock);
     if ((lock = Lock((CONST_STRPTR)target, SHARED_LOCK)) || (lock = Lock((CONST_STRPTR)icon, SHARED_LOCK))) {
         UnLock(lock);
-        snprintf(text, sizeof text, "%s exists already: nothing was written.\n"
+        snprintf(text, sizeof text, "%s already exists. Nothing was written.\n"
                  "Rename or delete it, or unpack somewhere else (TO <drawer>).", target);
         rc = 10;
         goto out;
@@ -150,13 +150,13 @@ int main(int argc, char **argv)
     if (!f || fwrite(zip, 1, (size_t)len, f) != len || fclose(f)) {
         f = NULL;
         DeleteFile((CONST_STRPTR)tmp);
-        snprintf(text, sizeof text, "Cannot write %s (is T: full?). Nothing was unpacked.", tmp);
+        snprintf(text, sizeof text, "Cannot write %s. Check that T: has free space. Nothing was unpacked.", tmp);
         goto out;
     }
     f = NULL;
     if (arc_extract(tmp, to, "", 1073741824L, 2147483647L, NULL, NULL, why)) {
         DeleteFile((CONST_STRPTR)tmp);
-        snprintf(text, sizeof text, "Unpacking into %s failed: %s", to, why[0] ? why : "unreadable archive");
+        snprintf(text, sizeof text, "Could not unpack into %s: %s", to, why[0] ? why : "unreadable archive");
         goto out;
     }
     DeleteFile((CONST_STRPTR)tmp);
