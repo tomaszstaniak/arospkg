@@ -84,7 +84,7 @@ AROS_V1_SDK=... AROS_CC=... AROS_AR=... sh tools/build-apkg.sh raspi
 APKG_AROS_SDK=... APKG_AROS_TOOLS=... APKG_AROS_HOST_TOOLS=... sh tools/build-apkg.sh pomaros
 ```
 
-- `aros-v1` writes `apkg` and `PkgManager` into `build/0.9/x86_64-aros-v1/`
+- `aros-v1` writes `apkg` and `PkgManager` into `build/apkg/x86_64-aros-v1/`
   (the drawer name is older than the release; `OUT` sets another). It needs
   the x86_64-aros-gcc toolchain (GCC 10.5) and the SDK of a mainline nightly
   or snapshot from 2026-11-24 on; binaries built with it need a nightly from
@@ -135,8 +135,8 @@ release to the publishing portal as JSON.
    arospkg-index, and make the archive:
 
    ```sh
-   python3 tools/make-apkg-archive.py --apkg build/0.9/x86_64-aros-v1/apkg \
-       --pkgmanager build/0.9/x86_64-aros-v1/PkgManager \
+   python3 tools/make-apkg-archive.py --apkg build/apkg/x86_64-aros-v1/apkg \
+       --pkgmanager build/apkg/x86_64-aros-v1/PkgManager \
        --policy policy-apps.json --channels channels.json \
        --catalogue-commit <channel commit> --sfx <sfx program> \
        --revision 1 --out dist/

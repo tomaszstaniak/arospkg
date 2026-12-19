@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds apkg 0.9 and PkgManager 0.9 from the common engine in engine/.
+# Builds apkg and PkgManager from the common engine in engine/.
 # One entry for every target; the recipes themselves stay in engine/tools.
 #
 #   tools/build-apkg.sh host        the host apkg (engine/build/apkg), for
@@ -18,7 +18,7 @@
 # toolchain: bin/clang and lib/generic) and APKG_AROS_HOST_TOOLS (a
 # collect-aros built for this host); see docs/engine.md.
 #
-# Output: build/0.9/<target>/ (OUT overrides it). The 0.8 client is built
+# Output: build/apkg/<target>/ (OUT overrides it). The 0.8 client is built
 # as before, with src/build*.sh and tools/make-rc.sh.
 set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -38,14 +38,14 @@ test)
     (cd "$engine" && sh tests/docs-links.sh)
     ;;
 aros-v1)
-    OUT=${OUT:-$here/build/0.9/x86_64-aros-v1} sh "$engine/tools/build-pkgmanager-mainline.sh"
+    OUT=${OUT:-$here/build/apkg/x86_64-aros-v1} sh "$engine/tools/build-pkgmanager-mainline.sh"
     ;;
 raspi)
     : "${AROS_CC:?set AROS_CC to the Pi clang wrapper}" "${AROS_AR:?set AROS_AR}"
-    OUT=${OUT:-$here/build/0.9/aarch64-aros-v1-raspi} sh "$engine/tools/build-pkgmanager-mainline.sh"
+    OUT=${OUT:-$here/build/apkg/aarch64-aros-v1-raspi} sh "$engine/tools/build-pkgmanager-mainline.sh"
     ;;
 pomaros)
-    out=${OUT:-$here/build/0.9/aarch64-aros-v1-pomaros}
+    out=${OUT:-$here/build/apkg/aarch64-aros-v1-pomaros}
     APKG_AROS_GUI=1 APKG_AROS_RUNTIME=${APKG_AROS_RUNTIME:-native} APKG_AROS_OUT=$out \
         sh "$engine/tools/build-apkg-aros.sh"
     ;;
