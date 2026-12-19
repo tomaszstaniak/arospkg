@@ -69,6 +69,13 @@ Set channel cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd
 C:apkg system-boot DH0: DATA:Update $channel aros-base --policy SYS:S/SystemPolicy --yes
 ```
 
+**Do not label the installed volume `SYS`.** AROS finds a volume named
+`SYS` before the `SYS:` assign. If the installed system's volume carries that
+label, `SYS:` in the boot environment is the installed volume, not the ISO,
+and every boot command refuses with status 2 because the root looks like the
+running system. Give the installed volume another label, such as `System`,
+and name the root by that label or by its device (`DH0:`).
+
 **Check the return code immediately.** Only zero permits normal startup.
 In a Shell script use `FailAt 1` to stop on any nonzero code and arrange for
 the caller to stay in rescue. Some refusals are below the usual Shell
