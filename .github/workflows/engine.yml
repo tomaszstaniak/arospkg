@@ -1,8 +1,8 @@
-# The apkg 0.9 engine in engine/: the host suites on Linux and macOS, the
+# The apkg engine in engine/: the host suites on Linux and macOS, the
 # publishing portal's tests, and the AROS x86_64 ABIv1 build of apkg and
 # PkgManager with tools/build-apkg.sh. Build and host checks only: nothing
 # here starts AROS, and nothing is published.
-name: apkg 0.9 engine
+name: apkg engine
 on:
   push:
     paths: ["engine/**", "tools/build-apkg.sh", ".github/workflows/engine.yml"]
@@ -160,7 +160,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: apkg-0.9-x86_64-aros-v1
+          name: apkg-x86_64-aros-v1
           retention-days: 14
           path: |
             /home/runner/aros/out/apkg
