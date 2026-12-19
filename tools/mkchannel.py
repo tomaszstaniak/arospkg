@@ -35,6 +35,11 @@ x86_64-aros-v11-native, i386-aros-v0-native), each a directory of OUT:
                                          each entry was built from
   OUT/policy.json                        the trust policy a root starts with
   OUT/policy-apps.json                   the same without the system authority
+  OUT/policy-combined.json               with --also-trust: policy-apps.json and
+                                         the given policies of other channels
+                                         (AROS Packages' is at
+                                         https://apkg.cc/packages/policy-apps.json),
+                                         for `apkg policy SYS:Packages FILE`
   OUT/channels.json                      targets, channel ids, display name
 
 The PKG/1 archives are not published. PKG/1 as apkg-build writes it is
@@ -841,6 +846,20 @@ def policy(engine, keys, ids, with_system=True):
             "format": "apkg-json-1", "requires": [], "schema": "1", "type": "policy"}
 
 
+def combined_policy(own, others):
+    """own with the authorities and channels of the policies in others
+    added, as apkg policy reads it: canonical JSON, no newline at the end."""
+    merged = json.loads(json.dumps(own))
+    for f in others:
+        body = json.loads(Path(f).read_text())["body"]
+        for kind in ("authorities", "channels"):
+            have = {e["id"] for e in merged["body"][kind]}
+            merged["body"][kind] += [e for e in body[kind] if e["id"] not in have]
+    for kind in ("authorities", "channels"):
+        merged["body"][kind].sort(key=lambda e: e["id"])
+    return json.dumps(merged, sort_keys=True, separators=(",", ":"))
+
+
 def first_days(history, m, old_pub, day):
     """publication dates: the catalogue's own first dates (history.json),
     else those the previous snapshot gave this application and target."""
@@ -859,6 +878,9 @@ def main():
     ap.add_argument("--keys", required=True, type=Path, help="the keys drawer (make-channel-keys.sh)")
     ap.add_argument("--out", required=True, type=Path, help="the channels, with the previous metadata")
     ap.add_argument("--cache", type=Path, default=Path(".cache/channel-archives"))
+    ap.add_argument("--also-trust", action="append", default=[], type=Path, metavar="POLICY.json",
+                    help="also write OUT/policy-combined.json, trusting this policy's channels and authors "
+                         "too (repeat for more)")
     ap.add_argument("--published-on", help="UTC day YYYY-MM-DD (default: today)")
     ap.add_argument("--report", type=Path, help="write what happened here as JSON")
     ap.add_argument("--restore", action="append", default=[], metavar="TARGET=SNAPSHOT",
@@ -1156,6 +1178,9 @@ def main():
 
     (out / "policy.json").write_bytes(tool.encode(policy(engine, keys, ids)))
     (out / "policy-apps.json").write_bytes(tool.encode(policy(engine, keys, ids, with_system=False)))
+    if a.also_trust:
+        (out / "policy-combined.json").write_text(combined_policy(
+            policy(engine, keys, ids, with_system=False), a.also_trust))
     (out / "channels.json").write_text(json.dumps({
         "name": NAME, "channels": {t: ids["channels"][t] for t in sorted(ids["channels"])},
         "authorities": {"apps": ids["apps_authority"], "system": ids["system_authority"]}},
