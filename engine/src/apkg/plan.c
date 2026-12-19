@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <unistd.h>
 int ak_same_snapshot(apkg_ctx *c, const apkg_snapshot *s) {
     return c && s && !strcmp(c->anchor, s->anchor) &&
@@ -215,6 +216,29 @@ apkg_status apkg_plan_initialize(apkg_ctx *c, const apkg_snapshot *s,
     ak_json_free(&j);
     return r;
 }
+/* A bundle is the folder ROOT/<name>. An AROS volume already refuses that
+ * folder when a system package has a top-level path of the same name in
+ * another case; a case-sensitive host volume does not, so the recorded
+ * paths of the installed system packages are compared too. */
+static apkg_status system_top_taken(const char *record, const char *name) {
+    ak_json j = {0};
+    char path[AK_PATH];
+    apkg_status code = APKG_OK;
+    if (ak_json_parse(record, strlen(record), &j))
+        return errno == ENOMEM ? APKG_NOMEM : APKG_INVALID;
+    int body = ak_member(&j, ak_member(&j, 0, "descriptor"), "body");
+    int files = ak_member(&j, body, "files");
+    if (ak_equal(&j, ak_member(&j, body, "kind"), "system") && files >= 0)
+        for (size_t f = (size_t)files + 1; f < j.tokens[files].next && !code;
+             f = j.tokens[f].next) {
+            if (ak_string(&j, ak_member(&j, (int)f, "path"), path, sizeof path))
+                code = APKG_INVALID;
+            else if (!strchr(path, '/') && !strcasecmp(path, name))
+                code = APKG_CONFLICT;
+        }
+    ak_json_free(&j);
+    return code;
+}
 apkg_status apkg_plan_install(apkg_ctx *c, const apkg_snapshot *s,
                               const apkg_package *p,
                               const apkg_observer *observer, apkg_plan **out,
@@ -312,6 +336,16 @@ apkg_status apkg_plan_install(apkg_ctx *c, const apkg_snapshot *s,
                 return APKG_CONFLICT;
         apkg_package *request = (apkg_package *)p;
         return apkg_plan_resolve(c, s, &request, 1, NULL, 0, 0, out, e);
+    }
+    for (size_t row = 0; row < s->nrows; row++) {
+        r = system_top_taken(s->records[row], p->name);
+        if (r == APKG_CONFLICT)
+            return ak_fail(e, r,
+                           "a system package already has a file or drawer "
+                           "of this name in the root",
+                           p->name);
+        if (r)
+            return r;
     }
     if (ak_path(dest, c->root, p->name) || ak_exists(dest) != 0)
         return APKG_CONFLICT;
