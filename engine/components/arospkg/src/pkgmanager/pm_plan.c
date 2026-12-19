@@ -444,8 +444,8 @@ pm_restart pm_explain(int status, const char *message, const char *subject, cons
         if (has(m, "running system")) {
             r = PM_RESTART_SYSTEM;
             t = "This changes system files, which cannot be replaced while AROS is running from them. "
-                "Nothing was written. The update needs a restart and is applied from the update boot "
-                "environment (Settings > Preferences > System Updates).";
+                "Nothing was written. To update the system, start AROS from a newer boot ISO and run "
+                "S:apkg-update-system.";
         } else t = "This system or this PkgManager cannot do that. Nothing was changed.";
         break;
     case APKG_BUSY:
@@ -466,8 +466,8 @@ pm_restart pm_explain(int status, const char *message, const char *subject, cons
     case APKG_POLICY:
         if (has(m, "system package")) {
             r = PM_RESTART_SYSTEM;
-            t = "System packages are not installed from application sources. They are applied at a restart, "
-                "from the source chosen in Settings > Preferences > System Updates.";
+            t = "System packages are not installed from application sources. To update the system, start "
+                "AROS from a newer boot ISO and run S:apkg-update-system.";
         } else t = "This system's package policy does not allow it. Nothing was changed.";
         break;
     case APKG_NETWORK:
