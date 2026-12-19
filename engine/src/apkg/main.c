@@ -203,7 +203,13 @@ static int apkg_main(int argc, char **argv) {
         }
     if (argc > 1 && !strcmp(argv[1], "root-renew"))
         return (int)ak_root_renew_command(argc, argv);
+    /* --version is what a person reads; --version --details adds what a
+       bug report needs: the source commit of the build and the contract. */
     if (argc == 2 && !strcmp(argv[1], "--version")) {
+        printf("apkg %s\n", APKG_RELEASE);
+        return APKG_OK;
+    }
+    if (argc == 3 && !strcmp(argv[1], "--version") && !strcmp(argv[2], "--details")) {
         printf("apkg %s (apkg-fusion common engine, build %s, contract %u)\n", APKG_RELEASE, APKG_COMMIT,
                APKG_CONTRACT_VERSION);
         return APKG_OK;

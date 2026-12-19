@@ -2420,7 +2420,7 @@ static int real_main(int argc, char **argv)
     lk_owner(LK_PREFS, win_prefs);
     lk_begin(LK_ABOUT);
     lk_add(LK_ABOUT, "\33bPkgManager " PM_VERSION "\33n\n"
-           "apkg " APKG_RELEASE ", apkg-fusion common engine, build " APKG_COMMIT "\n\n" AROSPKG_ABOUT_HEAD "\n", NULL, 0);
+           "apkg " APKG_RELEASE ", build " APKG_COMMIT "\n\n" AROSPKG_ABOUT_HEAD "\n", NULL, 0);
     lk_add_field(LK_ABOUT, "Project website", AROSPKG_HOMEPAGE);
     lk_add(LK_ABOUT, "\n\n" AROSPKG_ABOUT_TAIL, NULL, 0);
     lk_end(LK_ABOUT);

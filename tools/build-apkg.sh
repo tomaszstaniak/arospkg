@@ -2,13 +2,13 @@
 # Builds apkg 0.9 and PkgManager 0.9 from the common engine in engine/.
 # One entry for every target; the recipes themselves stay in engine/tools.
 #
-#   tools/build-0.9.sh host        the host apkg (engine/build/apkg), for
+#   tools/build-apkg.sh host        the host apkg (engine/build/apkg), for
 #                                  authoring tools and the catalogue
-#   tools/build-0.9.sh test        the engine's host test suites
-#   tools/build-0.9.sh aros-v1     apkg and PkgManager for AROS x86_64 ABIv1
+#   tools/build-apkg.sh test        the engine's host test suites
+#   tools/build-apkg.sh aros-v1     apkg and PkgManager for AROS x86_64 ABIv1
 #                                  (mainline nightlies and snapshots)
-#   tools/build-0.9.sh raspi       the same for the Raspberry Pi (aarch64 ABIv1)
-#   tools/build-0.9.sh pomaros     apkg and PkgManager for PomAROS (aarch64)
+#   tools/build-apkg.sh raspi       the same for the Raspberry Pi (aarch64 ABIv1)
+#   tools/build-apkg.sh pomaros     apkg and PkgManager for PomAROS (aarch64)
 #
 # aros-v1 needs AROS_V1_TC (the directory holding x86_64-aros-gcc) and
 # AROS_V1_SDK (the Developer drawer of a nightly, or the SDK of a snapshot:
@@ -16,7 +16,7 @@
 # Pi nightly and AROS_CC/AROS_AR of its clang toolchain. pomaros needs
 # APKG_AROS_SDK (a PomAROS SDK), APKG_AROS_TOOLS (the AROS LLVM cross
 # toolchain: bin/clang and lib/generic) and APKG_AROS_HOST_TOOLS (a
-# collect-aros built for this host); see docs/engine-0.9.md.
+# collect-aros built for this host); see docs/engine.md.
 #
 # Output: build/0.9/<target>/ (OUT overrides it). The 0.8 client is built
 # as before, with src/build*.sh and tools/make-rc.sh.

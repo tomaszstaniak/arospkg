@@ -76,14 +76,14 @@ of the PkgManager sources is follow-up work after the merge.
 
 ## Building
 
-One entry for every target, [`tools/build-0.9.sh`](../tools/build-0.9.sh):
+One entry for every target, [`tools/build-apkg.sh`](../tools/build-apkg.sh):
 
 ```sh
-sh tools/build-0.9.sh host       # engine/build/apkg, for the host tools
-sh tools/build-0.9.sh test       # the engine's host test suites
-AROS_V1_TC=... AROS_V1_SDK=... sh tools/build-0.9.sh aros-v1   # x86_64 ABIv1
-AROS_V1_SDK=... AROS_CC=... AROS_AR=... sh tools/build-0.9.sh raspi
-APKG_AROS_SDK=... APKG_AROS_TOOLS=... APKG_AROS_HOST_TOOLS=... sh tools/build-0.9.sh pomaros
+sh tools/build-apkg.sh host       # engine/build/apkg, for the host tools
+sh tools/build-apkg.sh test       # the engine's host test suites
+AROS_V1_TC=... AROS_V1_SDK=... sh tools/build-apkg.sh aros-v1   # x86_64 ABIv1
+AROS_V1_SDK=... AROS_CC=... AROS_AR=... sh tools/build-apkg.sh raspi
+APKG_AROS_SDK=... APKG_AROS_TOOLS=... APKG_AROS_HOST_TOOLS=... sh tools/build-apkg.sh pomaros
 ```
 
 - `aros-v1` writes `build/0.9/x86_64-aros-v1/apkg` and `PkgManager`. It needs
@@ -122,7 +122,7 @@ script. `apkg engine-info` is unchanged.
   archives are named `apkg-<version>-r<N>-aros-<arch>-<abi>-<platform>`, so a
   0.8 installation is never offered 0.9 by mistake.
 - A release raises `APKG_RELEASE` in one commit, builds every target from
-  that commit with `tools/build-0.9.sh`, and records the commit in the
+  that commit with `tools/build-apkg.sh`, and records the commit in the
   release notes.
 - AROS Snapshots and the Distribution Kit build apkg from a commit of this
   repository instead of apkg-fusion.

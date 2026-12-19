@@ -113,7 +113,7 @@ def prepare(args):
                       'If NOT $APKGRC EQ ' + str(expected) + ' VAL',
                       '  Echo "FAIL ' + label + ' rc=$APKGRC" >>' + report, '  Quit 20', 'EndIf'])
     step('no-requesters', bundle + '/NoRequesters')
-    step('version', exe + ' --version')
+    step('version', exe + ' --version --details')
     step('initialize', exe + ' init ' + fresh + ' ' + target + ' ' + bundle + '/policy.json --yes')
     step('make-fixture', 'MakeDir ' + root + ' ' + root + '/.apkg ' + channel_path)
     step('copy-state', 'Copy ' + bundle + '/root-state ' + root + '/.apkg/state QUIET')

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Builds the standalone archive of apkg 0.9 and PkgManager for AROS
+"""Builds the standalone archive of apkg and PkgManager for AROS
 x86_64 ABIv1: the two programs, an Install script started from Wanderer or
 a Shell, the trust policy of AROS Packages for applications, a README and
 the licences.
 
-    make-apkg09-archive.py --apkg apkg --pkgmanager PkgManager \
+    make-apkg-archive.py --apkg apkg --pkgmanager PkgManager \
         --engine-source DIR --policy policy-apps.json --channels channels.json \
-        --version 0.9.0-rc1 --revision 1 --out dist/
+        --revision 1 --out dist/
 
 --apkg and --pkgmanager are AROS builds (tools/build-pkgmanager-mainline.sh
 of the engine); --engine-source is the engine's source tree they were built
@@ -20,7 +20,7 @@ and OUT/BUILD.json. The ZIP is the same byte for byte for the same inputs:
 entries in name order, all dated --date (default: the engine commit's
 time).
 """
-import argparse, hashlib, json, os, struct, subprocess, sys, time, zipfile
+import argparse, hashlib, json, os, re, struct, subprocess, sys, time, zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
@@ -112,20 +112,25 @@ def git(tree, *args):
     return subprocess.run(['git', '-C', str(tree), *args], capture_output=True, text=True, check=True).stdout.strip()
 
 
+def release_version():
+    text = (HERE / 'engine/include/apkg_release.h').read_text()
+    return re.search(r'#define APKG_RELEASE "([^"]+)"', text).group(1)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('--apkg', required=True, type=Path)
     ap.add_argument('--pkgmanager', required=True, type=Path)
-    ap.add_argument('--engine-source', required=True, type=Path)
-    ap.add_argument('--engine-repository', default='https://github.com/pomaros/apkg-fusion')
+    ap.add_argument('--engine-source', type=Path, default=HERE / 'engine')
+    ap.add_argument('--engine-repository', default='https://github.com/tomaszstaniak/arospkg')
     ap.add_argument('--policy', required=True, type=Path)
     ap.add_argument('--channels', required=True, type=Path)
     ap.add_argument('--catalogue-commit', default='', help='the commit of arospkg-index `channel` the policy came from')
-    ap.add_argument('--version', default='0.9.0-rc1')
+    ap.add_argument('--version', default=release_version(), help='default: APKG_RELEASE of engine/include/apkg_release.h')
     ap.add_argument('--revision', type=int, default=1)
     ap.add_argument('--build-url', default='')
     ap.add_argument('--date', help='YYYY-MM-DDTHH:MM:SS of every entry (default: the engine commit time, UTC)')
-    ap.add_argument('--sfx', type=Path, help='the AROS self-extracting program (tools/build-apkg09-sfx.sh): '
+    ap.add_argument('--sfx', type=Path, help='the AROS self-extracting program (tools/build-apkg-sfx.sh): '
                     'also write <name>.run, it with the ZIP appended, and its icon')
     ap.add_argument('--out', required=True, type=Path)
     a = ap.parse_args()
@@ -143,13 +148,22 @@ def main():
 
     engine_commit = git(a.engine_source, 'rev-parse', 'HEAD')
     arospkg_commit = git(HERE, 'rev-parse', 'HEAD')
+    if git(HERE, 'status', '--porcelain', '--', 'engine', 'release', 'tools'):
+        sys.exit('engine/, release/ or tools/ has uncommitted changes: the archive would not match its commit')
+    # The programs must come from this commit and say this release: the
+    # build passes the short commit as PKG_BUILD_ID (tools/build-apkg.sh).
+    short = git(HERE, 'rev-parse', '--short', 'HEAD').encode()
+    for prog in (a.apkg, a.pkgmanager):
+        data = prog.read_bytes()
+        if a.version.encode() not in data or short not in data:
+            sys.exit(f'{prog}: not built from {short.decode()} as {a.version}; build it again with tools/build-apkg.sh')
     when = a.date or git(a.engine_source, 'log', '-1', '--format=%cd', '--date=format-local:%Y-%m-%dT%H:%M:%S')
     stamp = time.strptime(when, '%Y-%m-%dT%H:%M:%S')[:6]
     name = f'apkg-{a.version}-r{a.revision}-aros-x86_64-abiv1-pc'
     top = f'apkg-{a.version}'
     engine = f'{a.engine_repository} {engine_commit[:12]}'
 
-    src = HERE / 'release/apkg-0.9'
+    src = HERE / 'release/apkg'
     install = (src / 'Install').read_text().replace('@VERSION@', a.version)
     readme = (src / 'README.txt').read_text().replace('@VERSION@', a.version).replace('@REVISION@', str(a.revision)).replace('@ENGINE@', engine)
     for text in (install, readme):
