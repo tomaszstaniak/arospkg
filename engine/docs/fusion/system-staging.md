@@ -19,7 +19,7 @@ Make, Python 3.11 or later and curl.
 make test-system-staging
 ```
 
-The [nine tests](../../tests/apkg/test_system_staging.py) create temporary
+The [tests](../../tests/apkg/test_system_staging.py) create temporary
 roots and sign a small synthetic `aros-base` for `x86_64-aros-v1-native`
 with test keys. They install 1.0, edit a setting, add a user file and publish
 2.0. The HTTP test stops the local server after staging. Other cases terminate
@@ -81,6 +81,11 @@ In a Shell script use `FailAt 1` to stop on any nonzero code and arrange for
 the caller to stay in rescue. Some refusals are below the usual Shell
 failure threshold. Do not retry in an unattended loop.
 
+Add `--progress` to the boot command to get a line on stderr for every
+5 percent of the files placed or recovered, such as `Placing files: 2373 of
+4746`. Without it the command prints nothing while it works. The `system=`
+and `status=` lines on stdout are the same either way.
+
 5. Expect `system=applied`. Verify the installed files, the edited setting
    and the user file. Repeat the boot command. Expect `system=idle`, with no
    further change to the installed generation. Then boot the installed system.
@@ -112,6 +117,70 @@ For a negative test, damage a copy of the mirrored archive **before the first
 apply** in a disposable VM. Expect a refusal, unchanged installed files and
 a retained request. Restore the exact archive from the VM snapshot and retry.
 Never clear a journal to force the machine to boot.
+
+## When the boot command refuses
+
+A refusal prints `system=refused` and the status on stdout, and one line on
+stderr that names the cause and what to do. The status codes stay as they
+were; several causes share status 8.
+
+| Message on stderr | Status | What to do |
+|---|---|---|
+| this update drawer belongs to another installation | 8 | The drawer was made for a system that has since been replaced or copied. Use an empty drawer, or clear this one (below). |
+| the staged request no longer matches the update drawer | 8 | `Pending` or `Mirror` changed after staging. Delete `Pending` in the drawer and stage the update again. |
+| the channel copy in the update drawer is older than the channel this system already accepted | 8 | The drawer is behind the installed system. Delete `Pending` and stage again. |
+| the update drawer holds an older version than the installed one | 14 | Nothing to apply. Delete `Pending`. |
+| the Store in this update drawer is bound to a system at another path | 14 | The volume was renamed. See [renamed volumes](#renamed-volumes). |
+| this root is the running system (SYS:) | 2 | Run the boot command from the boot environment. Check the volume label (above). |
+
+Deleting `Pending` removes only the request. It never touches the installed
+system or the journal: an interrupted operation is recovered from the journal
+whether or not a request is there.
+
+### A drawer left by a replaced installation
+
+When a system is installed again over an old one, the new root gets a new
+identity. A work drawer that still holds a request of the old root is refused
+on every boot with status 8. Clear it with:
+
+```text
+C:apkg system-discard DH0: DATA:Update --yes
+```
+
+The command removes `Pending`, `Mirror`, `Store` and the owner record
+`.apkg-stage-root`, and leaves other files in the drawer. It prints the
+identity of the installation the drawer belonged to. It refuses, and changes
+nothing, when:
+
+- the drawer belongs to this system, under its current identity or one it
+  had before a [renewal](operations.md#root-identity-renewal);
+- the owner record is missing or damaged, so the owner cannot be told;
+- the drawer's `Store` is bound to a system at another path, which may still
+  use it. Check that the other system is gone, then delete the drawer by hand;
+- the drawer's `Store` holds files but no owner record;
+- the root is in the middle of an operation. Run the boot command first.
+
+The command never runs on its own. Run it from the installed system or the
+boot environment, once the cause is clear.
+
+### Renamed volumes
+
+The `Store` in the work drawer, like any store given with `--store`, records
+the path of the root it belongs to in `.apkg-owner`. On AROS that path names
+the volume, for example `System:`. After the volume is relabelled, the root
+has another path and every command that would write to that store refuses
+with status 14: staging, a boot that applies a request, and installs,
+upgrades, repairs or `prune` that use the store. Nothing is changed or lost.
+The installed files, the root state and the journal stay as they were, and
+`verify` still reads the store. A pending request stays pending.
+
+To recover, give the volume its old name back; the next boot applies the
+request. To keep the new name, use an empty work drawer for staging; the old
+drawer can be deleted once the system boots normally. For a `--store`
+directory, use a new empty one. Repair of packages installed before then
+needs their archives again from the channel. The owner record of the work
+drawer itself (`.apkg-stage-root`) holds the root identity and survives a
+rename.
 
 ## Integration details
 
