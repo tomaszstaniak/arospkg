@@ -20,6 +20,9 @@ Set chan 091dcba5ce29888f9f28970319dac1df
 Set url @PACKAGES@
 Set target x86_64-aros-v1-native
 Echo "apkg @VERSION@ for AROS x86_64 ABIv1" >T:apkg-install.log
+; What apkg itself prints goes to T:apkg-install-detail: it is shown only
+; when a step fails and kept at the end of Install.log.
+Echo "" >T:apkg-install-detail
 
 If NOT EXISTS apkg
   Echo "Install must run from the unpacked drawer. In a Shell, CD into that drawer first." >>T:apkg-install.log
@@ -139,10 +142,11 @@ Protect >NIL: T:apkg-install-tool +rwed
 ; The applications drawer SYS:Packages, trusting AROS Packages for
 ; applications only (Config/policy-apps.json grants no system files).
 If NOT EXISTS SYS:Packages/.apkg/state
-  T:apkg-install-tool >>T:apkg-install.log init SYS:Packages $target Config/policy-apps.json --yes
+  T:apkg-install-tool >>T:apkg-install-detail init SYS:Packages $target Config/policy-apps.json --yes
   Set st $RC
   If $st GT 0 VAL
-    Echo "Could not set up SYS:Packages (apkg status $st)." >>T:apkg-install.log
+    Echo "Could not set up SYS:Packages (apkg status $st). apkg said:" >>T:apkg-install.log
+    Type >>T:apkg-install.log T:apkg-install-detail
     Echo "RESULT failed: SYS:Packages" >>T:apkg-install.log
     Delete >NIL: T:apkg-install-tool QUIET
     Type T:apkg-install.log
@@ -153,10 +157,11 @@ EndIf
 T:apkg-install-tool >T:apkg-install-sources source-list SYS:Packages
 Search >NIL: T:apkg-install-sources $chan QUIET
 If WARN
-  T:apkg-install-tool >>T:apkg-install.log source-add SYS:Packages "AROS Packages" $url $chan --yes
+  T:apkg-install-tool >>T:apkg-install-detail source-add SYS:Packages "AROS Packages" $url $chan --yes
   Set st $RC
   If $st GT 0 VAL
-    Echo "Could not add AROS Packages (apkg status $st)." >>T:apkg-install.log
+    Echo "Could not add AROS Packages (apkg status $st). apkg said:" >>T:apkg-install.log
+    Type >>T:apkg-install.log T:apkg-install-detail
     Echo "AROS Packages needs a network connection. If AROS is offline, connect it" >>T:apkg-install.log
     Echo "and run Install again. apkg and PkgManager are already installed." >>T:apkg-install.log
     Echo "RESULT partial: AROS Packages not added" >>T:apkg-install.log
@@ -174,5 +179,10 @@ Delete >NIL: T:apkg-install-version T:apkg-install-sources T:apkg-install-tool Q
 Echo "Done. To start PkgManager, double-click it in SYS:Tools/PackageManager," >>T:apkg-install.log
 Echo "or type in a Shell: Run $pm" >>T:apkg-install.log
 Echo "RESULT ok: $mode" >>T:apkg-install.log
-Copy >NIL: T:apkg-install.log $dest/Install.log QUIET
+Copy >NIL: T:apkg-install.log T:apkg-install-full QUIET
+Echo "" >>T:apkg-install-full
+Echo "Details from apkg:" >>T:apkg-install-full
+Type >>T:apkg-install-full T:apkg-install-detail
+Copy >NIL: T:apkg-install-full $dest/Install.log QUIET
+Delete >NIL: T:apkg-install-full T:apkg-install-detail QUIET
 Type T:apkg-install.log
