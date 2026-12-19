@@ -1124,9 +1124,9 @@ static int upgrade_all_gate(rx_job *j)
             MUI_Request(app, win, 0, (STRPTR)"Update all", (STRPTR)"OK",
                         (STRPTR)"All applications are up to date.\n\n"
                                 "%ld system update(s) need a restart. System files cannot be\n"
-                                "replaced while AROS is running from them. These updates are\n"
-                                "applied from the update boot environment\n"
-                                "(Settings > Preferences > System Updates).", (IPTR)apps.restarts);
+                                "replaced while AROS is running from them. To update the\n"
+                                "system, start AROS from a newer boot ISO and run\n"
+                                "S:apkg-update-system.", (IPTR)apps.restarts);
         return 1;
     }
     free(upall_names);
@@ -1225,8 +1225,8 @@ static void confirm_build(void)
         k += (size_t)snprintf(confirm_readable + k, cap - k, "\n\33bNeeds a restart, not done now\33n\n");
         for (i = 0; i < apps.n && k < cap; i++)
             if (apps.v[i].action == PM_ACT_RESTART)
-                k += (size_t)snprintf(confirm_readable + k, cap - k, "  %s %s -> %s: a system package, applied from the "
-                                      "update boot environment (Settings > Preferences > System Updates)\n",
+                k += (size_t)snprintf(confirm_readable + k, cap - k, "  %s %s -> %s: a system package, updated from a "
+                                      "newer boot ISO\n",
                                       apps.v[i].name, apps.v[i].installed_version, apps.v[i].version);
     }
     if (k < cap)

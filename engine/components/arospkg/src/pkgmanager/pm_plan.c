@@ -385,8 +385,8 @@ size_t pm_plan_format(const pm_plan *p, const pm_plan_ctx *c, char *out, size_t 
         put(&b, "\n");
         if (p->system)
             put(&b, "\33bNeeds a restart.\33n This plan replaces system files, which cannot be replaced "
-                    "while AROS is running from them. PkgManager does not make these changes now. The update "
-                    "is applied from the update boot environment (Settings > Preferences > System Updates).\n");
+                    "while AROS is running from them. PkgManager does not make these changes now. To update the "
+                    "system, start AROS from a newer boot ISO and run S:apkg-update-system.\n");
         else if (updates)
             put(&b, "\33bRuns now.\33n Close the programs being updated first. A program that is still "
                     "running keeps the old version until it is started again.\n");

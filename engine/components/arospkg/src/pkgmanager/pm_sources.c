@@ -233,8 +233,8 @@ const char *pm_state_text(const char *state)
     if (!strcmp(state, "conflict"))
         return "The sources disagree about it (two publishers, or versions that cannot be compared); nothing is chosen.";
     if (!strcmp(state, "system"))
-        return "A system package: it is never changed while AROS runs from it. Its updates are applied at a "
-               "restart, from the update boot environment (Settings > Preferences > System Updates).";
+        return "A system package: it is never changed while AROS runs from it. To update it, start AROS "
+               "from a newer boot ISO and run S:apkg-update-system.";
     if (!strcmp(state, "unavailable")) return "No source offers a build for this system.";
     return "";
 }
