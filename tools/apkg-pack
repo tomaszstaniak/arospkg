@@ -531,7 +531,10 @@ def cmd_check(a):
             print(f"ok: {m['id']} {m['version']} for {m['arch']}/{m['abi']}: "
                   f"{sum(1 for n in names if not n.endswith('/'))} files, {sum(sizes.values())} bytes")
         sys.exit(rc)
-    data = p.read_bytes()
+    try:
+        data = p.read_bytes()
+    except OSError as exc:
+        fail(f"{a.path}: cannot be read: {exc.strerror or exc}")
     text, names = read_embedded(data)
     if text is None:
         fail(f"{p}: the archive has no .arospkg/manifest.toml")
@@ -770,7 +773,7 @@ def cmd_submit(a):
         print(f"overrides/{name} changes {', '.join(sorted(ov))} when the catalogue is made")
     if m.get("kind") == mkindex.SYSTEM_KIND:
         print(f"note: kind = \"system\": a maintainer reviews every path before it is listed. Only "
-              "apkg 0.9 and later (the AROS Packages channel) install it; apkg 0.8 does not list it")
+              "apkg 1.0 and later (the AROS Packages channel) install it; apkg 0.8 does not list it")
     diff = difflib.unified_diff((old or "").splitlines(True), new.splitlines(True),
                                 f"a/manifests/{name}", f"b/manifests/{name}")
     sys.stdout.writelines(diff)

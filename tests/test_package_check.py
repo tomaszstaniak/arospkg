@@ -65,12 +65,12 @@ with tempfile.TemporaryDirectory() as d:
         fails.append(f"application: {code} {out}")
 
     # A member stored with a Latin-1 name (no UTF-8 flag), as Amiga packers
-    # write them: apkg 0.8 installs it, apkg 0.9 cannot carry it, and the
+    # write them: apkg 0.8 installs it, apkg 1.0 cannot carry it, and the
     # report shows the name read as Latin-1, not as ZIP's CP437 default.
     latin = APP.replace(b"Demo/ReadMe", b"Demo/R\xe9adMe")
     (d / "latin.zip").write_bytes(latin)
     code, out = run("check", "--manifest", d / "app.toml", d / "latin.zip")
-    if code or "1 member name(s) apkg 0.9 cannot carry" not in out or "'Demo/R\u00e9adMe'" not in out \
+    if code or "1 member name(s) apkg 1.0 cannot carry" not in out or "'Demo/R\u00e9adMe'" not in out \
             or "[[leave_out]]" not in out:
         fails.append(f"a Latin-1 member name: a note naming it as Latin-1, no problem: {code} {out}")
     code, out = run("check", "--manifest", d / "app.toml", d / "app.zip")

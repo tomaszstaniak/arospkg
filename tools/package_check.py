@@ -185,10 +185,10 @@ def check(m, manifest_name, data, archive_name, url=None):
             rep.facts["target"] = f"{arch}/{abi}: {target[0]}"
             rep.facts["engine_target"] = target[1]
     if kind not in (None, "", "app", "tool", "data", "system"):
-        rep.notes.append(f"kind {kind!r}: apkg 0.9 knows app, tool, data and system; "
+        rep.notes.append(f"kind {kind!r}: apkg 1.0 knows app, tool, data and system; "
                          "the AROS Packages channel will refuse it")
     if isinstance(m.get("version"), str) and not mkindex.ENGINE_VERSION.match(m["version"]):
-        rep.notes.append(f"version {m['version']!r}: apkg 0.9 orders only dotted numbers such as 1.2.3, "
+        rep.notes.append(f"version {m['version']!r}: apkg 1.0 orders only dotted numbers such as 1.2.3, "
                          "optionally with -rc1, -test1 or -preview1; with this version the package reaches "
                          "apkg 0.8 only, not the AROS Packages channel")
     if system and "post_install_notes" in m:
@@ -246,11 +246,11 @@ def check(m, manifest_name, data, archive_name, url=None):
             rep.notes.append(f"CPU: {detail}" + ("; a system package may carry files for another CPU"
                                                  if system else ""))
             if not system and "another CPU" in detail:
-                rep.notes.append("apkg 0.9 refuses an application whose drawer holds programs for another CPU; "
+                rep.notes.append("apkg 1.0 refuses an application whose drawer holds programs for another CPU; "
                                  "this package reaches apkg 0.8 only until they are removed")
         else:
             rep.notes.append(f"CPU: {detail}")
-    # Names apkg 0.9 cannot carry (apkg 0.8 installs them as they are).
+    # Names apkg 1.0 cannot carry (apkg 0.8 installs them as they are).
     # Shown as mkindex.member_text reads them: UTF-8, else Latin-1.
     shown = {n: n for n in names}
     if akind == "zip":
@@ -259,7 +259,7 @@ def check(m, manifest_name, data, archive_name, url=None):
     odd = sorted({shown.get(n, n).rstrip("/") for n in mkindex.installed_members(author, nameset).values()
                   if mkindex.engine_name_problem(shown.get(n, n))})
     if odd:
-        rep.notes.append(f"{len(odd)} member name(s) apkg 0.9 cannot carry ("
+        rep.notes.append(f"{len(odd)} member name(s) apkg 1.0 cannot carry ("
                          + mkindex.engine_name_problem(odd[0]) + "): "
                          + ", ".join(repr(n) for n in odd[:4]) + (", ..." if len(odd) > 4 else "")
                          + "; rename them in the archive, or this package reaches apkg 0.8 only until the "
@@ -280,7 +280,7 @@ def check(m, manifest_name, data, archive_name, url=None):
             if not any(f.lower().startswith(d.lower()) for f in files):
                 rep.notes.append(f"{d} is an empty drawer in the archive; it is created on the system")
     else:
-        # apkg 0.9 keeps the drawer as it is in the archive inside the
+        # apkg 1.0 keeps the drawer as it is in the archive inside the
         # package's folder; apkg 0.8 put its contents in SYS:Packages/<id>/.
         folder = f"{APP_ROOT}/{m.get('id', '?')}/"
         base = folder + (f"{m['subdir']}/" if m.get("subdir") else "")
@@ -290,7 +290,7 @@ def check(m, manifest_name, data, archive_name, url=None):
         if isinstance(m.get("launch"), dict):
             rep.preview.append((base + m["launch"].get("executable", "?"),
                                 f"started by apkg run ({m['launch'].get('mode')})"))
-        rep.notes.append(f"paths as apkg 0.9 installs them; apkg 0.8 puts the drawer's contents in "
+        rep.notes.append(f"paths as apkg 1.0 installs them; apkg 0.8 puts the drawer's contents in "
                          f"{APP_ROOT}/{m.get('id', '?')}/ and the icon beside it")
     for d in drawers:
         if not any(f.lower().startswith(d.lower()) for f in files):
@@ -303,15 +303,15 @@ def check(m, manifest_name, data, archive_name, url=None):
                 what += f" (ENVARC:{f[len('Prefs/Env-Archive/'):]})"
         rep.preview.append((base + f, what))
     if system:
-        rep.notes.append("a system package is installed only by apkg 0.9 from the AROS Packages channel, "
-                         "into the system volume; apkg 0.9 cannot remove one (a newer version replaces it)")
+        rep.notes.append("a system package is installed only by apkg 1.0 from the AROS Packages channel, "
+                         "into the system volume; apkg 1.0 cannot remove one (a newer version replaces it)")
     return rep
 
 
 def format_report(rep, title, show_all=False, preview_lines=24):
     out = [title, ""]
     f = rep.facts
-    for k, label in (("package", "package"), ("target", "target"), ("engine_target", "apkg 0.9"),
+    for k, label in (("package", "package"), ("target", "target"), ("engine_target", "apkg 1.0"),
                      ("archive", "archive"), ("size", "size"), ("sha256", "sha256"), ("url", "url")):
         if k in f:
             out.append(f"  {label:<9} {f[k]}" + (" bytes" if k == "size" else ""))

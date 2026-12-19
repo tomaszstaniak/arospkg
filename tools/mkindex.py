@@ -626,7 +626,7 @@ def engine_name_problem(name):
     """Why apkg 0.9 cannot carry a member of this name, or None: it takes
     printable ASCII without '\\' and ':' (apkg-fusion ak_valid_path)."""
     if any(not (32 <= ord(c) <= 126) or c in '\\:"' for c in name):
-        return "apkg 0.9 carries names of printable ASCII only, without \\, : or \""
+        return "apkg 1.0 carries names of printable ASCII only, without \\, : or \""
     return None
 
 
@@ -831,7 +831,7 @@ def check_system_members(m, names, where="the archive"):
     need = system_record_estimate(inst)
     if need > SYSTEM_RECORD_MAX:
         problems.append(f"{nfiles} files and {len(inst) - nfiles} drawers need about {need // 1024} KiB "
-                        f"in each of apkg 0.9's records; it holds {SYSTEM_RECORD_MAX // 1024} KiB "
+                        f"in each of apkg 1.0's records; it holds {SYSTEM_RECORD_MAX // 1024} KiB "
                         "(some 28,000 entries); split the package")
     problems += config_members(m, names, sub, where)
     return problems
