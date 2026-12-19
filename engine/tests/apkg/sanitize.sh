@@ -16,7 +16,7 @@ set -- -DPKG_FS_LOCAL_ONLY -std=c99 -O1 -g -fsanitize=address,undefined -fno-omi
 # shellcheck disable=SC2086
 "$CC" "$@" src/apkg/main.c $sources -o build/common-sanitized/apkg-core
 # shellcheck disable=SC2086
-"$CC" "$@" -DAPKG_FUSION -Itests/pm_stubs -Icomponents/arospkg/src/pkgmanager tests/apkg/test_pm_worker.c components/arospkg/src/pkgmanager/common_worker.c components/arospkg/src/pkgmanager/common_browser.c $sources -o build/common-sanitized/pm-worker
+"$CC" "$@" -DAPKG_FUSION -Itests/pm_stubs -Icomponents/arospkg/src/pkgmanager tests/apkg/test_pm_worker.c components/arospkg/src/pkgmanager/common_worker.c components/arospkg/src/pkgmanager/common_browser.c components/arospkg/src/pkgmanager/pm_plan.c $sources -o build/common-sanitized/pm-worker
 # shellcheck disable=SC2086
 "$CC" "$@" tests/apkg/test_channel_memory.c $sources -o build/common-sanitized/channel-memory
 # shellcheck disable=SC2086

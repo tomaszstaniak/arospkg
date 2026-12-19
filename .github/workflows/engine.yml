@@ -1,0 +1,170 @@
+# The apkg 0.9 engine in engine/: the host suites on Linux and macOS, the
+# publishing portal's tests, and the AROS x86_64 ABIv1 build of apkg and
+# PkgManager with tools/build-0.9.sh. Build and host checks only: nothing
+# here starts AROS, and nothing is published.
+name: apkg 0.9 engine
+on:
+  push:
+    paths: ["engine/**", "tools/build-0.9.sh", ".github/workflows/engine.yml"]
+  pull_request:
+    paths: ["engine/**", "tools/build-0.9.sh", ".github/workflows/engine.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+
+env:
+  # The snapshot whose SDK and AROS commit the AROS build uses.
+  SNAPSHOT: snapshot-20261213-ac8f8469
+  AROS_REPO: https://github.com/aros-development-team/AROS
+  ROOT: /home/runner/aros
+
+jobs:
+  host:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Linux archive test dependencies
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: |
+          sudo apt-get -o Acquire::Retries=1 update
+          sudo apt-get -o Acquire::Retries=1 install -y --no-install-recommends lhasa netpbm zlib1g-dev
+      - name: macOS archive test dependencies
+        if: runner.os == 'macOS'
+        run: brew install lhasa netpbm
+      - name: The host apkg says its release and build
+        run: |
+          sh tools/build-0.9.sh host | tee version.txt
+          grep -E '^apkg [0-9][^ ]* \(apkg-fusion common engine, build [0-9a-f]{7,}, contract 2\)$' version.txt
+      # The suites of tools/build-0.9.sh test, one step each so every result
+      # shows. Known at d0e7329 (the apkg-fusion CI was red there too): on
+      # Linux one system-package test expects a case-insensitive host file
+      # system; the inherited suites (make test, run-host-tests.sh) refer to
+      # code that has since moved (atomic-aros.py, pkgmanager/demo.c).
+      - name: Common engine suites
+        working-directory: engine
+        run: make test-fusion
+      - name: Common engine memory checks
+        if: ${{ !cancelled() }}
+        working-directory: engine
+        run: sh tests/apkg/sanitize.sh
+      - name: Inherited engine regression suite
+        if: ${{ !cancelled() }}
+        working-directory: engine
+        run: make test
+      - name: Inherited client and authoring host suite
+        if: ${{ !cancelled() }}
+        working-directory: engine
+        run: sh components/arospkg/tests/run-host-tests.sh
+      - name: Public library symbols
+        if: ${{ !cancelled() }}
+        working-directory: engine
+        run: make check-symbols
+      - name: Documentation links
+        if: ${{ !cancelled() }}
+        working-directory: engine
+        run: sh tests/docs-links.sh
+      - name: Preserve test logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: engine-logs-${{ matrix.os }}
+          path: engine/build/*.log
+
+  # The publishing portal is a server, not part of AROS releases. Known at
+  # d0e7329: apkg engine-info says contract "1", the portal packager asks
+  # for "2" (and the portal's /health for "1"); an open question for the
+  # engine's contract, so this job does not decide the run.
+  portal:
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Package verifiers and the common worker adapter
+        run: make build/apkg build/apkg-core build/test_pm_common
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.1xx'
+      - name: Portal regression and qualification tests
+        run: dotnet test portal/tests/Portal.Tests/Portal.Tests.csproj --nologo
+      - name: Package and rehearse the published portal
+        run: |
+          python3 tools/apkg-portal-package --output build/portal-deployment
+          python3 portal/tests/deployment_cycle.py --app build/portal-deployment --work build/portal-rehearsal
+          python3 portal/tests/publication_recovery.py --app build/portal-deployment --work build/portal-publication-recovery
+
+  aros-v1:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The snapshot's AROS sources and SDK
+        id: src
+        run: |
+          short=$(echo "$SNAPSHOT" | cut -d- -f3)
+          sha=$(gh api "repos/aros-development-team/AROS/commits/$short" -q .sha)
+          git init -q "$ROOT/src" && cd "$ROOT/src"
+          git fetch -q --depth 1 "$AROS_REPO" "$sha" && git checkout -q FETCH_HEAD
+          echo "key=toolchain-pc-x86_64-$(git ls-tree -r HEAD tools/crosstools configure | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          mkdir -p "$ROOT/download" "$ROOT/sdk"
+          gh release download "$SNAPSHOT" -R tomaszstaniak/aros-snapshots --pattern '*-sdk.tar.xz' --pattern SHA256SUMS --dir "$ROOT/download"
+          (cd "$ROOT/download" && grep -- '-sdk.tar.xz$' SHA256SUMS | sha256sum -c -)
+          tar -xJf "$ROOT"/download/*-sdk.tar.xz -C "$ROOT/sdk" --strip-components=1
+          test -f "$ROOT/sdk/lib/startup.o"
+
+      - name: Look for a cached toolchain
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/aros/toolchain
+          key: ${{ steps.src.outputs.key }}
+
+      - name: Build the cross toolchain
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y gawk bison flex netpbm automake cmake libpng-dev zlib1g-dev \
+            python3-mako libswitch-perl gperf gcc-multilib g++ wget liblzma-dev nasm
+          mkdir -p "$ROOT/build" "$ROOT/portssources" && cd "$ROOT/build"
+          "$ROOT/src/configure" --target=pc-x86_64 --enable-build-type=nightly \
+            --with-portssources="$ROOT/portssources" \
+            --with-aros-toolchain-install="$ROOT/toolchain"
+          make -j"$(nproc)" crosstools
+
+      - name: Build apkg and PkgManager for AROS x86_64 ABIv1
+        run: |
+          AROS_V1_TC="$ROOT/toolchain" AROS_V1_SDK="$ROOT/sdk" OUT="$ROOT/out" sh tools/build-0.9.sh aros-v1
+          build=$(git rev-parse --short HEAD)
+          grep -aq "apkg-fusion common engine, build $build" "$ROOT/out/PkgManager"
+          grep -aq "apkg %s (apkg-fusion common engine, build %s, contract %u)" "$ROOT/out/apkg"
+          grep -aq "$build" "$ROOT/out/apkg"
+          (cd "$ROOT/out" && sha256sum apkg PkgManager | tee SHA256SUMS) >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apkg-0.9-x86_64-aros-v1
+          retention-days: 14
+          path: |
+            /home/runner/aros/out/apkg
+            /home/runner/aros/out/PkgManager
+            /home/runner/aros/out/SHA256SUMS

@@ -11,7 +11,9 @@ CPPFLAGS  = -Iinclude -Ithird_party/bzip2 $(VERFLAGS)
 PATCH    ?= 1
 BUILD    ?= $(shell date -u +%Y%m%d)
 BUILDDAY ?= $(shell date -u +%d.%m.%Y)
-VERFLAGS  = -DPKG_VERSION_PATCH='"$(PATCH)"' -DPKG_BUILD='"$(BUILD)"' -DPKG_BUILD_DAY='"$(BUILDDAY)"' 
+# COMMIT is the source commit apkg --version names (include/apkg_release.h).
+COMMIT   ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
+VERFLAGS  = -DPKG_VERSION_PATCH='"$(PATCH)"' -DPKG_BUILD='"$(BUILD)"' -DPKG_BUILD_DAY='"$(BUILDDAY)"' -DPKG_BUILD_ID='"$(COMMIT)"' 
 
 # The sources, listed once for every build: see sources.mk.
 include sources.mk
@@ -460,9 +462,9 @@ APKG_UNPACK_FLAGS = -DAPKG_UNPACK
 print-apkg-unpack-sources:
 	@echo $(APKG_UNPACK)
 
-build/apkg-core: src/apkg/main.c $(APKG_ENGINE) $(APKG_SERVICES) $(APKG_UNPACK) include/apkg.h include/apkg_client.h include/pkg_ameta.h src/apkg/internal.h src/apkg/changes.inc
+build/apkg-core: src/apkg/main.c $(APKG_ENGINE) $(APKG_SERVICES) $(APKG_UNPACK) include/apkg.h include/apkg_client.h include/apkg_release.h include/pkg_ameta.h src/apkg/internal.h src/apkg/changes.inc
 	@mkdir -p build
-	$(CC) -std=c99 -Wall -Wextra -Werror -O2 -DPKG_FS_LOCAL_ONLY $(APKG_UNPACK_FLAGS) -Iinclude -Isrc/apkg src/apkg/main.c $(APKG_ENGINE) $(APKG_SERVICES) $(APKG_UNPACK) -lz -o $@
+	$(CC) -std=c99 -Wall -Wextra -Werror -O2 -DPKG_FS_LOCAL_ONLY -DPKG_BUILD_ID='"$(COMMIT)"' $(APKG_UNPACK_FLAGS) -Iinclude -Isrc/apkg src/apkg/main.c $(APKG_ENGINE) $(APKG_SERVICES) $(APKG_UNPACK) -lz -o $@
 
 build/test_pm_common: tests/apkg/test_pm_worker.c components/arospkg/src/pkgmanager/common_worker.c components/arospkg/src/pkgmanager/common_browser.c components/arospkg/src/pkgmanager/pm_plan.c components/arospkg/src/pkgmanager/pm_plan.h $(APKG_ENGINE) $(APKG_SERVICES) include/apkg.h include/apkg_client.h include/pkg_ameta.h components/arospkg/src/pkgmanager/job.h components/arospkg/src/pkgmanager/common_catalogue.h components/arospkg/src/pkgmanager/rexxcmd.h src/apkg/changes.inc src/apkg/internal.h
 	@mkdir -p build

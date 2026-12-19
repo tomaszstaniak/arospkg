@@ -227,7 +227,7 @@ support for building distributions.
 | Public pre-release | **[AROS Distribution Kit 0.9.0-rc2](https://github.com/tomaszstaniak/aros-snapshots/releases/tag/kit-0.9.0-rc2)**, for distribution maintainers: apkg and PkgManager built from the apkg 0.9 candidate, with the scripts that build a distribution for x86_64 PCs. This is where maintainers get the 0.9 engine today. |
 | In use | AROS mainline nightly snapshots carry `C:apkg`: those from 20261210 to 20261213 an earlier commit (20406a6); the next nightly will carry the kit's commit (d0e7329), none is published yet. |
 | Live | **AROS Packages for apkg 0.9**: the branch [`channel`](https://github.com/tomaszstaniak/arospkg-index/tree/channel) of arospkg-index serves the signed 0.9 channel. The 0.8.x catalogue files on its `main` branch stay in place for arospkg 0.8.x. |
-| Candidate, not published | **apkg 0.9.0**: the branch [`integration-0.9.0`](https://github.com/pomaros/apkg-fusion/tree/integration-0.9.0) of apkg-fusion. It has no tag and no download of its own yet; the release is tagged when both authors agree on it. |
+| Candidate, not published | **apkg 0.9.0-rc1**: the engine in [`engine/`](engine/) of this branch, imported from apkg-fusion `integration-0.9.0` (d0e7329) with its history. It has no tag and no download of its own yet; the release is tagged when both authors agree on it. See [the apkg 0.9 engine in arospkg](docs/engine-0.9.md). |
 | Not available yet | PkgManager installing system packages; updating a running system to a newer distribution release (the kit updates from the boot ISO of the newer release); pictures in the public catalogue. |
 
 apkg 0.9 commands name the package root first, for example
@@ -242,6 +242,8 @@ and [maintainer handoff](https://github.com/pomaros/apkg-fusion/blob/main/docs/f
 
 ## Layout
 
+- `engine/`: the apkg 0.9 engine, apkg 0.9 and PkgManager 0.9
+  ([details](docs/engine-0.9.md)).
 - `src/`: `libpkg/` (all the logic), `pkg/` (`apkg`), `pkgmanager/`
   (`PkgManager`).
 - `tools/`: host scripts that import the AROS Archives catalogue, check
@@ -253,6 +255,11 @@ and [maintainer handoff](https://github.com/pomaros/apkg-fusion/blob/main/docs/f
 - `release/`: the README and licences shipped in the release archive.
 
 ## Building
+
+apkg 0.9 and PkgManager 0.9 are built with `tools/build-0.9.sh`
+(`host`, `test`, `aros-v1`, `raspi`, `pomaros`); what each target needs is
+in [the apkg 0.9 engine in arospkg](docs/engine-0.9.md#building). The rest
+of this section is about arospkg 0.8.x.
 
 You need an x86_64 AROS cross toolchain for ABIv11 (GCC 10.5 was used) and
 the matching SDK with `libz.static.a`. The default build uses vendored
@@ -299,6 +306,8 @@ the current public tree.
 
 ## Licence
 
-MIT, see [`LICENSE`](LICENSE). The archives include the licences for
+MIT, see [`LICENSE`](LICENSE). The engine in `engine/` is MIT too, by John
+Knipper and Tomasz Staniak ([`engine/LICENSE`](engine/LICENSE)); each file
+keeps its own copyright line. The archives include the licences for
 Mbed TLS, jitterentropy (except mainline), zlib and the AROS XTerm
 terminal-control client.

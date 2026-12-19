@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 John Knipper */
+#include "apkg_release.h"
 #include "apkg_client.h"
 #include "internal.h"
 #include <errno.h>
@@ -203,7 +204,8 @@ static int apkg_main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "root-renew"))
         return (int)ak_root_renew_command(argc, argv);
     if (argc == 2 && !strcmp(argv[1], "--version")) {
-        printf("apkg-fusion 0.1.0-alpha (common engine, contract %u)\n", APKG_CONTRACT_VERSION);
+        printf("apkg %s (apkg-fusion common engine, build %s, contract %u)\n", APKG_RELEASE, APKG_COMMIT,
+               APKG_CONTRACT_VERSION);
         return APKG_OK;
     }
     if (argc == 2 && !strcmp(argv[1], "engine-info")) {
