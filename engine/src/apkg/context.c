@@ -318,14 +318,14 @@ apkg_status apkg_open(const apkg_open_options *o, apkg_ctx **out,
         if (!o->store.data || o->store.size >= AK_PATH ||
             !ak_text_path_valid(o->store.data, o->store.size)) {
             free(c);
-            return ak_fail(err, APKG_INVALID, "invalid store directory", "");
+            return ak_fail(err, APKG_INVALID, "the store drawer name is not valid", "");
         }
         memcpy(given, o->store.data, o->store.size);
         given[o->store.size] = 0;
         if (ak_resolve(given, c->store, &unused)) {
             free(c);
             return ak_fail(err, APKG_NOT_FOUND,
-                           "the store directory must exist", given);
+                           "the store drawer does not exist", given);
         }
     }
     memcpy(p, o->root.data, o->root.size);
@@ -337,7 +337,7 @@ apkg_status apkg_open(const apkg_open_options *o, apkg_ctx **out,
     } else {
         if (errno != ENOENT) {
             free(c);
-            return ak_fail(err, APKG_IO, "cannot resolve root", p);
+            return ak_fail(err, APKG_IO, "cannot find this drawer", p);
         }
         slash = strrchr(p, '/');
 #ifdef __AROS__
@@ -346,7 +346,7 @@ apkg_status apkg_open(const apkg_open_options *o, apkg_ctx **out,
             char *colon = strrchr(p, ':');
             if (!colon[1]) {
                 free(c);
-                return ak_fail(err, APKG_UNSUPPORTED, "root volume must exist",
+                return ak_fail(err, APKG_UNSUPPORTED, "the volume does not exist",
                                p);
             }
             strcpy(c->root, colon + 1);
@@ -370,7 +370,7 @@ apkg_status apkg_open(const apkg_open_options *o, apkg_ctx **out,
         }
         if (ak_resolve(p, c->anchor, &c->binding)) {
             free(c);
-            return ak_fail(err, APKG_UNSUPPORTED, "root parent must exist", p);
+            return ak_fail(err, APKG_UNSUPPORTED, "the parent drawer does not exist", p);
         }
         {
             char leaf[AK_PATH];
@@ -472,7 +472,7 @@ apkg_status ak_snapshot(apkg_ctx *c, apkg_snapshot **out, apkg_error **err) {
                                          "root_id", "target"};
     errno = 0;
     if (pending(c, &pend))
-        return ak_fail(err, APKG_IO, "cannot inspect recovery state", c->root);
+        return ak_fail(err, APKG_IO, "cannot read the state of an interrupted operation", c->root);
     s = calloc(1, sizeof *s);
     if (!s)
         return APKG_NOMEM;
@@ -812,7 +812,7 @@ invalid:
     free(raw);
     free(again);
     apkg_snapshot_free(s);
-    return ak_fail(err, APKG_INVALID, "invalid common root", c->root);
+    return ak_fail(err, APKG_INVALID, "the apkg records in this drawer are not valid", c->root);
 io:
     if (errno == ENOMEM)
         goto nomem;
@@ -820,7 +820,7 @@ io:
     free(raw);
     free(again);
     apkg_snapshot_free(s);
-    return ak_fail(err, APKG_IO, "cannot inspect root", c->root);
+    return ak_fail(err, APKG_IO, "cannot read the apkg records of this drawer", c->root);
 nomem:
     ak_json_free(&j);
     free(raw);
@@ -844,7 +844,7 @@ apkg_status apkg_snapshot_read(apkg_ctx *c, apkg_snapshot **out,
         if (r != APKG_BUSY)
             return r;
     }
-    return ak_fail(e, APKG_BUSY, "root changed during read", c->root);
+    return ak_fail(e, APKG_BUSY, "the apkg records changed while they were read; try again", c->root);
 }
 const apkg_root_view *apkg_snapshot_root(const apkg_snapshot *s) {
     return &s->view;

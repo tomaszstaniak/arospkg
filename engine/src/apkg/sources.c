@@ -252,7 +252,7 @@ apkg_status apkg_plan_sources(apkg_ctx *c, const apkg_snapshot *s,
             free(rows);
             return parsed == -2 ? APKG_NOMEM
                                 : ak_fail(e, APKG_INVALID,
-                                          "invalid source list", "");
+                                          "the source list is not valid", "");
         }
     }
     ak_json_free(&j);
@@ -412,7 +412,7 @@ apkg_status ak_sources_add_rows(const char *root, const source *add,
                 (!strcmp(rows[i].id, add[k].id) &&
                  !strcmp(rows[i].endpoint, add[k].endpoint)))
                 code = ak_fail(e, APKG_CONFLICT,
-                               "the root already lists this source",
+                               "this source is already listed",
                                rows[i].name);
         if (!code && count == AK_SOURCES)
             code = list_full(e);
@@ -460,12 +460,11 @@ apkg_status apkg_client_source_add(const char *root, const char *name,
                        name);
     if (!endpoint_valid(endpoint))
         return ak_fail(e, APKG_INVALID,
-                       "a source address is a drawer or an https:// URL in "
-                       "printable ASCII",
+                       "a source address must be a drawer or an https:// URL in printable ASCII",
                        endpoint);
     if (!id_valid(identity))
         return ak_fail(e, APKG_INVALID,
-                       "a channel id has 32 lowercase hexadecimal digits",
+                       "a channel id must have 32 lowercase hexadecimal digits",
                        identity);
     strcpy(row.name, name);
     strcpy(row.id, identity);
@@ -500,7 +499,7 @@ apkg_status apkg_client_source_remove(const char *root, const char *name,
         rows[k++] = rows[i];
     }
     if (!code && !found)
-        code = ak_fail(e, APKG_NOT_FOUND, "the root lists no such source", name);
+        code = ak_fail(e, APKG_NOT_FOUND, "no source of this name is listed", name);
     if (!code)
         code = apply_list(c, s, rows, k, confirm, user, observer, out, e);
     if (!code)
@@ -589,8 +588,7 @@ static apkg_status install_named(apkg_ctx *c, const apkg_snapshot *s,
                 memcmp(best->authority.data, row->authority.data,
                        row->authority.size)) {
                 code = ak_fail(e, APKG_CONFLICT,
-                               "sources offer this name from different "
-                               "authors; install from one channel explicitly",
+                               "several sources offer this name from different authors; disable all but one of them, then try again",
                                name);
                 break;
             }
@@ -638,22 +636,18 @@ static apkg_status install_named(apkg_ctx *c, const apkg_snapshot *s,
             /* The installed package's authority is pinned: a build signed
              * by another authority is never a silent replacement. */
             code = ak_fail(e, APKG_CONFLICT,
-                           "the installed package comes from another "
-                           "authority than this source's build; remove it "
-                           "first to change authority",
+                           "the installed package comes from another authority (publisher) than this source's build; remove it first to install this one",
                            rows ? rows[other_k].name : name);
         else if (system)
             code = ak_fail(e, APKG_POLICY,
-                           "this is a system package; an application source "
-                           "never supplies one (use the system source)",
+                           "this is a system package; system packages come from the system update source, not from application sources",
                            rows[system_k].name);
         else if (other_target)
             code = ak_fail(e, APKG_TARGET,
-                           "the listed sources have this package built only "
-                           "for another system", name);
+                           "the sources offer this package only for another system (CPU or ABI)", name);
         else
             code = ak_fail(e, APKG_NOT_FOUND,
-                           "no listed source offers a trusted candidate", name);
+                           "no source offers this package, or none of its builds is trusted by this system", name);
     }
     if (!code && best && kept_only && kept_only[best_k])
         code = ak_fail(e, APKG_NETWORK,
@@ -792,8 +786,7 @@ apkg_status ak_client_source_install(const char *root, const char *name,
             /* All indexes are held at once: bounded by working memory. */
             if (bytes > c->memory_max / 2)
                 code = ak_fail(e, APKG_LIMIT,
-                               "the enabled sources' indexes together exceed "
-                               "the working memory; disable some sources",
+                               "the indexes of the enabled sources do not fit in the working memory; disable some sources, or give more with --memory",
                                rows[k].name);
         }
     }

@@ -464,8 +464,7 @@ apkg_status ak_objects_restore(apkg_ctx *ctx, const ak_json *j, int descriptor,
         goto done;
     if (!endpoint) {
         code = ak_fail(e, APKG_NOT_FOUND,
-                       "the store lacks objects of this package and no "
-                       "channel was given to fetch them from",
+                       "files of this package are missing from the store, and no channel was given to download them from",
                        wanted[0]);
         goto done;
     }
@@ -504,8 +503,7 @@ apkg_status ak_objects_restore(apkg_ctx *ctx, const ak_json *j, int descriptor,
         unsigned char digest[32];
         if (found < 0)
             code = ak_fail(e, APKG_NOT_FOUND,
-                           "the channel no longer offers the build whose "
-                           "objects are missing",
+                           "the channel no longer offers this build, so its missing files cannot be downloaded",
                            endpoint);
         else if (ak_string(&channel, ak_member(&channel, found, "sha256"), sha,
                            sizeof sha) ||
@@ -570,8 +568,7 @@ apkg_status ak_objects_restore(apkg_ctx *ctx, const ak_json *j, int descriptor,
                                       count, &restored);
         if (!code && restored != count)
             code = ak_fail(e, APKG_INTEGRITY,
-                           "the channel's archive does not carry every "
-                           "missing object",
+                           "the channel's archive does not contain all missing files",
                            endpoint);
     }
 done:
@@ -581,7 +578,7 @@ done:
     free(wanted);
     ak_json_free(&channel);
     if (code && e && !*e)
-        ak_fail(e, code, "the package's objects could not be restored", "");
+        ak_fail(e, code, "the package's missing files could not be restored", "");
     return code;
 }
 /* The objects the pending transaction of this root still has to place. */

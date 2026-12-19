@@ -44,7 +44,7 @@ static int approval(void *user, const apkg_plan *plan,
     if (choice->digest && !strcmp(choice->digest, digest))
         return 1;
     fprintf(stderr,
-            "Confirmation required: repeat with --confirm %s or --yes\n",
+            "Confirmation required. Nothing was changed. To make these changes, repeat the command with --confirm %s or --yes\n",
             digest);
     return 0;
 }
@@ -203,11 +203,13 @@ int ak_legacy_main(int argc, char **argv) {
         } else if (!strcmp(word, "--help") || !strcmp(word, "-h")) {
             puts("Usage: apkg legacy [--root ROOT] list [--json] | info NAME | "
                  "verify NAME | install NAME | upgrade NAME | remove NAME | "
-                 "doctor [--retry]\nMutations: --dry-run [--json] "
-                 "(install/upgrade also require --fetch), --yes or "
-                 "--confirm DIGEST. Requires an initialized or imported common "
-                 "root with signed sources configured. Other legacy options "
-                 "refuse.");
+                 "doctor [--retry]\n"
+                 "The arospkg 0.8 commands, run by apkg on a drawer that apkg "
+                 "manages and that has software sources.\n"
+                 "install, upgrade and remove take --yes or --confirm DIGEST, "
+                 "or --dry-run [--json] to show the plan (install and upgrade "
+                 "then also need --fetch).\nOther arospkg 0.8 options are not "
+                 "supported.");
             return 0;
         } else if (!strcmp(word, "--version")) {
             puts("apkg-fusion legacy compatibility 1");
@@ -239,8 +241,8 @@ int ak_legacy_main(int argc, char **argv) {
         (choice.json && !(list || info || (mutation && choice.dry))) ||
         (choice.dry && (choice.yes || choice.digest)) ||
         (choice.yes && choice.digest)) {
-        fputs("apkg legacy: unsupported command/arguments; use --help. Nothing "
-              "started.\n",
+        fputs("apkg legacy: unsupported command or arguments; see apkg legacy "
+              "--help. Nothing was started.\n",
               stderr);
         return 5;
     }
@@ -299,7 +301,7 @@ int ak_legacy_main(int argc, char **argv) {
             puts("{\"compatibility\":\"apkg-legacy-compat-1\",\"outcome\":"
                  "\"unchanged\"}");
         else
-            puts("already current; nothing to change");
+            puts("Already up to date; nothing to change.");
     }
     if (!code && text) {
         fputs(text, stdout);
@@ -309,8 +311,8 @@ int ak_legacy_main(int argc, char **argv) {
     if (!code && doctor)
         puts(
             retry
-                ? "common recovery complete"
-                : "common root inspected; use --retry to recover pending work");
+                ? "Recovery complete."
+                : "Checked. To finish interrupted work, run doctor --retry.");
     if (code && !(code == APKG_CANCELLED && choice.asked)) {
         if (error) {
             const apkg_error_view *e = apkg_error_get(error);
@@ -319,7 +321,7 @@ int ak_legacy_main(int argc, char **argv) {
                     (int)e->subject.size,
                     e->subject.data ? e->subject.data : "");
         } else
-            fprintf(stderr, "apkg legacy: common operation refused (code %d)\n",
+            fprintf(stderr, "apkg legacy: the operation failed (status %d)\n",
                     code);
     }
     apkg_client_text_free(text);

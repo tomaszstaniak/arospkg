@@ -63,7 +63,7 @@ class Authors(unittest.TestCase):
    clients.OperationClients().commit('install',root,archive)
    before=(root/'.apkg/state').read_bytes()
    result=cli('run',root,'demo');self.assertEqual(result.returncode,14,result.stdout+result.stderr)
-   self.assertIn('multiple application roots',result.stderr)
+   self.assertIn('more than one application drawer',result.stderr)
    self.assertEqual((root/'.apkg/state').read_bytes(),before)
 
  def test_managed_launch_refuses_linked_or_missing_declared_application(self):

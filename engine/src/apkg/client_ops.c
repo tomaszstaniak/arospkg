@@ -768,7 +768,7 @@ static apkg_status launch_folder(const apkg_snapshot *snapshot,
             continue;
         if (++applications > 1) {
             code = ak_fail(error, APKG_CONFLICT,
-                           "installed package declares multiple application roots",
+                           "the installed package names more than one application drawer",
                            name);
             goto done;
         }
@@ -780,7 +780,7 @@ static apkg_status launch_folder(const apkg_snapshot *snapshot,
         if (pkg_fs_path_is_link(absolute) != 0 || lstat(absolute, &st) ||
             !S_ISREG(st.st_mode)) {
             code = ak_fail(error, APKG_INVALID,
-                           "declared application record is missing or linked", name);
+                           "the package's application.json is missing or is a link", name);
             goto done;
         }
         if (leaf) {
@@ -794,13 +794,13 @@ static apkg_status launch_folder(const apkg_snapshot *snapshot,
     }
     if (!applications) {
         code = ak_fail(error, APKG_NOT_FOUND,
-                       "installed package declares no application.json", name);
+                       "the installed package does not say how to start it (no application.json)", name);
         goto done;
     }
     if (pkg_fs_canonical_dir(selected, absolute, sizeof absolute) ||
         strcmp(selected, absolute)) {
         code = ak_fail(error, APKG_INVALID,
-                       "application folder is missing or contains a link", name);
+                       "the application drawer is missing or is a link", name);
         goto done;
     }
     *out = ak_copy(selected, strlen(selected));

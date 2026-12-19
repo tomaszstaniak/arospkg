@@ -309,7 +309,7 @@ apkg_status apkg_inspection_format(const apkg_inspection *info,
         found = 1;
     }
     if (!found && !b.bad)
-        b.bad = ak_fail(error, APKG_INVALID, "unknown inspection field",
+        b.bad = ak_fail(error, APKG_INVALID, "unknown field",
                         field ? field : "");
     if (b.bad) {
         free(b.data);

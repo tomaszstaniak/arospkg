@@ -119,8 +119,7 @@ static apkg_status lock_refusal(apkg_ctx *c, int l, apkg_error **e) {
     if (l != 1)
         return APKG_IO;
     return ak_fail(e, APKG_BUSY,
-                   "another operation holds this root; let it finish, then "
-                   "repeat this one",
+                   "another apkg operation is using this drawer; wait until it finishes, then try again",
                    c->root);
 }
 static int paths(apkg_ctx *c, char *txn, char *state) {

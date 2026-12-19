@@ -15,7 +15,8 @@ static int confirm(void *user, const apkg_plan *plan, const char *text) {
     puts(text);
     if (expected && !strcmp(expected, digest))
         return 1;
-    fprintf(stderr, "Confirmation required: repeat with --confirm %s\n",
+    fprintf(stderr, "Confirmation required. Nothing was changed. To make these changes, repeat "
+                    "the command with --confirm %s\n",
             digest);
     return 0;
 }
@@ -284,48 +285,102 @@ static int apkg_main(int argc, char **argv) {
     if (argc < 3) {
         fprintf(
             argc == 2 && !strcmp(argv[1], "--help") ? stdout : stderr,
-            "Usage: apkg legacy [--help] | migrate --help | inspect ROOT | recover ROOT | init ROOT TARGET "
-            "POLICY "
-            "[--yes] | install ROOT "
-            "PACKAGE-DIRECTORY [--takeover] [--confirm "
-            "DIGEST]\nadopt-set ROOT MANIFEST [--json | --confirm DIGEST]\nadopt ROOT ARTIFACT --evidence FILE [--confirm DIGEST]\nremove|repair ROOT NAME [--yes | --confirm DIGEST] | upgrade ROOT PACKAGE-DIRECTORY [--takeover] "
-            "| rollback ROOT HISTORY | rollback-last ROOT NAME|-\nresolve ROOT PACKAGE-DIRECTORY [--pool "
-            "DIRECTORY] [--takeover] [--confirm DIGEST]\nlist|show ROOT [MATCH] | info ROOT NAME [FIELD] | requirements ROOT ENDPOINT CHANNEL-ID NAME | verify ROOT NAME [--strict] | flush PATH | "
-            "bundle-check|run-bundle FOLDER TARGET\nsource-inventory FOLDER | "
-            "source-entry PATH | "
-            "channel-inspect|channel-open|channel-updates ROOT ENDPOINT CHANNEL-ID "
-            "[MIN-SEQUENCE]\nsource-save PROFILE ENDPOINT CHANNEL-ID\n"
-            "source-cache ROOT PROFILE ENDPOINT CHANNEL-ID\nsource-show PROFILE\n"
-            "source-news ROOT PROFILE [--json]\nnews ROOT ENDPOINT CHANNEL-ID PREVIOUS-PROFILE [--json]\n"
-            "recent ROOT ENDPOINT CHANNEL-ID [--builds] [--since YYYY-MM-DD] [--limit N] [--json]\nsource-recent ROOT PROFILE [same options]\n"
-            "channel-validate JSONFILE\nattestation-check ROOT FOLDER\nsource-outdated ROOT PROFILE [FIELD]\noutdated ROOT ENDPOINT CHANNEL-ID [FIELD]\n"
-            "keygen|key-public KEYFILE | sign-object KEYFILE "
-            "descriptor|channel|attestation "
-            "JSONFILE\nfetch URL [OUTPUT|-] [--sha256 HEX] [--max-bytes N]\npush-sign KEYFILE REQUESTFILE | push-verify PUBLIC-KEY SIGNATURE REQUESTFILE\nverify-object descriptor|channel|attestation JSONFILE SIGNATURE\n"
-            "archive-check ROOT ARCHIVE\nchannel-fetch ROOT ENDPOINT "
-            "CHANNEL-ID INDEX [MIN-SEQUENCE]\nchannel-install ROOT ENDPOINT "
-            "CHANNEL-ID SNAPSHOT-SHA256 DESCRIPTOR-SHA256 [--recommends] "
-            "[--takeover] [--confirm DIGEST]\nchannel-update ROOT ENDPOINT "
-            "CHANNEL-ID NAME --policy FILE [--target TARGET] [--takeover] [--repair] "
-            "[--yes | --confirm DIGEST]\nchannel-mirror ROOT ENDPOINT CHANNEL-ID "
-            "NAME DIRECTORY\nsystem-stage ROOT WORK [CHANNEL-ID NAME ENDPOINT]\n"
-            "system-boot ROOT WORK [CHANNEL-ID NAME] --policy FILE --yes [--progress]\n"
-            "system-discard ROOT WORK --yes\n"
-            "channel-accept ROOT ENDPOINT "
-            "CHANNEL-ID [--confirm DIGEST]\nself-update ROOT ENDPOINT "
-            "CHANNEL-ID EXECUTABLE [--check] [--confirm DIGEST]\npolicy ROOT "
-            "POLICY-FILE [--confirm DIGEST]\nsource-add ROOT NAME ENDPOINT "
-            "CHANNEL-ID | source-remove ROOT NAME | source-install ROOT NAME "
-            "[--recommends] [--takeover] | source-import ROOT FILE, each [--yes | "
-            "--confirm DIGEST]\nsource-list ROOT [--json] | source-enable|"
-            "source-disable ROOT NAME\nsource-refresh ROOT [NAME] [--json] | "
-            "source-search ROOT TEXT [--json]\nsystem-source ROOT [--json] | "
-            "system-source ROOT NAME|ENDPOINT CHANNEL-ID [--package NAME]\n"
-            "prune ROOT\nroot-renew ROOT [--if-copied] [--stage-work WORK] "
-            "[--yes | --confirm DIGEST]\n--takeover lets a system package replace "
-            "unowned files in its way; the plan lists each one.\n--store DIR "
-            "on any command keeps the root's objects and archives in DIR.\n--memory MIB "
-            "on any command sets the working-memory budget (default 64).\n");
+            "Usage: apkg COMMAND ARGUMENTS...\n"
+            "ROOT is a drawer that apkg manages, such as SYS:Packages. A command that\n"
+            "changes something shows its plan first; it makes the changes when repeated\n"
+            "with --confirm DIGEST (the digest the plan names), or at once with --yes\n"
+            "where shown.\n"
+            "\n"
+            "Installed packages:\n"
+            "  list|show ROOT [MATCH]\n"
+            "  info ROOT NAME [FIELD]\n"
+            "  verify ROOT NAME [--strict]\n"
+            "  remove|repair ROOT NAME [--yes | --confirm DIGEST]\n"
+            "  rollback ROOT HISTORY\n"
+            "  rollback-last ROOT NAME|-\n"
+            "  inspect ROOT\n"
+            "  recover ROOT\n"
+            "  prune ROOT\n"
+            "  flush PATH\n"
+            "\n"
+            "Software sources:\n"
+            "  source-list ROOT [--json]\n"
+            "  source-enable|source-disable ROOT NAME\n"
+            "  source-refresh ROOT [NAME] [--json]\n"
+            "  source-search ROOT TEXT [--json]\n"
+            "  source-add ROOT NAME ENDPOINT CHANNEL-ID [--yes | --confirm DIGEST]\n"
+            "  source-remove ROOT NAME [--yes | --confirm DIGEST]\n"
+            "  source-install ROOT NAME [--recommends] [--takeover]\n"
+            "                 [--yes | --confirm DIGEST]\n"
+            "  source-import ROOT FILE [--yes | --confirm DIGEST]\n"
+            "  source-outdated ROOT PROFILE [FIELD]\n"
+            "  source-news ROOT PROFILE [--json]\n"
+            "  source-recent ROOT PROFILE [options of recent]\n"
+            "  source-save PROFILE ENDPOINT CHANNEL-ID\n"
+            "  source-cache ROOT PROFILE ENDPOINT CHANNEL-ID\n"
+            "  source-show PROFILE\n"
+            "\n"
+            "Channels:\n"
+            "  channel-inspect|channel-open|channel-updates ROOT ENDPOINT CHANNEL-ID\n"
+            "                 [MIN-SEQUENCE]\n"
+            "  channel-fetch ROOT ENDPOINT CHANNEL-ID INDEX [MIN-SEQUENCE]\n"
+            "  channel-install ROOT ENDPOINT CHANNEL-ID SNAPSHOT-SHA256 DESCRIPTOR-SHA256\n"
+            "                  [--recommends] [--takeover] [--confirm DIGEST]\n"
+            "  channel-update ROOT ENDPOINT CHANNEL-ID NAME --policy FILE [--target TARGET]\n"
+            "                 [--takeover] [--repair] [--yes | --confirm DIGEST]\n"
+            "  channel-mirror ROOT ENDPOINT CHANNEL-ID NAME DIRECTORY\n"
+            "  channel-accept ROOT ENDPOINT CHANNEL-ID [--confirm DIGEST]\n"
+            "  requirements ROOT ENDPOINT CHANNEL-ID NAME\n"
+            "  outdated ROOT ENDPOINT CHANNEL-ID [FIELD]\n"
+            "  news ROOT ENDPOINT CHANNEL-ID PREVIOUS-PROFILE [--json]\n"
+            "  recent ROOT ENDPOINT CHANNEL-ID [--builds] [--since YYYY-MM-DD] [--limit N]\n"
+            "         [--json]\n"
+            "\n"
+            "System:\n"
+            "  system-source ROOT [--json]\n"
+            "  system-source ROOT NAME|ENDPOINT CHANNEL-ID [--package NAME]\n"
+            "  system-stage ROOT WORK [CHANNEL-ID NAME ENDPOINT]\n"
+            "  system-boot ROOT WORK [CHANNEL-ID NAME] --policy FILE --yes [--progress]\n"
+            "  system-discard ROOT WORK --yes\n"
+            "  self-update ROOT ENDPOINT CHANNEL-ID EXECUTABLE [--check] [--confirm DIGEST]\n"
+            "\n"
+            "Setting up a drawer:\n"
+            "  init ROOT TARGET POLICY [--yes]\n"
+            "  policy ROOT POLICY-FILE [--confirm DIGEST]\n"
+            "  root-renew ROOT [--if-copied] [--stage-work WORK] [--yes | --confirm DIGEST]\n"
+            "\n"
+            "Local packages and adoption:\n"
+            "  install ROOT PACKAGE-DIRECTORY [--takeover] [--confirm DIGEST]\n"
+            "  upgrade ROOT PACKAGE-DIRECTORY [--takeover]\n"
+            "  resolve ROOT PACKAGE-DIRECTORY [--pool DIRECTORY] [--takeover]\n"
+            "          [--confirm DIGEST]\n"
+            "  adopt-set ROOT MANIFEST [--json | --confirm DIGEST]\n"
+            "  adopt ROOT ARTIFACT --evidence FILE [--confirm DIGEST]\n"
+            "  archive-check ROOT ARCHIVE\n"
+            "  attestation-check ROOT FOLDER\n"
+            "  bundle-check|run-bundle FOLDER TARGET\n"
+            "  source-inventory FOLDER\n"
+            "  source-entry PATH\n"
+            "\n"
+            "Signing and publishing:\n"
+            "  keygen|key-public KEYFILE\n"
+            "  sign-object KEYFILE descriptor|channel|attestation JSONFILE\n"
+            "  verify-object descriptor|channel|attestation JSONFILE SIGNATURE\n"
+            "  push-sign KEYFILE REQUESTFILE\n"
+            "  push-verify PUBLIC-KEY SIGNATURE REQUESTFILE\n"
+            "  channel-validate JSONFILE\n"
+            "  fetch URL [OUTPUT|-] [--sha256 HEX] [--max-bytes N]\n"
+            "\n"
+            "arospkg 0.8:\n"
+            "  legacy [--help]\n"
+            "  migrate --help\n"
+            "\n"
+            "Options:\n"
+            "  --takeover    a system package may replace files that no package owns;\n"
+            "                the plan lists each one\n"
+            "  --store DIR   keep the drawer's objects and archives in DIR (any command)\n"
+            "  --memory MIB  the working-memory budget in MiB, default 64 (any command)\n"
+            "  --version [--details]\n");
         return argc == 2 && !strcmp(argv[1], "--help") ? APKG_OK : APKG_INVALID;
     }
     if (!strcmp(argv[1], "channel-install")) {
@@ -1130,8 +1185,8 @@ static int apkg_main(int argc, char **argv) {
         initialize_yes = 1;
     }
     if (argc == 7) {
-        fprintf(stderr, "Initialization confirmation stays in one process; use "
-                        "terminal review or explicit --yes.\n");
+        fprintf(stderr, "init has no --confirm: type the digest when asked, "
+                        "or give --yes.\n");
         code = APKG_UNSUPPORTED;
         goto done;
     }
@@ -1139,15 +1194,15 @@ static int apkg_main(int argc, char **argv) {
     if (!initialize_yes) {
         if (!isatty(STDIN_FILENO)) {
             fprintf(stderr,
-                    "Initialization preview only. Review in a terminal, or use "
-                    "--yes for this explicit target and trust policy.\n");
+                    "Nothing was set up. Run init in a terminal to review the plan "
+                    "and type its digest, or give --yes to accept this target and trust policy.\n");
             code = APKG_CANCELLED;
             goto done;
         }
         char expected[65], input[130];
         ak_tohex(apkg_plan_get(p)->plan_digest.bytes, 32, expected);
         fflush(stdout);
-        fprintf(stderr, "Type the displayed plan digest to initialize: ");
+        fprintf(stderr, "To set up this drawer, type the plan digest shown above: ");
         if (!fgets(input, sizeof input, stdin)) {
             code = APKG_CANCELLED;
             goto done;

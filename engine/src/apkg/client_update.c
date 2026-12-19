@@ -195,8 +195,8 @@ apkg_status apkg_client_channel_update(const apkg_client_update *u,
         apkg_result *initialized = NULL;
         if (!u->target) {
             code = ak_fail(e, APKG_NOT_FOUND,
-                           "the root is not initialized and no target was "
-                           "given",
+                           "apkg does not manage this drawer yet, and no target "
+                           "was given (--target)",
                            u->root);
             goto done;
         }
@@ -221,7 +221,7 @@ apkg_status apkg_client_channel_update(const apkg_client_update *u,
     if (!code && (strlen(s->policy) != u->policy.size ||
                   memcmp(s->policy, u->policy.data, u->policy.size)))
         code = ak_fail(e, APKG_POLICY,
-                       "the root's trust policy is not the pinned policy",
+                       "the trust policy of this drawer differs from the --policy file",
                        u->root);
     if (!code) {
         apkg_text endpoint = {u->endpoint, strlen(u->endpoint)};

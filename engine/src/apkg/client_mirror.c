@@ -317,8 +317,7 @@ apkg_status apkg_client_channel_mirror(const apkg_client_mirror *m,
                        s->view.state == APKG_ROOT_PENDING
                            ? APKG_RECOVERY_REQUIRED
                            : APKG_POLICY,
-                       "a mirror is made for a ready root: its policy decides "
-                       "what is acceptable",
+                       "a mirror needs a drawer that apkg has set up: its trust policy decides what is accepted",
                        m->root);
     if (!code) {
         apkg_text endpoint = {m->endpoint, strlen(m->endpoint)};
@@ -360,7 +359,7 @@ apkg_status apkg_client_channel_mirror(const apkg_client_mirror *m,
     snprintf(reference, sizeof reference, "%s\n", digest);
     if (directory(m->directory) ||
         pkg_fs_canonical_dir(m->directory, mirror, sizeof mirror)) {
-        code = ak_fail(e, APKG_IO, "the mirror directory cannot be made",
+        code = ak_fail(e, APKG_IO, "cannot create the mirror drawer",
                        m->directory);
         goto done;
     }
@@ -371,7 +370,7 @@ apkg_status apkg_client_channel_mirror(const apkg_client_mirror *m,
             goto done;
         }
         if (source_id.st_dev == dest_id.st_dev && source_id.st_ino == dest_id.st_ino) {
-            code = ak_fail(e, APKG_CONFLICT, "the source is also the mirror", mirror);
+            code = ak_fail(e, APKG_CONFLICT, "the mirror drawer is the source itself", mirror);
             goto done;
         }
     }

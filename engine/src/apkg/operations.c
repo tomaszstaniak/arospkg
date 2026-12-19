@@ -665,10 +665,7 @@ apkg_status ak_plan_state(apkg_ctx *c, const apkg_snapshot *s,
             if (nw && strcmp(old->authority, nw->authority)) {
                 if (ak_package_unsigned(old))
                     ak_fail(e, APKG_TRUST,
-                            "the installed package was migrated from the "
-                            "classic client and is not authenticated; a "
-                            "signed package of the same name does not "
-                            "replace it",
+                            "the installed package was taken over from arospkg 0.8 and has no signature; a signed package of the same name does not replace it; remove it first",
                             name);
                 apkg_package_free(old);
                 code = APKG_TRUST;
@@ -926,9 +923,7 @@ static apkg_status one(apkg_ctx *c, const apkg_snapshot *s, apkg_text name,
                     free(entries.data);
                     return ak_fail(
                         e, APKG_TRUST,
-                        "the installed package was migrated from the classic "
-                        "client and is not authenticated; a signed package "
-                        "of the same name does not replace it",
+                        "the installed package was taken over from arospkg 0.8 and has no signature; a signed package of the same name does not replace it; remove it first",
                         key);
                 }
                 int cmp = ak_version_compare(old->version, nw->version);
@@ -963,9 +958,7 @@ static apkg_status one(apkg_ctx *c, const apkg_snapshot *s, apkg_text name,
                     free(entries.data);
                     return ak_fail(
                         e, APKG_POLICY,
-                        "the package was migrated from the classic client; "
-                        "its delivered files were never retained, so it "
-                        "cannot be repaired",
+                        "the package was taken over from arospkg 0.8, and apkg has no copy of its original files, so it cannot be repaired",
                         key);
                 }
                 ak_buf_add(&entries, "%s%s", entries.size > 1 ? "," : "",
@@ -1163,7 +1156,7 @@ apkg_status apkg_plan_rollback(apkg_ctx *c, const apkg_snapshot *s,
     if (ak_member(&plan, b, "system") >= 0) {
         /* Placement kept no before-image: there is nothing to go back to. */
         code = ak_fail(e, APKG_UNSUPPORTED,
-                       "a system package transaction cannot be rolled back",
+                       "changes to a system package cannot be rolled back",
                        path);
         goto done;
     }

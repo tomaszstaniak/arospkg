@@ -183,7 +183,7 @@ class Registration(unittest.TestCase):
             self.assertEqual((self.copy / '.apkg/state').read_bytes(), before)
         result = run('upgrade', self.copy, package)
         self.assertEqual(result.returncode, 12, result.stderr)
-        self.assertIn('not authenticated', result.stderr)
+        self.assertIn('has no signature', result.stderr)
 
     def test_no_policy_grants_the_reserved_authority(self):
         self.copied(initialize=False)
@@ -220,14 +220,14 @@ class Registration(unittest.TestCase):
         self.registered()
         result = self.tampered(b'"source":"arospkg-v1"', b'"source":"manual"')
         self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn('invalid common root', result.stderr)
+        self.assertIn('the apkg records in this drawer are not valid', result.stderr)
 
     def test_state_with_null_signature_and_a_real_authority_is_not_valid(self):
         self.registered()
         result = self.tampered(b'"authority":"' + ZERO.encode() + b'","files"',
                                b'"authority":"' + b'ab' * 16 + b'","files"')
         self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn('invalid common root', result.stderr)
+        self.assertIn('the apkg records in this drawer are not valid', result.stderr)
 
     def test_adoption_set_refuses_an_unsigned_descriptor_in_another_form(self):
         self.copied()

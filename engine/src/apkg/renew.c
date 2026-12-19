@@ -227,13 +227,12 @@ apkg_status apkg_plan_root_renew(apkg_ctx *c, const apkg_snapshot *s,
     if (s->view.state != APKG_ROOT_READY)
         return s->view.state == APKG_ROOT_PENDING
                    ? ak_fail(e, APKG_RECOVERY_REQUIRED,
-                             "the root has an unfinished transaction; recover "
-                             "it first",
+                             "an interrupted operation must be finished first; run apkg recover",
                              c->root)
                : s->view.state == APKG_ROOT_ABSENT
-                   ? ak_fail(e, APKG_NOT_FOUND, "no package root here",
+                   ? ak_fail(e, APKG_NOT_FOUND, "apkg does not manage this drawer",
                              c->root)
-                   : ak_fail(e, APKG_POLICY, "not a ready package root",
+                   : ak_fail(e, APKG_POLICY, "the setup of this drawer by apkg is not finished",
                              c->root);
     do {
         if (pkg_fs_random(random, sizeof random))

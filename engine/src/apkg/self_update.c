@@ -124,8 +124,7 @@ apkg_status apkg_client_self_update(const char *root, const char *endpoint,
         int present = journal ? ak_exists(journal) : 0;
         if (present)
             return ak_fail(e, present < 0 ? APKG_IO : APKG_RECOVERY_REQUIRED,
-                           "an earlier arospkg self-update is unsettled; "
-                           "settle it with that arospkg first",
+                           "an earlier arospkg self-update was not finished; finish it with that arospkg first",
                            journal);
     }
     code = apkg_client_channel_refresh(root, endpoint, identity, 0, observer,
@@ -142,7 +141,7 @@ apkg_status apkg_client_self_update(const char *root, const char *endpoint,
     /* Which installed package owns the running client. */
     if (pkg_fs_canonical_dir(root, root_path, sizeof root_path) ||
         canonical_file(executable, exe)) {
-        code = ak_fail(e, APKG_NOT_FOUND, "cannot resolve the running client",
+        code = ak_fail(e, APKG_NOT_FOUND, "cannot find the running apkg program",
                        executable);
         goto done;
     }
@@ -150,7 +149,7 @@ apkg_status apkg_client_self_update(const char *root, const char *endpoint,
     if (strncmp(exe, root_path, n) ||
         (root_path[n - 1] != '/' && root_path[n - 1] != ':' && exe[n] != '/')) {
         code = ak_fail(e, APKG_NOT_FOUND,
-                       "the running client is outside this root", exe);
+                       "the running apkg is not inside this drawer", exe);
         goto done;
     }
     strcpy(rel, exe + n + (root_path[n - 1] != '/' && root_path[n - 1] != ':'));
@@ -177,8 +176,7 @@ apkg_status apkg_client_self_update(const char *root, const char *endpoint,
     }
     if (!view) {
         code = ak_fail(e, APKG_NOT_FOUND,
-                       "the running client is not a file of an installed "
-                       "package; adopt it first",
+                       "the running apkg does not belong to an installed package; adopt it first",
                        rel);
         goto done;
     }
@@ -190,7 +188,7 @@ apkg_status apkg_client_self_update(const char *root, const char *endpoint,
         int present = copies ? ak_exists(copies) : 0;
         if (present < 0 ||
             (present && ak_read(copies, &data, &length, AK_MAX / 64))) {
-            code = ak_fail(e, APKG_IO, "cannot read recorded copies", copies);
+            code = ak_fail(e, APKG_IO, "cannot read the recorded copies of apkg", copies);
             goto done;
         }
         if (present && length > 2) { /* anything beyond {} or [] */
@@ -205,13 +203,12 @@ apkg_status apkg_client_self_update(const char *root, const char *endpoint,
     }
     code = ak_stream_hash(exe, &size, live, head, &head_size);
     if (code) {
-        ak_fail(e, code, "cannot read the running client", exe);
+        ak_fail(e, code, "cannot read the running apkg program", exe);
         goto done;
     }
     if (strcmp(live, recorded)) {
         code = ak_fail(e, APKG_CONFLICT,
-                       "the running client differs from its installed record; "
-                       "repair it first",
+                       "the running apkg differs from its installed package; repair it first",
                        exe);
         goto done;
     }
@@ -259,8 +256,7 @@ apkg_status apkg_client_self_update(const char *root, const char *endpoint,
     }
     if (file_sha(best->descriptor, inner, wanted)) {
         code = ak_fail(e, APKG_UNSUPPORTED,
-                       "the newer release does not carry the client at the "
-                       "same path",
+                       "the newer release does not have apkg at the same path",
                        inner);
         goto done;
     }
@@ -294,8 +290,7 @@ apkg_status apkg_client_self_update(const char *root, const char *endpoint,
     code = ak_stream_hash(exe, &size, live, head, &head_size);
     if (!code && strcmp(live, wanted))
         code = ak_fail(e, APKG_CONFLICT,
-                       "the package was updated but the running client was "
-                       "kept as an edited file",
+                       "the package was updated, but the running apkg was kept because it had been edited",
                        exe);
 done:
     apkg_client_text_free(selection);

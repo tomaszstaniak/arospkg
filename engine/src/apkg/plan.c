@@ -166,7 +166,7 @@ apkg_status apkg_plan_initialize(apkg_ctx *c, const apkg_snapshot *s,
         return APKG_INVALID;
     if (!c->binding.st_ino)
         return ak_fail(e, APKG_UNSUPPORTED,
-                       "filesystem does not expose stable root identity",
+                       "this file system does not give the drawer a stable identity",
                        c->root);
     if (!ak_same_snapshot(c, s))
         return APKG_STALE;
@@ -189,7 +189,7 @@ apkg_status apkg_plan_initialize(apkg_ctx *c, const apkg_snapshot *s,
     }
     if (!ak_policy_valid(&j)) {
         ak_json_free(&j);
-        return ak_fail(e, APKG_POLICY, "invalid seed trust policy", "");
+        return ak_fail(e, APKG_POLICY, "the trust policy file is not valid", "");
     }
     if (pkg_fs_random(random, 16)) {
         ak_json_free(&j);
@@ -272,7 +272,7 @@ apkg_status apkg_plan_install(apkg_ctx *c, const apkg_snapshot *s,
         return r;
     if (!c->binding.st_ino)
         return ak_fail(e, APKG_UNSUPPORTED,
-                       "filesystem does not expose stable root identity",
+                       "this file system does not give the drawer a stable identity",
                        c->root);
     if (!ak_same_snapshot(c, s))
         return APKG_STALE;

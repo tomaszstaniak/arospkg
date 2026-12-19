@@ -306,7 +306,7 @@ apkg_status apkg_update_summary_format(const apkg_update_summary_view *view,
         found = 1;
     }
     if (!found && !b.bad)
-        b.bad = ak_fail(error, APKG_INVALID, "unknown outdated field",
+        b.bad = ak_fail(error, APKG_INVALID, "unknown field",
                         field ? field : "");
     if (b.bad) {
         free(b.data);

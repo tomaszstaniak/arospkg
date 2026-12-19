@@ -64,7 +64,7 @@ static apkg_status inspect(const char *folder, const char *target,
     if (!folder || !target || pkg_target_parse(target, &tuple, why, sizeof why))
         return APKG_TARGET;
     if (pkg_fs_canonical_dir(folder, canonical, AK_PATH))
-        return ak_fail(e, APKG_IO, "cannot resolve application folder", folder);
+        return ak_fail(e, APKG_IO, "cannot find the application's drawer", folder);
     if (ak_path(path, canonical, "application.json") ||
         pkg_fs_path_is_link(path) != 0 ||
         ak_read(path, &raw, &len, PKG_APPLICATION_MAX_SIZE)) {
@@ -84,7 +84,7 @@ static apkg_status inspect(const char *folder, const char *target,
     if (contained_path(canonical, app->executable, program, 0) ||
         contained_path(canonical, app->working_directory, working, 1)) {
         code = ak_fail(e, APKG_INVALID,
-                       "launch path escapes bundle or contains a link", folder);
+                       "the program path leads outside the application drawer or through a link", folder);
         goto done;
     }
     uint64_t binary_size;
@@ -104,7 +104,7 @@ static apkg_status inspect(const char *folder, const char *target,
             pkg_fs_path_is_link(path) != 0 || lstat(path, &st) ||
             !S_ISREG(st.st_mode)) {
             code = ak_fail(e, APKG_NOT_FOUND,
-                           "Workbench launch requires a contained program icon",
+                           "a Workbench start needs the program's icon inside the application drawer",
                            program);
             goto done;
         }
@@ -191,7 +191,7 @@ apkg_status apkg_bundle_run(const char *folder, const char *target,
             OpenLibrary((CONST_STRPTR)r->id, r->min_version);
         if (!library)
             return ak_fail(e, APKG_DEPENDENCY,
-                           "runtime library requirement is unavailable", r->id);
+                           "a library the program needs is missing", r->id);
         CloseLibrary(library);
     }
     LONG stack = 8 * 1024 * 1024;
@@ -213,7 +213,7 @@ apkg_status apkg_bundle_run(const char *folder, const char *target,
     if (app.mode == PKG_APPLICATION_WORKBENCH && !valid_workbench)
         return ak_fail(
             e, APKG_INVALID,
-            "Workbench requires a real tool icon without CLI fallback",
+            "a Workbench start needs a program (tool) icon",
             program);
     if (app.mode == PKG_APPLICATION_WORKBENCH) {
         struct Library *WorkbenchBase =

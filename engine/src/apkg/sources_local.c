@@ -442,7 +442,7 @@ apkg_status apkg_client_source_enable(const char *root, const char *name,
     for (size_t i = 0; !code && i < count; i++)
         found |= !strcmp(rows[i].name, name);
     if (!code && !found)
-        code = ak_fail(e, APKG_NOT_FOUND, "the root lists no such source", name);
+        code = ak_fail(e, APKG_NOT_FOUND, "no source of this name is listed", name);
     if (!code)
         code = ak_sources_local_read(c->root, &local);
     if (!code && ak_source_disabled(&local, name) != !enabled) {
@@ -660,7 +660,7 @@ apkg_status apkg_client_source_refresh(const char *root, const char *name,
     if (json)
         ak_buf_add(&b, "]}");
     if (!code && name && !done) {
-        code = ak_fail(e, APKG_NOT_FOUND, "the root lists no such source", name);
+        code = ak_fail(e, APKG_NOT_FOUND, "no source of this name is listed", name);
         goto out;
     }
     if (!code) {
@@ -1285,7 +1285,7 @@ static apkg_status select_system(const char *root, const ak_source *rows,
                 i++;
             if (i == count)
                 code = ak_fail(e, APKG_NOT_FOUND,
-                               "the root lists no such source", source);
+                               "no source of this name is listed", source);
             else {
                 strcpy(local.system_name, rows[i].name);
                 strcpy(local.system_endpoint, rows[i].endpoint);
@@ -1365,7 +1365,7 @@ apkg_status apkg_client_source_import(const char *root, const char *file,
                 listed_already = 1; /* perhaps under a name of its own */
             else if (!strcmp(rows[i].name, w->name))
                 code = ak_fail(e, APKG_CONFLICT,
-                               "the root lists this name for another source",
+                               "another source already has this name",
                                w->name);
         }
         if (!code && !listed_already) {

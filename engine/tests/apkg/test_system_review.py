@@ -369,7 +369,7 @@ class BusyNamesThePath(unittest.TestCase):
             try:
                 code, outcome, message, subject = execute_error(c, p)
                 self.assertEqual((code, subject), (BUSY, os.path.realpath(root)))
-                self.assertIn('another operation', message)
+                self.assertIn('another apkg operation', message)
                 code, outcome, error, message, subject = recover_error(c)
                 self.assertEqual((code, error, subject), (BUSY, BUSY, os.path.realpath(root)))
                 e = C.c_void_p()

@@ -138,7 +138,7 @@ apkg_status apkg_plan_policy(apkg_ctx *c, const apkg_snapshot *s,
     }
     if (!ak_policy_valid(&j)) {
         ak_json_free(&j);
-        return ak_fail(e, APKG_POLICY, "invalid trust policy", "");
+        return ak_fail(e, APKG_POLICY, "the trust policy is not valid", "");
     }
     ak_json_free(&j);
     text = ak_copy(policy.data, policy.size);

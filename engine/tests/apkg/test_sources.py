@@ -94,7 +94,7 @@ class RootSources(unittest.TestCase):
             before = (s.root / '.apkg/state').read_bytes()
             result = cli('source-install', s.root, 'client')
             self.assertEqual(result.returncode, 13, result.stdout + result.stderr)
-            self.assertIn('built only for another system', result.stderr)
+            self.assertIn('only for another system', result.stderr)
             missing = cli('source-install', s.root, 'absent')
             self.assertEqual(missing.returncode, 5, missing.stdout + missing.stderr)
             self.assertEqual((s.root / '.apkg/state').read_bytes(), before)
