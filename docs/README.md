@@ -2,6 +2,15 @@
 
 Current stable release: **1.0.0**. Start with the guide for your task. Each guide names the versions it applies to.
 
+| I want to | Guide |
+|---|---|
+| install programs on my AROS | [Install apkg](../README.md#install) |
+| add apkg to an AROS I build myself | [Add apkg to an existing AROS build](add-apkg-to-your-aros.md) |
+| make a distribution from a snapshot | [Build a distribution](https://github.com/tomaszstaniak/aros-snapshots/blob/main/kit/README.md#quick-start) |
+| ship updates of my distribution | [Publish an update](https://github.com/tomaszstaniak/aros-snapshots/blob/main/docs/publish-an-update.md) |
+| get my program into AROS Packages | [Publish an application](guide/aros-packages.md#quick-start) |
+| run my own package repository | [Create a repository](https://github.com/tomaszstaniak/arospkg-index/blob/main/docs/create-a-repository.md) |
+
 ## Using apkg 1.0 (AROS x86_64 ABIv1)
 
 - [Download, install, find and update programs, update the system](../README.md#install): on the front page of this repository.

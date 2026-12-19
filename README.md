@@ -10,6 +10,19 @@ This page describes **apkg 1.0.0** and PkgManager for AROS x86_64 ABIv1
 such as AROS One, and on the Raspberry Pi, keep using **arospkg 0.8.8**;
 see [apkg 1.0 and arospkg 0.8](#apkg-10-and-arospkg-08).
 
+## Which guide do I need?
+
+| I want to | Guide |
+|---|---|
+| install programs on my AROS | [Install apkg](#install) |
+| add apkg to an AROS I build myself | [Add apkg to an existing AROS build](docs/add-apkg-to-your-aros.md) |
+| make a distribution from a snapshot | [Build a distribution](https://github.com/tomaszstaniak/aros-snapshots/blob/main/kit/README.md#quick-start) |
+| ship updates of my distribution | [Publish an update](https://github.com/tomaszstaniak/aros-snapshots/blob/main/docs/publish-an-update.md) |
+| get my program into AROS Packages | [Publish an application](docs/guide/aros-packages.md#quick-start) |
+| run my own package repository | [Create a repository](https://github.com/tomaszstaniak/arospkg-index/blob/main/docs/create-a-repository.md) |
+
+Each guide starts with a short quick start; the details follow it.
+
 ## Downloads
 
 **AROS x86_64 ABIv1 (mainline AROS on a PC): apkg 1.0.0 with PkgManager**
@@ -68,6 +81,9 @@ is in `SYS:Utilities` and `C:apkg` is ready.
    ```
 
 4. Start PkgManager: double-click it in `SYS:Tools/PackageManager`.
+
+To check: the last line Install shows starts with `RESULT ok`, and
+`apkg --version` in a Shell says `apkg 1.0.0`.
 
 Install puts `apkg` in `C:`, PkgManager in `SYS:Tools/PackageManager`, and
 sets up `SYS:Packages` for your applications with AROS Packages as its

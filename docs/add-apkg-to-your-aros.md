@@ -1,0 +1,115 @@
+# Add apkg to an AROS you build yourself
+
+For people who build AROS their own way and want to keep doing so. You do
+not need our snapshots or the Distribution Kit for the first step, and you
+can stop there.
+
+There are three steps, each optional after the one before it:
+
+1. [apkg and PkgManager on your system](#1-apkg-and-pkgmanager-on-your-system),
+   with applications from AROS Packages.
+2. [Your ISO with apkg already set up](#2-your-iso-with-apkg-already-set-up),
+   so every installation has it.
+3. [System updates from your own channel](#3-system-updates-from-your-own-channel).
+
+## 1. apkg and PkgManager on your system
+
+**You need** AROS x86_64 ABIv1 (mainline) from 2026-11-24 or later,
+installed on a disk, and a network connection. Your own build of a
+mainline commit counts; it does not have to be one of our snapshots.
+
+**Download**
+[apkg-1.0.0-r1-aros-x86_64-abiv1-pc.run](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-v1.0.0/apkg-1.0.0-r1-aros-x86_64-abiv1-pc.run)
+and its icon
+[.run.info](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-v1.0.0/apkg-1.0.0-r1-aros-x86_64-abiv1-pc.run.info)
+into any drawer on AROS.
+
+**Do**
+
+1. Double-click the `.run` icon. It unpacks the drawer `apkg-1.0.0`
+   next to itself and offers to run Install.
+2. Answer yes, or double-click **Install** in `apkg-1.0.0`.
+
+From a Shell instead (if it says the file is not executable, type
+`Protect apkg-1.0.0-r1-aros-x86_64-abiv1-pc.run +e` first):
+
+```text
+apkg-1.0.0-r1-aros-x86_64-abiv1-pc.run
+CD apkg-1.0.0
+Execute Install
+```
+
+**Check** that the last line Install shows is `RESULT ok: fresh`, then:
+
+```text
+apkg --version
+apkg source-list SYS:Packages
+```
+
+The first says `apkg 1.0.0`, the second lists AROS Packages at
+`https://apkg.cc/packages/x86_64-aros-v1-native`. Start PkgManager from
+`SYS:Tools/PackageManager` and install a program.
+
+What Install changed: `C:apkg`, the drawer `SYS:Tools/PackageManager`,
+and `SYS:Packages` for applications (apkg keeps its records beside it, in
+`SYS:Packages.apkg-*`). Your system files are not registered with apkg;
+you keep updating AROS your way, and the Install of a newer apkg archive
+updates apkg and PkgManager. The [front page](../README.md#install) lists
+the cases where Install changes nothing.
+
+### Your own repository next to AROS Packages
+
+[Create a repository](https://github.com/tomaszstaniak/arospkg-index/blob/main/docs/create-a-repository.md)
+describes the repository and how to add it to `SYS:Packages`.
+
+## 2. Your ISO with apkg already set up
+
+You build the ISO with the AROS Distribution Kit from **your own ISO**
+instead of one of our snapshots. In `distribution.toml` replace the line
+`snapshot = ...` with
+
+```toml
+iso = "/path/to/your-aros.iso"
+```
+
+and follow the kit's [quick start](https://github.com/tomaszstaniak/aros-snapshots/blob/main/kit/README.md#quick-start).
+The kit takes your system as it is, packs it as your `aros-base`, signed
+with your keys, adds apkg and PkgManager, sets up `SYS:Packages` with
+AROS Packages and the applications you list, and writes a new ISO with
+the boot records of yours. An installation from that ISO has apkg ready
+at its first start.
+
+This is the same step that makes our managed snapshot every night: its
+input is the plain ISO of a mainline build, given as `iso`. Your ISO must
+be an AROS x86_64 ABIv1 PC ISO as the mainline build writes it (GRUB 2,
+with `boot/grub/i386-pc/eltorito.img` and `efi.img`). The kit runs on
+Linux.
+
+Without the kit, the same can be done with apkg's own tools:
+[a distribution by hand](https://github.com/tomaszstaniak/aros-snapshots/blob/main/docs/distribution-by-hand.md).
+Copy `apkg` from the archive of step 1 into `C:` of your tree first, if
+your build has no `C:apkg`.
+
+## 3. System updates from your own channel
+
+A system installed from the ISO of step 2 is registered with apkg and
+updates from your channel: you build the next release with the kit, add
+it to your channel, and users start the new ISO and type
+`Execute S:apkg-update-system DH0:`. See
+[publish an update](https://github.com/tomaszstaniak/aros-snapshots/blob/main/docs/publish-an-update.md).
+
+A system set up only with step 1 is not registered: it has no system
+updates through apkg.
+
+## What needs our snapshot or the kit
+
+| Task | Our snapshot | Distribution Kit |
+|---|---|---|
+| apkg and PkgManager on your system (step 1) | no | no |
+| Your own application repository | no | no; the kit can build one for you |
+| Your ISO with apkg set up (step 2) | no: `iso = "your.iso"` | recommended; by hand also works |
+| System updates from your channel (step 3) | no | recommended; by hand also works |
+
+Our snapshots are the easiest base to start from: tested builds of one
+mainline commit, each with its SDK and sources. They are a choice, not a
+requirement.

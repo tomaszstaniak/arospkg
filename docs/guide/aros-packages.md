@@ -1,5 +1,36 @@
 # Publish an existing archive in AROS Packages
 
+## Quick start
+
+**You need** Python 3.11 or later, your program as a ZIP or LHA file at
+an HTTPS address that keeps returning the same bytes, and, for the last
+step, Git and the GitHub CLI (`gh`).
+
+**Download**
+[apkg-pack-0.3.0-rc2.pyz](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-pack-v0.3.0-rc2/apkg-pack-0.3.0-rc2.pyz).
+
+**Do**
+
+```sh
+python3 apkg-pack-0.3.0-rc2.pyz init myapp.zip
+python3 apkg-pack-0.3.0-rc2.pyz check --manifest myapp.arospkg.toml myapp.zip
+python3 apkg-pack-0.3.0-rc2.pyz submit https://example.org/myapp.zip --manifest myapp.arospkg.toml --dry-run
+python3 apkg-pack-0.3.0-rc2.pyz submit https://example.org/myapp.zip --manifest myapp.arospkg.toml --pr
+```
+
+`init` writes `myapp.arospkg.toml` beside the archive and asks for what it cannot read from the
+archive. `check` works offline. `--dry-run` shows the catalogue entry and
+the pull request, and sends nothing. `--pr` opens the pull request.
+
+**Check** that `check` ends without problems and the pull request's
+automatic check passes. After the merge your program appears in
+PkgManager on the next **Refresh**.
+
+The rest of this page explains each step, system packages and what to do
+when a check fails.
+
+## About this guide
+
 For application authors. This guide uses the public pre-release **apkg-pack 0.3.0-rc2**. A package you submit reaches **apkg 1.0** and, for applications, **arospkg 0.8.x**; see [apkg 1.0 and arospkg 0.8](../../README.md#apkg-10-and-arospkg-08).
 
 AROS Packages is the shared package repository of apkg, kept in [arospkg-index](https://github.com/tomaszstaniak/arospkg-index). arospkg 0.8.x reads the catalogue files on its `main` branch; apkg 1.0 reads the signed channel on its `channel` branch, at `https://apkg.cc/packages/<target>`. This guide is for an author who already publishes a ZIP, for example on AROS Archives, Aminet or a GitHub release, and wants apkg to install it. You keep the archive as it is. You write one small manifest beside it, check the two together and submit them.
