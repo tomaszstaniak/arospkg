@@ -2320,7 +2320,7 @@ static int real_main(int argc, char **argv)
             MUIA_Window_ID, MAKE_ID('P','K','G','A'),
             MUIA_Window_Width, 460,
             WindowContents, (VGroup,
-                Child, lk_view(LK_ABOUT, 11, 0, 50),
+                Child, lk_view(LK_ABOUT, 12, 0, 50),
                 Child, lk_view(LK_RELEASE, 6, LK_V_FRAME, 46),
                 Child, (HGroup,
                     Child, (btn_sysupdates = SimpleButton("System Updates...")),
@@ -2427,7 +2427,7 @@ static int real_main(int argc, char **argv)
     lk_add_field(LK_ABOUT, "Project website", AROSPKG_HOMEPAGE);
     lk_add(LK_ABOUT, "\n\n" AROSPKG_ABOUT_TAIL, NULL, 0);
     lk_end(LK_ABOUT);
-    about_text("PkgManager and apkg are part of the system. They are updated with it, from the source chosen in Preferences > System Updates.");
+    about_text("A newer apkg archive updates PkgManager and apkg. On a system that apkg manages, they are updated with the system (System Updates...).");
 
 #define NOTIFY_PRESS(o, id) DoMethod(o, MUIM_Notify, MUIA_Pressed, FALSE, (IPTR)app, 2, MUIM_Application_ReturnID, id)
     DoMethod(win, MUIM_Notify, MUIA_Window_CloseRequest, TRUE, (IPTR)app, 2, MUIM_Application_ReturnID, MUIV_Application_ReturnID_Quit);
