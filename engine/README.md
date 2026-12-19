@@ -1,27 +1,15 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 John Knipper -->
 
-# apkg-fusion
+# apkg engine
 
-A common AROS package manager combining PkgManager's native desktop experience
-with portable package operations, autonomous bundles, signed publishing, open
-author channels and independent review/runtime evidence.
-
-**This is a development alpha.** The default `apkg` executable and `libapkg.a`
-use the common context engine. CLI and the PkgManager worker share signed
-selection, dependency plans and transaction recovery. The native catalogue and
-automation use the common engine; broader qualification, existing-user migration
-remain release work. The clean common-only portal is deployed and qualified on Linux/macOS and over
-public HTTPS; its migration warning remains active. The [status overview](docs/fusion/status.md#alpha-progress-at-a-glance)
-separates host qualification, the isolated M1 application trial and remaining
-release gates. The [merge report](docs/fusion/merge-report.md) compares inherited
-capabilities and fusion changes. The [portal guide](portal/README.md) describes publishing and deployment. The [portal report](docs/fusion/portal-report.md) records
-the complete application lifecycle and remaining limits.
-
-The common engine in `src/apkg/` follows APKG's context model and links pkg's
-portable services, cryptography, ownership and publishing code. The
-[architecture](docs/fusion/architecture.md) and
-[acceptance matrix](docs/fusion/acceptance.md) define the intended result.
+The sources of apkg 1.0.0: the engine, the `apkg` command and PkgManager.
+They come from [apkg-fusion](https://github.com/pomaros/apkg-fusion), which
+joined John Knipper's pkg and Tomasz Staniak's arospkg into one package
+manager; [IMPORT.md](IMPORT.md) names the imported commit and what was left
+out. Users install apkg with the archive described in the
+[repository README](../README.md); this page is for building and changing the
+engine.
 
 ## Build and test
 
@@ -118,20 +106,9 @@ real installations; the current fixture rehearsal does not qualify a live upgrad
 
 ## Documentation and sources
 
-- [Implementation plan](PLAN.md): sequence, dependencies and gates.
-- [Architecture](docs/fusion/architecture.md): common responsibilities/contracts.
-- [Acceptance](docs/fusion/acceptance.md): preserved capabilities and evidence.
-- [Status](docs/fusion/status.md): tested checkpoints and remaining work.
-- [Provenance](docs/fusion/provenance.md): pinned inputs and attribution.
-- [Common API](docs/fusion/api.md), [operations](docs/fusion/operations.md),
-  [system packages](docs/fusion/system-packages.md) and
-  [initial engine background](docs/fusion/initial-engine.md).
-- [Imported pkg guide](components/pkg-guide.md) and [arospkg guide](components/arospkg/README.md): inherited baselines.
-- [Portal guide](portal/README.md): current portal service and tests.
+- [Commands](docs/commands/README.md): every `apkg` command.
+- [Where engine/ comes from](IMPORT.md) and [source provenance](docs/fusion/provenance.md).
+- [Imported pkg guide](components/pkg-guide.md) and [arospkg guide](components/arospkg/README.md).
 
-The portal regression command is `dotnet test portal/tests/Portal.Tests`.
-Host qualification and the isolated M1 application trial are separate evidence;
-neither claims general AROS platform acceptance. The common portal is live with the migration warning enabled. No OS source
-modification is included. The projects' own code is MIT licensed; original and
-third-party notices are preserved. See [LICENSE](LICENSE) and
-[provenance](docs/fusion/provenance.md).
+The projects' own code is MIT licensed; original and third-party notices are
+preserved. See [LICENSE](LICENSE).

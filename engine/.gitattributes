@@ -1,0 +1,28 @@
+# Left out of source archives (GitHub's and the Distribution Kit's): the
+# plans, status reports and evidence of the apkg-fusion integration work.
+# They stay in the repository, where the engine tests read some of them.
+/PLAN.md export-ignore
+/TODO.md export-ignore
+/docs/history export-ignore
+/docs/fusion/evidence export-ignore
+/docs/fusion/acceptance.md export-ignore
+/docs/fusion/status.md export-ignore
+/docs/fusion/initial-engine.md export-ignore
+/docs/fusion/last-refresh.md export-ignore
+/docs/fusion/legacy-commands.md export-ignore
+/docs/fusion/legacy-copy.md export-ignore
+/docs/fusion/legacy-support.md export-ignore
+/docs/fusion/maintainer-agreement.md export-ignore
+/docs/fusion/merge-report.md export-ignore
+/docs/fusion/migration.md export-ignore
+/docs/fusion/native-migration.md export-ignore
+/docs/fusion/non-portal-checklist.md export-ignore
+/docs/fusion/portal-report.md export-ignore
+/docs/fusion/portal.md export-ignore
+/docs/fusion/proposal-aros-replacement.md export-ignore
+/docs/fusion/publication-news.md export-ignore
+/docs/fusion/updates.md export-ignore
+/docs/fusion/upstream-0.7.2.md export-ignore
+/docs/fusion/upstream-0.7.4.md export-ignore
+/docs/fusion/upstream-0.7.8.md export-ignore
+/docs/fusion/desktop-controls.md export-ignore
