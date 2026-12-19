@@ -283,7 +283,7 @@ static apkg_status upgrade_all(job *j, const apkg_observer *observer,
                     /* Not the plan the user accepted: refused, not cancelled. */
                     apkg_error_free(detail); detail = NULL;
                     one = APKG_STALE;
-                    if (snprintf(d->note, sizeof d->note, "the plan of %.120s changed since it was shown; it was not carried out",
+                    if (snprintf(d->note, sizeof d->note, "the plan for %.120s changed after it was shown, so it was not carried out",
                                  j->common_current) >= (int)sizeof d->note)
                         d->note[sizeof d->note - 1] = 0;
                 }
@@ -315,8 +315,8 @@ static apkg_status upgrade_all(job *j, const apkg_observer *observer,
     d->all_report[0] = 0;
     report_part(d, items, names, UP_UPDATED, "updated: ");
     report_part(d, items, names, UP_FAILED, "not updated, try again: ");
-    report_part(d, items, names, UP_CHANGED, "changed since it was shown, run Update all again to confirm: ");
-    report_part(d, items, names, UP_NOT_REACHED, "not reached after the stop: ");
+    report_part(d, items, names, UP_CHANGED, "changed after it was shown, run Update all again to confirm: ");
+    report_part(d, items, names, UP_NOT_REACHED, "not started because the update was stopped: ");
     for (at = 0; at < d->all_n; at++) FreeVec(items[at].shown);
     FreeVec(items);
     return code ? code : failure;
@@ -334,7 +334,7 @@ pkg_status pm_common_install(job *j, pkg_err *error) {
         if (error) {
             memset(error, 0, sizeof *error);
             error->status = PKG_E_NOMEM;
-            snprintf(error->summary, sizeof error->summary, "out of memory");
+            snprintf(error->summary, sizeof error->summary, "not enough memory");
         }
         j->done->common_status = APKG_NOMEM;
         return PKG_E_NOMEM;

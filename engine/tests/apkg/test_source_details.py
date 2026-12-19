@@ -207,7 +207,7 @@ class UpdateAll(unittest.TestCase):
             out = self.paused(s, 'app,tool,client', lambda: s.offer(s.main, 'tool', '3.0', b'tool3'))
             self.assertIn('n 3 done 1 failed 2', out)
             self.assertIn('updated: client', out)
-            self.assertIn('changed since it was shown, run Update all again to confirm: app, tool', out)
+            self.assertIn('changed after it was shown, run Update all again to confirm: app, tool', out)
             self.assertEqual(self.versions(s), {'app': '1.0', 'tool': '1.0', 'client': '2.0'})
             out = self.worker(s, 'app,tool,client', 1)
             self.assertIn('updated: app, tool', out)

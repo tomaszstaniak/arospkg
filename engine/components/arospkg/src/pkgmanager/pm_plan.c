@@ -290,7 +290,7 @@ static void pkg_line(buf *b, const pm_plan_pkg *k, const pm_plan_ctx *c)
     int requested = c && c->requested && !strcmp(c->requested, k->name);
     pm_size_text(k->write_bytes, w, sizeof w);
     pm_size_text(k->remove_bytes, r, sizeof r);
-    if (k->refused[0]) { put(b, "  \33bNot updated:\33n %s -- %s\n", k->name, k->refused); return; }
+    if (k->refused[0]) { put(b, "  \33bNot updated:\33n %s: %s\n", k->name, k->refused); return; }
     if (k->system) {
         pm_size_text(k->system_bytes, w, sizeof w);
         put(b, "  \33bSystem package\33n %s%s%s -> %s: %s of system files (needs a restart)\n", k->name,
@@ -343,7 +343,7 @@ size_t pm_plan_format(const pm_plan *p, const pm_plan_ctx *c, char *out, size_t 
             snprintf(publishers + strlen(publishers), sizeof publishers - strlen(publishers), "%s%s",
                      publishers[0] ? ", " : "", k->publisher);
     }
-    if (!changes) put(&b, "Nothing is changed: %s\n", refused ? "no package can be updated now." : "everything is current.");
+    if (!changes) put(&b, "Nothing to change: %s\n", refused ? "no package can be updated now." : "everything is up to date.");
     else {
         put(&b, "\33bWhat changes\33n\n");
         for (i = 0; i < p->n; i++) if (p->v[i].changed && !p->v[i].refused[0]) pkg_line(&b, &p->v[i], c);
@@ -364,7 +364,7 @@ size_t pm_plan_format(const pm_plan *p, const pm_plan_ctx *c, char *out, size_t 
             put(&b, "\n");
         }
         if (publishers[0]) put(&b, "\33bPublisher:\33n %s\n", publishers);
-        put(&b, "\33bSignatures:\33n %s\n", unverified ? "NOT all verified -- see Technical details"
+        put(&b, "\33bSignatures:\33n %s\n", unverified ? "NOT all verified (see Technical details)"
                                         : unsigned_ ? "some packages carry none (migrated from arospkg 0.8)"
                                                     : "verified for every package");
         pm_size_text(wr, size, sizeof size);
@@ -384,11 +384,11 @@ size_t pm_plan_format(const pm_plan *p, const pm_plan_ctx *c, char *out, size_t 
         }
         put(&b, "\n");
         if (p->system)
-            put(&b, "\33bNeeds a restart.\33n This plan replaces files of the system itself. They cannot be "
-                    "replaced while AROS runs from them, so PkgManager does not carry it out now: the update "
+            put(&b, "\33bNeeds a restart.\33n This plan replaces system files, which cannot be replaced "
+                    "while AROS is running from them. PkgManager does not make these changes now. The update "
                     "is applied from the update boot environment (Settings > Preferences > System Updates).\n");
         else if (updates)
-            put(&b, "\33bRuns now.\33n Close the programs being updated first: a program that is still "
+            put(&b, "\33bRuns now.\33n Close the programs being updated first. A program that is still "
                     "running keeps the old version until it is started again.\n");
         else put(&b, "\33bRuns now.\33n No restart is needed.\n");
     }
@@ -443,25 +443,25 @@ pm_restart pm_explain(int status, const char *message, const char *subject, cons
     case APKG_UNSUPPORTED:
         if (has(m, "running system")) {
             r = PM_RESTART_SYSTEM;
-            t = "This changes files of the running system, which is never done while AROS runs from them. "
-                "Nothing was written. It needs a restart: the update is applied from the update boot "
+            t = "This changes system files, which cannot be replaced while AROS is running from them. "
+                "Nothing was written. The update needs a restart and is applied from the update boot "
                 "environment (Settings > Preferences > System Updates).";
         } else t = "This system or this PkgManager cannot do that. Nothing was changed.";
         break;
     case APKG_BUSY:
         if (has(m, "could not finish")) {
             r = PM_RESTART_RECOVER;
-            snprintf(todo, todon, "A file was in use, so the update stopped part-way and waits to be finished. "
-                     "Close the program that uses it, or restart AROS, then run in a Shell: apkg recover %s", root ? root : "SYS:Packages");
+            snprintf(todo, todon, "A file was in use, so the update stopped before it finished. Close the program "
+                     "that uses the file, or restart AROS. Then, in a Shell, run: apkg recover %s", root ? root : "SYS:Packages");
             return r;
         }
         r = PM_RESTART_CLOSE;
-        t = "Close the program that uses this file and try again. If none is running, a library or driver may "
-            "hold it: restart AROS, then try again. Nothing was written.";
+        t = "Close the program that uses this file and try again. If no such program is running, a library or "
+            "driver may be using it: restart AROS, then try again. Nothing was written.";
         break;
     case APKG_RECOVERY_REQUIRED:
-        snprintf(todo, todon, "An earlier operation was interrupted. Run in a Shell: apkg recover %s -- if it "
-                 "says a file is in use, restart AROS first.", root ? root : "SYS:Packages");
+        snprintf(todo, todon, "An earlier operation was interrupted. In a Shell, run: apkg recover %s\nIf it "
+                 "reports that a file is in use, restart AROS first.", root ? root : "SYS:Packages");
         return PM_RESTART_RECOVER;
     case APKG_POLICY:
         if (has(m, "system package")) {
@@ -471,10 +471,10 @@ pm_restart pm_explain(int status, const char *message, const char *subject, cons
         } else t = "This system's package policy does not allow it. Nothing was changed.";
         break;
     case APKG_NETWORK:
-        t = has(m, "kept index") ? "The source that offers this build cannot be reached now; only its kept index "
+        t = has(m, "kept index") ? "The source that offers this build cannot be reached now; only its saved index "
                                     "was read. Try again when it is online, or choose Refresh."
                                   : "Check the network connection and the source's address, then choose Refresh. "
-                                    "The kept indexes still list the applications.";
+                                    "The saved indexes still list the applications.";
         break;
     case APKG_NOT_FOUND:
         t = has(m, "lists no sources") ? "Add a Software Source in Settings > Preferences."
@@ -487,7 +487,7 @@ pm_restart pm_explain(int status, const char *message, const char *subject, cons
             ? "The installed copy comes from another publisher. Remove it first if you want this build."
             : has(m, "different authors") || has(m, "no defined order")
             ? "Several sources offer this name and disagree. Disable all but one of them in Settings > Preferences, then try again."
-            : "Something in the way belongs to another package or was changed by hand. Nothing was changed.";
+            : "A file or drawer in the way belongs to another package or was changed by hand. Nothing was changed.";
         break;
     case APKG_TARGET:
         t = "The enabled sources have no build of it for this system (its CPU and ABI).";
@@ -504,15 +504,15 @@ pm_restart pm_explain(int status, const char *message, const char *subject, cons
         t = "Something changed while the plan was shown. Nothing was changed: try again to see the new plan.";
         break;
     case APKG_DEPENDENCY: case APKG_REQUIREMENT:
-        t = "Something the package needs is missing or cannot be installed; the message names it. Install that "
-            "first, or ask the package's publisher.";
+        t = "Something the package needs is missing or cannot be installed; the message above names it. Install "
+            "that first, or ask the package's publisher.";
         break;
     case APKG_IO:
         t = "A file could not be read or written. Check that the volume has room and is not write-protected, "
             "then try again.";
         break;
     case APKG_LIMIT:
-        t = "This is more than the limits of this system allow. Disable some Software Sources or close other "
+        t = "This exceeds what this system can handle. Disable some Software Sources or close other "
             "programs, then try again.";
         break;
     case APKG_NOMEM:

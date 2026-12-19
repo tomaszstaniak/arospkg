@@ -113,7 +113,7 @@ void pm_source_freshness(const pm_source *s, long long now, char *out, size_t n)
     char age[48];
     const char *off = s->enabled ? "" : "disabled; ";
     if (!s->has_index && at < 0) { snprintf(out, n, "%snot fetched yet", off); return; }
-    if (at < 0) { snprintf(out, n, "%sindex kept, time unknown", off); return; }
+    if (at < 0) { snprintf(out, n, "%sindex saved, time unknown", off); return; }
     if (now < at) { snprintf(out, n, "%sfetched %s UTC", off, s->fetched); return; }
     age_words(now - at, age, sizeof age);
     snprintf(out, n, "%sfetched %s%s", off, age, now - at > TWO_WEEKS ? " (old)" : "");

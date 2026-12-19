@@ -549,21 +549,21 @@ static void catalogue_read(void)
     }
     present_apply();
     if (!srcs.n)
-        snprintf(cat_line, sizeof cat_line, "\33bNo Software Sources\33n -- add one in Settings > Preferences.");
+        snprintf(cat_line, sizeof cat_line, "\33bNo Software Sources.\33n Add one in Settings > Preferences.");
     else if (!enabled)
-        snprintf(cat_line, sizeof cat_line, "\33bEvery Software Source is disabled\33n -- see Settings > Preferences.");
+        snprintf(cat_line, sizeof cat_line, "\33bAll Software Sources are disabled.\33n Enable one in Settings > Preferences.");
     else if (sc != APKG_OK) {
         char why[300];
-        err_line("the catalogue cannot be read", e, sc, why, sizeof why);
-        snprintf(cat_line, sizeof cat_line, "\33b%s\33n -- choose Refresh.", why);
+        err_line("Could not read the catalogue", e, sc, why, sizeof why);
+        snprintf(cat_line, sizeof cat_line, "\33b%s.\33n Choose Refresh.", why);
     } else if (!kept)
-        snprintf(cat_line, sizeof cat_line, "\33bNo index fetched yet\33n -- choose Refresh.");
+        snprintf(cat_line, sizeof cat_line, "\33bThe catalogue has not been downloaded yet.\33n Choose Refresh.");
     else {
         char age[96] = "";
         size_t k;
         if (newest_at >= 0) pm_source_freshness(&srcs.v[newest_at], now_utc(), age, sizeof age);
         k = (size_t)snprintf(cat_line, sizeof cat_line, "%d of %d source%s enabled%s%s. ", enabled, srcs.n,
-                             srcs.n == 1 ? "" : "s", age[0] ? ", newest index " : "", age);
+                             srcs.n == 1 ? "" : "s", age[0] ? ", last refreshed " : "", age);
         if (!apps.updates) k += (size_t)snprintf(cat_line + k, sizeof cat_line - k, "Installed applications are up to date.");
         else k += (size_t)snprintf(cat_line + k, sizeof cat_line - k, "\33b%d update%s available\33n: Update all installs %s.",
                                    apps.updates, apps.updates == 1 ? "" : "s", apps.updates == 1 ? "it" : "them");
@@ -573,7 +573,7 @@ static void catalogue_read(void)
     }
     if (ic != APKG_OK && ic != APKG_NOT_FOUND) {
         size_t k = strlen(cat_line);
-        snprintf(cat_line + k, sizeof cat_line - k, " The installed packages cannot be read (status %d).", (int)ic);
+        snprintf(cat_line + k, sizeof cat_line - k, " Could not read the installed packages (status %d).", (int)ic);
     }
     logline("catalogue: sources=%d enabled=%d kept=%d search=%d installed=%d rows=%d updates=%d",
             srcs.n, enabled, kept, (int)sc, (int)ic, apps.n, apps.updates);
@@ -910,8 +910,8 @@ static void show_detail(void)
     if (r && exact && r->review[0]) tb_add(&b, "\33bReview:\33n %s\n", r->review);
     if (pm_state_text(a->state)[0]) tb_add(&b, "\n%s\n", pm_state_text(a->state));
     if (r && exact && r->notes[0]) tb_add(&b, "\n\33bNotes\33n\n%s\n", r->notes);
-    if (r) tb_add(&b, "\nPictures, dates, notes, review and test reports come from the arospkg catalogue. They are "
-                      "not part of the signed package and decide nothing about it.\n");
+    if (r) tb_add(&b, "\nPictures, dates, notes, review and test reports come from the AROS Packages catalogue. They "
+                      "are not part of the signed package and do not affect what is installed.\n");
     lk_show1(LK_PKGABOUT, about);
 
     /* Details: the engine's own inspection, target (CPU and ABI) included. */
@@ -923,7 +923,7 @@ static void show_detail(void)
     if (a->installed && apkg_client_info(root, a->name, NULL, &info, NULL) == APKG_OK && info)
         lk_add_report(LK_DETAIL, info);
     else if (a->installed)
-        lk_add_plain(LK_DETAIL, "The installed package could not be inspected.");
+        lk_add_plain(LK_DETAIL, "Could not read the details of the installed package.");
     else {
         char text[1400];
         snprintf(text, sizeof text, "name %s\nversion %s\nrevision %llu\nsource %s\naddress %s\nchannel %s\npublisher %s\n"
@@ -1070,19 +1070,19 @@ static int start(job_kind kind, const job_args *ja)
     last_phase[0] = 0; last_can_cancel = 0;
     busy(1);
     status(kind == JOB_COMMON_SOURCE_INSTALL || kind == JOB_COMMON_INSTALL || kind == JOB_COMMON_SOURCE_REMOVE
-               ? "working out the plan..." :
-           kind == JOB_COMMON_SOURCES_REFRESH ? "fetching the indexes of the Software Sources..." :
-           kind == JOB_COMMON_UPGRADE_ALL ? "working out the plan of every update..." :
-           kind == JOB_PRESENT_FETCH ? "fetching the catalogue's pictures and dates..." :
-           kind == JOB_PRESENT_GALLERY ? "fetching the screenshots..." :
-           kind == JOB_VERIFY ? "checking the installed files..." :
-           kind == JOB_RUN ? "starting..." :
-           kind == JOB_COMMON_SOURCE_ADD ? "reading the new source..." :
-           kind == JOB_CHECK_RELEASE ? "asking the Software Source for a newer arospkg..." :
-           kind == JOB_COMMON_SELF_UPDATE ? "looking for a newer arospkg..." : "working...");
+               ? "Preparing the plan..." :
+           kind == JOB_COMMON_SOURCES_REFRESH ? "Refreshing the Software Sources..." :
+           kind == JOB_COMMON_UPGRADE_ALL ? "Preparing the updates..." :
+           kind == JOB_PRESENT_FETCH ? "Downloading the catalogue's pictures and dates..." :
+           kind == JOB_PRESENT_GALLERY ? "Downloading the screenshots..." :
+           kind == JOB_VERIFY ? "Checking the installed files..." :
+           kind == JOB_RUN ? "Starting..." :
+           kind == JOB_COMMON_SOURCE_ADD ? "Reading the new source..." :
+           kind == JOB_CHECK_RELEASE ? "Checking for a newer apkg..." :
+           kind == JOB_COMMON_SELF_UPDATE ? "Checking for a newer apkg..." : "Working...");
     if (job_start(&cur) != 0) {
         apkg_cancel_free(cur.common_cancel); cur.common_cancel = NULL;
-        busy(0); status("could not start the worker"); return -1;
+        busy(0); status("Could not start the operation."); return -1;
     }
     in_flight = 1;
     /* The catalogue's pictures are fetched file by file, and the cancel
@@ -1116,20 +1116,21 @@ static int upgrade_all_gate(rx_job *j)
     int i;
     for (i = 0; i < apps.n; i++) if (apps.v[i].action == PM_ACT_UPDATE) cap += strlen(apps.v[i].name) + 1;
     if (!apps.updates) {
-        const char *why = apps.restarts ? "no update can be made now; the system updates need a restart"
-                                        : "every installed application is current";
+        const char *why = apps.restarts ? "No updates can be installed now. The system updates need a restart."
+                                        : "All applications are up to date.";
         finish(j, RXJ_DONE, "", why);
         status(why);
         if (apps.restarts && !auto_yes && strcmp(j->origin, "arexx"))
             MUI_Request(app, win, 0, (STRPTR)"Update all", (STRPTR)"OK",
-                        (STRPTR)"Every application is up to date.\n\n"
-                                "%ld system update(s) need a restart: system files are never replaced while AROS\n"
-                                "runs from them. They are applied from the update boot environment\n"
+                        (STRPTR)"All applications are up to date.\n\n"
+                                "%ld system update(s) need a restart. System files cannot be\n"
+                                "replaced while AROS is running from them. These updates are\n"
+                                "applied from the update boot environment\n"
                                 "(Settings > Preferences > System Updates).", (IPTR)apps.restarts);
         return 1;
     }
     free(upall_names);
-    if (!(upall_names = malloc(cap))) { finish(j, RXJ_FAILED, "NOMEM", "out of memory"); return 1; }
+    if (!(upall_names = malloc(cap))) { finish(j, RXJ_FAILED, "NOMEM", "Not enough memory."); return 1; }
     upall_names[0] = 0;
     upall_count = 0;
     for (i = 0; i < apps.n; i++)
@@ -1155,7 +1156,7 @@ static rx_job *begin_args(job_kind kind, const job_args *ja, const char *origin)
     active = j;
     logline("job %ld %s %s from %s", j->id, j->op, j->package[0] ? j->package : "-", origin);
     if (kind == JOB_COMMON_UPGRADE_ALL && upgrade_all_gate(j)) return j;
-    if (start(kind, ja) != 0) finish(j, RXJ_FAILED, "CANNOTSTART", "could not start the worker");
+    if (start(kind, ja) != 0) finish(j, RXJ_FAILED, "CANNOTSTART", "Could not start the operation.");
     return j;
 }
 
@@ -1209,7 +1210,7 @@ static void confirm_build(void)
     if (!ok || !(confirm_readable = malloc(cap))) { confirm_tech = 1; return; }
     confirm_blocked = plan_shown.system;
     if (cur.kind == JOB_COMMON_UPGRADE_ALL) snprintf(title, sizeof title, "Update all");
-    else if (cur.kind == JOB_COMMON_SELF_UPDATE) snprintf(title, sizeof title, "Update arospkg");
+    else if (cur.kind == JOB_COMMON_SELF_UPDATE) snprintf(title, sizeof title, "Update apkg");
     else if (cur.kind == JOB_COMMON_INSTALL)
         snprintf(title, sizeof title, "%s %s", cur.common_action == APKG_CLIENT_REMOVE ? "Remove" : "Roll back", cur.id);
     else snprintf(title, sizeof title, "%s %s", a && a->installed ? "Update" : "Install", cur.id);
@@ -1230,9 +1231,9 @@ static void confirm_build(void)
     }
     if (k < cap)
         snprintf(confirm_readable + k, cap - k, confirm_blocked
-                 ? "\nCancel closes this window; nothing is changed. Technical details shows the engine's plan."
-                 : "\nProceed makes these changes; Cancel leaves everything as it is. Technical details shows the "
-                   "engine's plan with every file, size and checksum.");
+                 ? "\nCancel closes this window without changing anything. Technical details shows the full plan."
+                 : "\nProceed makes these changes. Cancel leaves everything as it is. Technical details lists "
+                   "every file, size and checksum.");
 }
 
 static void confirm_show(void)
@@ -1256,7 +1257,7 @@ static void proceed(const char *how)
         rx_common_confirmation(j, 1);
         last_can_cancel = 0;
         SetAttrs(btn_cancel, MUIA_Disabled, TRUE, TAG_DONE);
-        status("carrying out the plan...");
+        status("Making the changes...");
         cur.common_decision = 1;
         return;
     }
@@ -1273,12 +1274,12 @@ static void decline(const char *how)
         common_waiting = 0;
         rx_common_confirmation(j, -1);
         cur.common_decision = -1;
-        status("declining; nothing is changed");
+        status("Cancelled. Nothing was changed.");
         return;
     }
     if (j) finish(j, RXJ_DECLINED, "", "nothing changed");
     busy(0);
-    status("nothing changed");
+    status("Nothing was changed.");
 }
 
 /* ------------------------------------------------------ updating arospkg */
@@ -1517,8 +1518,8 @@ static void progress_show(void)
     /* Update all says which name of how many, and whether its plan is
        being made (before the one confirmation) or carried out (after). */
     if (cur.kind == JOB_COMMON_UPGRADE_ALL && m->all_current[0]) {
-        if (snprintf(info, sizeof info, "Update all, %d of %d %s -- %s", m->all_at, upall_count,
-                     m->all_pass == 1 ? "planned" : "installed", what) >= (int)sizeof info)
+        if (snprintf(info, sizeof info, "Update all, %s %d of %d: %s", m->all_pass == 1 ? "planning" : "installing",
+                     m->all_at, upall_count, what) >= (int)sizeof info)
             info[sizeof info - 1] = 0;
     } else snprintf(info, sizeof info, "%s", what);
     SetAttrs(gauge, MUIA_Gauge_Current, pct < 0 ? 0 : pct, MUIA_Gauge_InfoText, (IPTR)info, TAG_DONE);
@@ -1544,8 +1545,8 @@ static int on_message(pm_msg *m)
         common_waiting = confirming = 1;
         rx_common_confirmation(active, 0);
         snprintf(last_phase, sizeof last_phase, "confirm"); last_can_cancel = 1;
-        SetAttrs(gauge, MUIA_Gauge_InfoText, (IPTR)"waiting for your decision", TAG_DONE);
-        status("waiting for your decision: read the plan, then Proceed or Cancel");
+        SetAttrs(gauge, MUIA_Gauge_InfoText, (IPTR)"Waiting for confirmation", TAG_DONE);
+        status("Read the plan, then choose Proceed or Cancel.");
         confirm_build();
         logline("plan shown: %s, %d package%s%s", confirm_readable ? "summarised" : "as the engine wrote it", plan_shown.n,
                 plan_shown.n == 1 ? "" : "s", confirm_blocked ? ", changes the running system: cannot be accepted here" : "");
@@ -1595,68 +1596,70 @@ static int on_message(pm_msg *m)
             if (ok && m->common_record) {
                 snprintf(last_verify.name, sizeof last_verify.name, "%s", name);
                 FreeVec(last_verify.text); last_verify.text = m->common_record; m->common_record = NULL;
-                snprintf(line, sizeof line, "File check complete for %s: see Details", name);
-            } else snprintf(line, sizeof line, "cannot verify %s: %s", name, why);
+                snprintf(line, sizeof line, "Checked the files of %s. See Details.", name);
+            } else snprintf(line, sizeof line, "Could not check %s: %s", name, why);
         } else if (kind == JOB_RUN) {
-            if (ok) snprintf(line, sizeof line, "started %s", name);
-            else snprintf(line, sizeof line, "cannot start %s: %s", name, why);
+            if (ok) snprintf(line, sizeof line, "Started %s.", name);
+            else snprintf(line, sizeof line, "Could not start %s: %s", name, why);
         } else if (kind == JOB_PRESENT_FETCH || kind == JOB_PRESENT_GALLERY) {
             /* Pictures and dates are optional: a failure is said, not shown
                as an error of the catalogue. */
-            if (ok) snprintf(line, sizeof line, "%s", kind == JOB_PRESENT_FETCH ? "pictures and dates of the catalogue fetched"
-                                                                               : "screenshots fetched");
-            else if (code == APKG_CANCELLED) snprintf(line, sizeof line, "fetching the pictures was cancelled");
-            else snprintf(line, sizeof line, "the %s could not be fetched (%s); the list works without them",
+            if (ok) snprintf(line, sizeof line, "%s", kind == JOB_PRESENT_FETCH ? "Downloaded the catalogue's pictures and dates."
+                                                                               : "Downloaded the screenshots.");
+            else if (code == APKG_CANCELLED) snprintf(line, sizeof line, "Download of the pictures cancelled.");
+            else snprintf(line, sizeof line, "Could not download the %s (%s). The list works without them.",
                           kind == JOB_PRESENT_FETCH ? "catalogue's pictures and dates" : "screenshots", why);
             todo[0] = 0;
         } else if (kind == JOB_COMMON_SOURCES_REFRESH) {
-            if (ok) snprintf(line, sizeof line, "%s refreshed", *name ? name : "Software Sources");
-            else snprintf(line, sizeof line, "refresh: %s", why);
+            if (ok) snprintf(line, sizeof line, "Refreshed %s.", *name ? name : "the Software Sources");
+            else snprintf(line, sizeof line, "Could not refresh: %s", why);
             logline("refresh report: %s", m->common_record ? m->common_record : "-");
         } else if (kind == JOB_COMMON_UPGRADE_ALL) {
             size_t k;
-            if (declined) { k = (size_t)snprintf(line, sizeof line, "nothing changed"); todo[0] = 0; }
+            if (declined) { k = (size_t)snprintf(line, sizeof line, "Nothing was changed."); todo[0] = 0; }
             else if (!m->all_done && !m->all_failed && !m->all_stopped)
-                k = (size_t)snprintf(line, sizeof line, "every installed application is current");
-            else k = (size_t)snprintf(line, sizeof line, "updated %d of %d application%s", m->all_done, m->all_n,
+                k = (size_t)snprintf(line, sizeof line, "All applications are up to date.");
+            else k = (size_t)snprintf(line, sizeof line, "Updated %d of %d application%s", m->all_done, m->all_n,
                                       m->all_n == 1 ? "" : "s");
             if (!declined && m->all_report[0] && k < sizeof line)
                 /* Each name and what happened to it: updated, not updated
                    and why, changed since shown, not reached. */
-                k += (size_t)snprintf(line + k, sizeof line - k, " - %s", m->all_report);
+                k += (size_t)snprintf(line + k, sizeof line - k, ": %s", m->all_report);
             else if (!declined && m->all_failed && k < sizeof line)
-                k += (size_t)snprintf(line + k, sizeof line - k, "; %d could not be updated, the first %s: %s", m->all_failed,
+                k += (size_t)snprintf(line + k, sizeof line - k, "; %d could not be updated (first: %s, %s)", m->all_failed,
                                       m->all_first, why);
             if (!declined && m->all_stopped && k < sizeof line)
-                k += (size_t)snprintf(line + k, sizeof line - k, "; stopped, the rest is as it was");
+                k += (size_t)snprintf(line + k, sizeof line - k, "; stopped, the others were not changed");
             if (m->note[0] && !m->all_report[0] && k < sizeof line) snprintf(line + k, sizeof line - k, " (%s)", m->note);
             if (!declined && m->all_report[0]) logline("update all: %s", m->all_report);
             ok = !m->all_failed;
             if (m->all_stopped || declined) todo[0] = 0;
         } else if (kind == JOB_CHECK_RELEASE || kind == JOB_COMMON_SELF_UPDATE) {
-            about_text(m->common_record ? m->common_record : ok ? "arospkg is current." : why);
+            about_text(m->common_record ? m->common_record : ok ? "apkg is up to date." : why);
             if (ok && kind == JOB_COMMON_SELF_UPDATE && m->common_outcome == APKG_COMMITTED) {
-                snprintf(line, sizeof line, "arospkg updated: close PkgManager and start it again to use the new one");
+                snprintf(line, sizeof line, "apkg updated. Quit PkgManager and start it again to use the new version.");
                 restart = PM_RESTART_PROGRAM;
-            } else if (ok) snprintf(line, sizeof line, "%s", kind == JOB_CHECK_RELEASE ? "checked: see About" : "arospkg is current");
-            else if (code == APKG_CANCELLED) snprintf(line, sizeof line, "update cancelled; nothing was changed");
-            else snprintf(line, sizeof line, "cannot update arospkg: %s", why);
+            } else if (ok) snprintf(line, sizeof line, "%s", kind == JOB_CHECK_RELEASE ? "Check complete. See About." : "apkg is up to date.");
+            else if (code == APKG_CANCELLED) snprintf(line, sizeof line, "Update cancelled. Nothing was changed.");
+            else snprintf(line, sizeof line, "Could not update apkg: %s", why);
         } else {
             const char *verb = kind == JOB_COMMON_SOURCE_INSTALL ? "install" : kind == JOB_COMMON_SOURCE_ADD ? "add the source"
                              : kind == JOB_COMMON_SOURCE_REMOVE ? "remove the source"
                              : cur.common_action == APKG_CLIENT_REMOVE ? "remove" : "roll back";
-            const char *past = kind == JOB_COMMON_SOURCE_INSTALL ? (m->common_outcome == APKG_UNCHANGED ? "already current:" : "installed")
-                             : kind == JOB_COMMON_SOURCE_ADD ? "added the source" : kind == JOB_COMMON_SOURCE_REMOVE ? "removed the source"
-                             : cur.common_action == APKG_CLIENT_REMOVE ? "removed" : "rolled back";
-            if (ok) snprintf(line, sizeof line, "%s %s", past, name);
-            else if (code == APKG_CANCELLED) snprintf(line, sizeof line, "%s", cur.common_decision < 0 ? "nothing changed" : "cancelled; nothing was changed");
-            else snprintf(line, sizeof line, "cannot %s %s: %s", verb, name, why);
+            const char *past = kind == JOB_COMMON_SOURCE_INSTALL ? "Installed"
+                             : kind == JOB_COMMON_SOURCE_ADD ? "Added the source" : kind == JOB_COMMON_SOURCE_REMOVE ? "Removed the source"
+                             : cur.common_action == APKG_CLIENT_REMOVE ? "Removed" : "Rolled back";
+            if (ok && kind == JOB_COMMON_SOURCE_INSTALL && m->common_outcome == APKG_UNCHANGED)
+                snprintf(line, sizeof line, "%s is already up to date.", name);
+            else if (ok) snprintf(line, sizeof line, "%s %s.", past, name);
+            else if (code == APKG_CANCELLED) snprintf(line, sizeof line, "%s", cur.common_decision < 0 ? "Nothing was changed." : "Cancelled. Nothing was changed.");
+            else snprintf(line, sizeof line, "Could not %s %s: %s", verb, name, why);
         }
         if (m->common_outcome == APKG_NEEDS_RECOVERY) {
-            snprintf(line, sizeof line, "the operation needs recovery; nothing else is done until it is recovered");
+            snprintf(line, sizeof line, "The operation was interrupted. It must be recovered before anything else can be changed.");
             restart = PM_RESTART_RECOVER;
-            snprintf(todo, sizeof todo, "The operation was interrupted. Run in a Shell: apkg recover %s -- if it says a file "
-                     "is in use, restart AROS first.", root);
+            snprintf(todo, sizeof todo, "In a Shell, run: apkg recover %s\nIf it reports that a file is in use, restart AROS "
+                     "first.", root);
         }
         if (j) {
             rx_jobstate st = kind == JOB_COMMON_UPGRADE_ALL
@@ -1706,8 +1709,8 @@ static int on_message(pm_msg *m)
                               : restart == PM_RESTART_CLOSE ? "A file is in use" : "PkgManager";
             if (restart == PM_RESTART_PROGRAM)
                 MUI_Request(app, win, 0, (STRPTR)title, (STRPTR)"OK",
-                            (STRPTR)"The new arospkg is installed. This window still runs the previous one:\n"
-                                    "close PkgManager and start it again.", NULL);
+                            (STRPTR)"The new apkg is installed. This PkgManager still uses the previous one:\n"
+                                    "quit PkgManager and start it again.", NULL);
             else
                 MUI_Request(app, win, 0, (STRPTR)title, (STRPTR)"OK", (STRPTR)"\33b%s\33n\n\n%s", (IPTR)line, (IPTR)todo);
         }
@@ -1726,7 +1729,7 @@ static void close_requested(void)
     apkg_cancel_request(cur.common_cancel);
     if (active) active->cancel_asked = 1;
     logline("close requested during %s can_cancel=%d", last_phase[0] ? last_phase : "start", last_can_cancel);
-    status(last_can_cancel ? "closing: cancelling..." : "closing when the current operation finishes...");
+    status(last_can_cancel ? "Cancelling, then closing..." : "PkgManager closes when the current operation finishes...");
     SetAttrs(btn_cancel, MUIA_Disabled, TRUE, TAG_DONE);
 }
 
@@ -2175,7 +2178,7 @@ static int real_main(int argc, char **argv)
                                     Child, (str_search = StringObject,
                                         MUIA_Frame, MUIV_Frame_String,
                                         MUIA_CycleChain, 1,
-                                        MUIA_ShortHelp, (IPTR)"Names and summaries; Return searches.",
+                                        MUIA_ShortHelp, (IPTR)"Searches names and summaries. Press Return to search.",
                                     End),
                                 End),
                                 Child, (lst_side = ListviewObject,
@@ -2198,7 +2201,7 @@ static int real_main(int argc, char **argv)
                                         MUIA_Background,     MUII_ButtonBack,
                                         MUIA_ShowSelState,   FALSE,
                                         MUIA_CycleChain,     1,
-                                        MUIA_ShortHelp,      (IPTR)"List only what is installed of the chosen view or category.",
+                                        MUIA_ShortHelp,      (IPTR)"Show only installed applications in the chosen view or category.",
                                     End),
                                     Child, Label1("Installed only"),
                                     Child, (btn_upall  = SimpleButton("Update all...")),
@@ -2326,7 +2329,7 @@ static int real_main(int argc, char **argv)
             End),
         End),
         SubWindow, (win_confirm = WindowObject,
-            MUIA_Window_Title, (IPTR)"PkgManager: confirm",
+            MUIA_Window_Title, (IPTR)"PkgManager: Confirm",
             MUIA_Window_ID,    MAKE_ID('P','K','G','C'),
             MUIA_Window_LeftEdge, 200, MUIA_Window_TopEdge, 140,
             MUIA_Window_Width, 580,
@@ -2359,9 +2362,9 @@ static int real_main(int argc, char **argv)
                         Child, lk_view(LK_PREFS, 4, LK_V_FRAME, 64),
                         Child, (HGroup,
                             Child, (btn_src_add     = help_button("Add...", "Add a source by its name, address and channel id.")),
-                            Child, (btn_src_remove  = help_button("Remove...", "Remove the selected source from the list; installed applications stay.")),
-                            Child, (btn_src_toggle  = help_button("Enable/Disable", "Leave the selected source out of the catalogue, or take it back in (also: double-click, or click its box).")),
-                            Child, (btn_src_refresh = help_button("Refresh", "Fetch the selected source's index now.")),
+                            Child, (btn_src_remove  = help_button("Remove...", "Remove the selected source from the list. Installed applications are kept.")),
+                            Child, (btn_src_toggle  = help_button("Enable/Disable", "Leave the selected source out of the catalogue, or include it again. You can also double-click it or click its box.")),
+                            Child, (btn_src_refresh = help_button("Refresh", "Download the selected source's index now.")),
                         End),
                     End),
                     Child, (VGroup,
@@ -2376,7 +2379,7 @@ static int real_main(int argc, char **argv)
                                 MUIA_CycleChain, 1,
                             End),
                             Child, (btn_sys_set = help_button("Use for system updates",
-                                "Take the system package from the chosen source. This grants nothing: what may be installed stays the root's policy.")),
+                                "Get system updates from the chosen source. This does not change what the system allows to be installed.")),
                         End),
                         Child, VSpace(0),
                     End),
@@ -2446,7 +2449,7 @@ static int real_main(int argc, char **argv)
     NOTIFY_PRESS(btn_upall, ID_UPGRADEALL);
     NOTIFY_PRESS(btn_update, ID_UPDATE);
     SetAttrs(btn_upall,  MUIA_HorizWeight, 0, MUIA_ShortHelp, (IPTR)"Update every installed application that has a newer version, one after the other.", TAG_DONE);
-    SetAttrs(btn_update, MUIA_HorizWeight, 0, MUIA_ShortHelp, (IPTR)"Fetch the indexes of the enabled Software Sources again.", TAG_DONE);
+    SetAttrs(btn_update, MUIA_HorizWeight, 0, MUIA_ShortHelp, (IPTR)"Download the indexes of the enabled Software Sources again.", TAG_DONE);
     NOTIFY_PRESS(btn_back, ID_BACK);
     NOTIFY_PRESS(btn_cancel, ID_CANCEL);
     NOTIFY_PRESS(btn_proceed, ID_PROCEED);
@@ -2454,7 +2457,7 @@ static int real_main(int argc, char **argv)
     NOTIFY_PRESS(btn_tech, ID_TECH);
     NOTIFY_PRESS(btn_prev, ID_PREV);
     NOTIFY_PRESS(btn_next, ID_NEXT);
-    SetAttrs(btn_tech, MUIA_ShortHelp, (IPTR)"The plan as the engine wrote it: every file, size and checksum.", TAG_DONE);
+    SetAttrs(btn_tech, MUIA_ShortHelp, (IPTR)"The full plan: every file, size and checksum.", TAG_DONE);
     /* Esc is Zune's window-close key: in the confirmation it declines. */
     DoMethod(win_confirm, MUIM_Notify, MUIA_Window_CloseRequest, TRUE, (IPTR)app, 2, MUIM_Application_ReturnID, ID_DECLINE);
     DoMethod(win_prefs, MUIM_Notify, MUIA_Window_CloseRequest, TRUE, (IPTR)app, 2, MUIM_Application_ReturnID, ID_PREFS_CLOSE);
