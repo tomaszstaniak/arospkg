@@ -215,7 +215,9 @@ static int apkg_main(int argc, char **argv) {
         return APKG_OK;
     }
     if (argc == 2 && !strcmp(argv[1], "engine-info")) {
-        puts("{\"contract\":\"1\",\"engine\":\"apkg-common\",\"version\":\"0.1.0-alpha\"}");
+        /* contract is the command and wire contract the portal checks, not
+           APKG_CONTRACT_VERSION; it stays 1 until that wire contract changes. */
+        puts("{\"contract\":\"1\",\"engine\":\"apkg-common\",\"version\":\"" APKG_RELEASE "\"}");
         return APKG_OK;
     }
     if (argc < 3) {

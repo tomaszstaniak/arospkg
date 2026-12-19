@@ -151,8 +151,9 @@ every later plan of that context records. `apkg_client_request_apply` and
 directory of a root's [objects and archives](system-packages.md#store-and-pruning),
 and every options structure checks the version and its exact size as before.
 `apkg_store_prune` prunes that store. The `contract` field of `apkg
-engine-info` and `--version` is the command and wire contract the portal
-checks; it is unchanged at 1.
+engine-info` is the command and wire contract the portal and its packager
+check; it is unchanged at 1. `apkg --version --details` names the C API
+contract, `APKG_CONTRACT_VERSION`.
 Unsupported work returns
 UNSUPPORTED or a non-executable plan with structured blockers, never a weaker
 plan. PENDING returns RECOVERY_REQUIRED; missing/uninitialized root returns
