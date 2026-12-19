@@ -1,265 +1,239 @@
 # arospkg
 
-Find, install and remove AROS software from a window or the Shell.
-**PkgManager** is the graphical interface; **apkg** is the command-line tool.
-Both use the same catalogue and installed packages.
+Find, install, update and remove AROS software from a window or the Shell.
+**PkgManager** is the window; **apkg** is the Shell command. Both read
+[AROS Packages](https://github.com/tomaszstaniak/arospkg-index), the shared
+catalogue of AROS software, and install into the same drawer.
 
-This page describes the stable release, **arospkg 0.8.8**. The next
-version, apkg 0.9, is in development as a common engine shared with pkg;
-see [apkg 0.9: where it stands](#apkg-09-where-it-stands).
+This page describes **apkg 1.0.0** and PkgManager for AROS x86_64 ABIv1
+(mainline AROS on a PC, and the AROS Snapshots). On ABIv11 distributions
+such as AROS One, and on the Raspberry Pi, keep using **arospkg 0.8.8**;
+see [apkg 1.0 and arospkg 0.8](#apkg-10-and-arospkg-08).
 
 ## Downloads
 
+**AROS x86_64 ABIv1 (mainline AROS on a PC): apkg 1.0.0 with PkgManager**
+
+- [apkg-1.0.0-r1-aros-x86_64-abiv1-pc.run](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-v1.0.0/apkg-1.0.0-r1-aros-x86_64-abiv1-pc.run)
+  and its icon
+  [apkg-1.0.0-r1-aros-x86_64-abiv1-pc.run.info](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-v1.0.0/apkg-1.0.0-r1-aros-x86_64-abiv1-pc.run.info):
+  one file that unpacks itself on AROS. You need no unzip tool.
+- [apkg-1.0.0-r1-aros-x86_64-abiv1-pc.zip](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-v1.0.0/apkg-1.0.0-r1-aros-x86_64-abiv1-pc.zip):
+  the same files as a ZIP, if you unpack on another computer or have an
+  unarchiver on AROS.
+- [SHA256SUMS](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-v1.0.0/SHA256SUMS)
+  · [Release notes](https://github.com/tomaszstaniak/arospkg/releases/tag/apkg-v1.0.0)
+
+It runs on a mainline nightly from 2026-11-24 or later.
+
+**AROS Snapshots.** The PC snapshot `snapshot-20261213-ac8f8469-r2` and
+later ones come with apkg and PkgManager already set up. Install the
+snapshot and there is nothing more to download. See
+[AROS Snapshots](https://github.com/tomaszstaniak/aros-snapshots/releases)
+and [using a snapshot](https://github.com/tomaszstaniak/aros-snapshots/blob/main/docs/using-a-snapshot.md).
+
+**ABIv11 distributions and the Raspberry Pi: arospkg 0.8.8**
+
 **[Download 0.8.8 for AROS (x86_64, ABIv11)](https://github.com/tomaszstaniak/arospkg/releases/download/v0.8.8/arospkg-0.8.8.x86_64-aros-v11.zip)**
 · [Release notes](https://github.com/tomaszstaniak/arospkg/releases/tag/v0.8.8)
-· [Mainline x86_64 ABIv1 (experimental, nightly 2026-11-24 or later)](https://github.com/tomaszstaniak/arospkg/releases/download/v0.8.8/arospkg-0.8.8.x86_64-aros-v1.zip)
 · [Raspberry Pi (experimental, nightly 2026-11-24 or later)](https://github.com/tomaszstaniak/arospkg/releases/download/v0.8.8/arospkg-0.8.8.aarch64-aros-raspi.zip)
+· [Mainline x86_64 ABIv1](https://github.com/tomaszstaniak/arospkg/releases/download/v0.8.8/arospkg-0.8.8.x86_64-aros-v1.zip),
+for systems that already use 0.8.8
 · i386 ABIv0: no longer built; [0.7.8](https://github.com/tomaszstaniak/arospkg/releases/download/v0.7.8/arospkg-0.7.8.i386-aros-v0.zip) is the last release
 
-Since 0.7, `apkg self-update` and **About** > **Update arospkg** in PkgManager update apkg and PkgManager together, to the same release, wherever arospkg is installed: an unpacked drawer, the package `arospkg`, or a copy such as `C:apkg`. Everything is checked before a file is replaced, and an interrupted update is finished or undone on the next run. On 0.4.x to 0.6.0, run `apkg self-update` twice: the first run updates apkg, the second PkgManager ([details](docs/self-update.md#from-060-and-earlier)).
-
-[Updating from PkgManager (0.7.1)](docs/screenshots/0.7.1/README.md) ·
-[Screenshots of 0.5.0 on AROS One](docs/screenshots/0.5.0/README.md) ·
-[0.4.2 screenshots](docs/screenshots/0.4.2/README.md).
-
-The mainline and Raspberry Pi archives include apkg and PkgManager too.
+How to install and use 0.8.8: [using arospkg 0.8.8](docs/guide/using.md).
 
 ## Install
 
-1. Download and unpack the ZIP for **your CPU and ABI**. If upgrading, close PkgManager
-   and wait for any apkg operation to finish.
-2. Open a Shell and use `CD` to enter the unpacked drawer.
-3. Run these commands to put `apkg` on the command path and
-   fetch the software catalogue:
+On a snapshot that comes with apkg set up, skip this section: PkgManager
+is in `SYS:Utilities` and `C:apkg` is ready.
+
+1. Connect AROS to the network. AROS Packages is read over HTTPS.
+2. Save the `.run` file, with its `.run.info` icon, in any drawer on AROS.
+   Double-click it, or start it in a Shell in that drawer:
+
+   ```text
+   apkg-1.0.0-r1-aros-x86_64-abiv1-pc.run
+   ```
+
+   It checks itself and writes the drawer `apkg-1.0.0` next to itself. If
+   the Shell says the file is not executable, type
+   `Protect apkg-1.0.0-r1-aros-x86_64-abiv1-pc.run +e` first. With the ZIP,
+   unpack it instead.
+3. Double-click **Install** in the unpacked drawer, or in a Shell:
+
+   ```text
+   CD apkg-1.0.0
+   Execute Install
+   ```
+
+4. Start PkgManager: double-click it in `SYS:Tools/PackageManager`.
+
+Install puts `apkg` in `C:`, PkgManager in `SYS:Tools/PackageManager`, and
+sets up `SYS:Packages` for your applications with AROS Packages as its
+software source. You type no addresses or keys. What Install did is in
+`SYS:Tools/PackageManager/Install.log`. Running it again is safe.
+
+Install leaves two kinds of system alone:
+
+- **A system that apkg manages**, such as a snapshot that comes with apkg
+  set up: there `C:apkg` belongs to the system and is updated with it, so
+  Install does not replace it. It adds PkgManager only if the system has
+  none.
+- **A system with arospkg 0.8** (`SYS:Packages/db` exists): Install
+  changes nothing. Keep using arospkg 0.8.8 there. Do not use both on the
+  same `SYS:Packages`.
+
+## Find and install a program
+
+In PkgManager, type in the search field or pick a category on the left.
+**Install** at the end of a row installs the program; PkgManager shows
+what it will do and waits for you to confirm. **Details...** shows what a
+program needs and whether it runs on this machine; for an installed
+program it has **Open folder** and **Remove**. Installed programs go into
+their own drawers in `SYS:Packages`.
+
+In a Shell:
 
 ```text
-Copy apkg C:
-apkg --version
-apkg update
+apkg source-search SYS:Packages image
+apkg source-install SYS:Packages eza --yes
+apkg list SYS:Packages
+apkg remove SYS:Packages eza --yes
 ```
 
-On an AROS mainline nightly from 20261210 on, `C:apkg` is already apkg 0.9,
-the system's own, and `Copy apkg C:` replaces it with 0.8.8. Check with
-`apkg --version` first: 0.9 says "apkg-fusion".
+Without `--yes`, a command that changes something prints its plan and
+what to type to confirm it.
 
-`apkg --version` should report the version and ABI of your chosen archive.
-No compiler, Installer script or separate TLS libraries are needed.
+## Update applications
 
-Keep the extracted drawer somewhere permanent, not `RAM:`, if using
-PkgManager (included in the ABIv11, mainline and Pi archives). Installing
-packages requires a working network connection.
+PkgManager shows on its status line how many updates there are. The
+**Updates** view lists them. **Update** on a row updates that program;
+**Update all...** updates every application that has a newer version.
+PkgManager shows the plan first and waits for you to confirm it. **Refresh** fetches
+the catalogue again.
 
-**Upgrading from 0.3.x?** Install 0.8.8 manually using the commands above.
-Keep `SYS:Packages`; it contains your installed programs and package records.
-
-## Use the graphical interface
-
-From the extracted arospkg drawer, start:
+In a Shell, refresh the catalogue, then update one program:
 
 ```text
-Run PkgManager
+apkg source-refresh SYS:Packages
+apkg source-install SYS:Packages eza --yes
 ```
 
-PkgManager fetches the catalogue by itself when there is none or it is
-more than two weeks old; **Update index** above the list refreshes
-it at any time. The left column has a search field and a list of views
-(**All applications**, **Installed**, **Updates**, **New and updated**,
-**Last refresh**) followed by the catalogue's categories. Each package in
-the list has a button at the end of its row: **Install**, **Run** for an
-installed package, or **Upgrade** when a newer version can be installed.
+Your own files and changed settings stay when a program is updated.
 
-**Details...**, or a double click on a row, opens the package's page: what
-it needs, how it starts, whether it runs on this machine, and for an
-installed package **Open folder** (the default location is
-`SYS:Packages/<id>/`) and **Remove**. **Verify** and **Roll back** are in
-the Package menu. Run is offered for packages that say how they start; the
-page says how, or why not.
+## Update the system
 
-The status line at the bottom shows when the catalogue was last updated
-and whether installed programs have updates. The **Updates** view lists
-them, with their number beside it; **Upgrade** shows the plan and waits
-for your confirmation. **Upgrade all...** above the list does the same
-for every update that can be installed, one package after the other. `Run PkgManager --updates` opens the window on that
-list.
-
-PkgManager shows a package's icon in the list and its screenshots on the
-package's page when pictures for it are present. The public catalogue does
-not publish pictures yet; a distribution can already put its own into
-`SYS:Packages/media/` (see [using arospkg](docs/guide/using.md#pictures)).
-
-![PkgManager: the list of applications, with Arca installed](docs/images/pkgmanager.png)
-
-## Use the Shell
-
-The commands in this section are those of arospkg 0.8.8. For example, find and install the Soliton card game:
+The system, with its own apkg and PkgManager, is updated from the boot ISO
+of a newer snapshot or distribution release, not while AROS runs from it.
+Start the newer ISO with the installed disk attached (here `DH0:`) and type
+in a Shell:
 
 ```text
-apkg search soliton
-apkg show soliton
-apkg install soliton
+Execute S:apkg-update-system DH0:
 ```
 
-`show` displays the description, compatibility and requirements before
-you download anything. After installation apkg prints where the program
-is and the command that opens its drawer in Wanderer:
+Your files, settings, software sources and applications stay. This applies
+to systems that apkg manages: snapshots that come with apkg set up, and
+distributions built with the AROS Distribution Kit. The details, also
+without a network: [using a snapshot](https://github.com/tomaszstaniak/aros-snapshots/blob/main/docs/using-a-snapshot.md#updating-the-system).
 
-```text
-apkg open soliton
-```
+On a system that apkg does not manage, update AROS as before and run the
+Install of a newer apkg archive to update apkg and PkgManager.
 
-| Command | What it does |
-|---|---|
-| `apkg update` | Refresh the available-software catalogue and say how many installed programs have updates; does not upgrade them. |
-| `apkg outdated` | List installed programs with updates: installed and available version, and whether the update can be installed now. |
-| `apkg search` | List available packages. Add a word to search. |
-| `apkg list` | List installed packages. |
-| `apkg verify soliton` | Check installed files against the package record. |
-| `apkg remove soliton` | Remove the package, keeping locally changed files and files it did not install. |
-| `apkg upgrade soliton` | Install a newer version or packaging revision, when available. |
-| `apkg upgrade --all` | Show the plan, then upgrade every package that can be, one at a time, reporting each. |
-| `apkg rollback soliton` | Return to the previous revision, if its archive is still cached. |
-| `apkg run folio [file]` | Start an installed application as its package describes; `--check` says whether and how. |
-| `apkg open soliton` | Open the package's drawer in Wanderer. |
-| `apkg self-update` | Update apkg and its PkgManager to the latest stable release; `--check` only reports. |
+## If something fails
 
-`apkg self-update --check` checks for a newer stable release and
-`apkg self-update` installs it, for apkg and the PkgManager of the same
-installation; in PkgManager, **About** > **Update arospkg** does the same.
-Previous files are kept as `.old`. Versions 0.4.x to 0.6.0 replace only
-apkg: run `apkg self-update` a second time and the new apkg updates
-PkgManager. See [Updating arospkg](docs/self-update.md).
+- **A download fails or a source cannot be reached.** Check the network
+  and try again. PkgManager keeps showing what it last fetched from that
+  source.
+- **A file is in use.** Close the program that uses it and try again. If
+  none is running, restart AROS first.
+- **An update was interrupted**, for example by a crash or a power cut.
+  In a Shell: `apkg recover SYS:Packages`. It finishes the interrupted
+  change.
+- **An updated program does not work.** In a Shell,
+  `apkg rollback-last SYS:Packages <name>` shows how to return to the
+  version the last update replaced.
+- **A system update stops.** It stops before it changes anything, and
+  says why. If the system no longer starts, start the ISO and run
+  `Execute S:apkg-repair-system DH0:`
+  ([details](https://github.com/tomaszstaniak/aros-snapshots/blob/main/docs/using-a-snapshot.md#when-the-system-does-not-start)).
 
-Both interfaces use `SYS:Packages` by default. For another location, pass
-the **same root to both**, every time:
+When you report a problem, include the output of
+`apkg --version --details` and, for the standalone archive,
+`SYS:Tools/PackageManager/Install.log`.
+[Issues](https://github.com/tomaszstaniak/arospkg/issues).
 
-```text
-apkg --root Work:Packages update
-apkg --root Work:Packages install soliton
-Run PkgManager --root Work:Packages
-```
+## apkg 1.0 and arospkg 0.8
 
-This selects a separate package root; it does not move existing installs.
+apkg 1.0 replaces arospkg 0.8 on AROS x86_64 ABIv1. Its commands name the
+drawer they work on first, for example `apkg list SYS:Packages`; the
+arospkg 0.8 commands (`apkg install soliton`) are different, and
+[using arospkg 0.8.8](docs/guide/using.md) describes them.
 
-Use `apkg --help` for common commands and `apkg --help-all` for the full
-list. `apkg --about` shows project and licence information; PkgManager has
-**About...** in its Project menu.
-
-### If a download fails
-
-Check that the system has a working network connection and that
-`ENV:SYS/Certificates/ca-bundle.crt` exists. Certificate checks are
-required; do not disable them.
-If `show` reports a CPU or ABI mismatch, choose a build for your system.
+- **ABIv11 distributions and the Raspberry Pi:** arospkg 0.8.8 stays the
+  release to use. Its `apkg self-update` keeps working, and its catalogue
+  in AROS Packages keeps being published. A fix for it is a 0.8.x release.
+- **An existing arospkg 0.8 installation** is not taken over by apkg 1.0.
+  Keep it, or install apkg 1.0 on a system without it.
+- **Application authors** submit one manifest; it reaches both
+  [apkg 1.0 and arospkg 0.8](https://github.com/tomaszstaniak/arospkg-index#two-catalogues-from-the-same-manifests).
 
 ## For application authors
 
-You build your program as usual. `apkg-pack` describes the built drawer
-once, checks it and packs it into a ZIP that apkg installs. Upload the ZIP
-where you normally publish, then submit its URL to the catalogue. With
-apkg-pack 0.2.0, the current stable version:
+Publish your program as a ZIP or LHA archive where you normally do, write
+a short manifest beside it with `apkg-pack`, and submit the manifest to the
+catalogue. You sign nothing and host only your archive.
 
-```text
-python3 apkg-pack.pyz init build/MyApp
-python3 apkg-pack.pyz check build/MyApp
-python3 apkg-pack.pyz build build/MyApp --output myapp-1.0.x86_64-aros-v11.zip
-python3 apkg-pack.pyz submit <download-url> --pr
-```
+- [Publish an existing archive in AROS Packages](docs/guide/aros-packages.md):
+  a manifest beside a ZIP or LHA you already publish, and system packages,
+  with apkg-pack 0.3.0-rc2.
+- [Publishing guide](docs/guide/authoring.md): describe, check, pack and
+  submit a built drawer with apkg-pack.
+- [Test your package before you submit it](https://github.com/tomaszstaniak/arospkg-index/blob/main/docs/test-your-package.md).
 
-[Download apkg-pack.pyz](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-pack-v0.2.0/apkg-pack.pyz)
-and run it with Python 3.11 or later on macOS, Linux or Windows; AROS
-support is experimental. Your sources
-can stay private, and packing needs no GitHub account or network. It packs,
-it does not compile, and its checks do not test the program on AROS. Read
-the [authoring guide](docs/guide/authoring.md).
-
-Already publishing a ZIP or LHA archive, for example on AROS Archives or
-Aminet? The public pre-release
-[apkg-pack 0.3.0-rc2](https://github.com/tomaszstaniak/arospkg/releases/tag/apkg-pack-v0.3.0-rc2)
-(file `apkg-pack-0.3.0-rc2.pyz`) checks a manifest kept beside that archive
-and submits both, without repacking. It also handles system packages and
-screenshots. See
-[Publish an existing archive in AROS Packages](docs/guide/aros-packages.md).
-
-## What it looks like
-
-![apkg search and apkg show in an AROS Shell](docs/images/apkg-search-show.png)
-
-Installing and removing a package from AROS Archives:
-
-![apkg install, list and remove](docs/images/apkg-install-remove.png)
-
-PkgManager does the same from a window, and shows the plan of an upgrade
-or a rollback before it runs. The screenshots are from AROS One 1.3 under
-QEMU, with the published catalogue.
+Distribution maintainers: the AROS Distribution Kit and its documentation
+are in [AROS Snapshots](https://github.com/tomaszstaniak/aros-snapshots/blob/main/docs/for-distributions.md).
 
 ## Documentation
 
 Start at [`docs/README.md`](docs/README.md):
 
-- [using arospkg](docs/guide/using.md): install, open, update, remove,
-  in one page;
-- [publishing your program](docs/guide/authoring.md): describe, check,
-  pack and submit with `apkg-pack`;
-- [an existing archive in AROS Packages](docs/guide/aros-packages.md): a
-  manifest beside a ZIP you already publish, and system packages;
-- [archive layout and testing](docs/guide/packaging.md): package structure, limits and runtime checks;
+- [using arospkg 0.8.8](docs/guide/using.md): install, open, update,
+  remove with the 0.8.8 commands;
+- [publishing your program](docs/guide/authoring.md);
+- [an existing archive in AROS Packages](docs/guide/aros-packages.md);
+- [archive layout and testing](docs/guide/packaging.md);
 - [metadata reference](docs/guide/metadata.md): every field, and who
   checks it;
-- [application folder format](docs/rfc/0002-application-folder.md): implemented schema 1, used by `apkg run`;
-- [pictures in the catalogue](docs/rfc/0003-storefront-metadata.md): icons and screenshots of packages; implemented in the client, not yet published by the public catalogue;
 - [ARexx interface](docs/arexx.md);
-- [release notes](https://github.com/tomaszstaniak/arospkg/releases)
-  for changes and known limitations.
-
-<a id="integration-with-pkg"></a>
-## apkg 0.9: where it stands
-
-apkg 0.9 is the next version of apkg. It is the common engine of
-[apkg-fusion](https://github.com/pomaros/apkg-fusion), which combines
-arospkg with pkg and is developed together with pkg's author, Jonx (John
-Knipper). It brings signed packages, package channels, system packages and
-support for building distributions.
-
-| Status | What |
-|---|---|
-| Stable | **arospkg 0.8.8** (apkg and PkgManager), released 2026-12-08, and **apkg-pack 0.2.0**. The guides in this repository describe them unless a section says otherwise. |
-| Public pre-release | **[apkg-pack 0.3.0-rc2](https://github.com/tomaszstaniak/arospkg/releases/tag/apkg-pack-v0.3.0-rc2)**: a manifest beside an archive you already publish (or written from it with `init`), system packages, screenshots. |
-| Public pre-release | **[AROS Distribution Kit 0.9.0-rc2](https://github.com/tomaszstaniak/aros-snapshots/releases/tag/kit-0.9.0-rc2)**, for distribution maintainers: apkg and PkgManager built from the apkg 0.9 candidate, with the scripts that build a distribution for x86_64 PCs. This is where maintainers get the 0.9 engine today. |
-| In use | AROS mainline nightly snapshots carry `C:apkg`: those from 20261210 to 20261213 an earlier commit (20406a6); the next nightly will carry the kit's commit (d0e7329), none is published yet. |
-| Live | **AROS Packages for apkg 0.9**: the branch [`channel`](https://github.com/tomaszstaniak/arospkg-index/tree/channel) of arospkg-index serves the signed 0.9 channel. The 0.8.x catalogue files on its `main` branch stay in place for arospkg 0.8.x. |
-| Candidate, not published | **apkg 0.9.0-rc1**: the engine in [`engine/`](engine/) of this branch, imported from apkg-fusion `integration-0.9.0` (d0e7329) with its history. It has no tag and no download of its own yet; the release is tagged when both authors agree on it. See [the apkg 0.9 engine in arospkg](docs/engine.md). |
-| Not available yet | PkgManager installing system packages; updating a running system to a newer distribution release (the kit updates from the boot ISO of the newer release); pictures in the public catalogue. |
-
-apkg 0.9 commands name the package root first, for example
-`apkg list ROOT`, `apkg verify ROOT NAME --strict` or `apkg prune ROOT`.
-They are not the arospkg 0.8.8 commands shown above, which keep working
-with the 0.8.x catalogue. Each guide says which version its examples are
-for.
-
-For the plan and the shared responsibilities, see the apkg-fusion
-[integration plan](https://github.com/pomaros/apkg-fusion/blob/main/PLAN.md)
-and [maintainer handoff](https://github.com/pomaros/apkg-fusion/blob/main/docs/fusion/maintainer-agreement.md).
+- [building and versioning apkg 1.0](docs/engine.md);
+- [release notes](https://github.com/tomaszstaniak/arospkg/releases).
 
 ## Layout
 
-- `engine/`: the apkg 0.9 engine, apkg 0.9 and PkgManager 0.9
-  ([details](docs/engine.md)).
-- `src/`: `libpkg/` (all the logic), `pkg/` (`apkg`), `pkgmanager/`
-  (`PkgManager`).
-- `tools/`: host scripts that import the AROS Archives catalogue, check
-  archives and generate the index.
+- `engine/`: apkg 1.0 and PkgManager 1.0 ([details](docs/engine.md)).
+- `src/`: arospkg 0.8: `libpkg/` (all the logic), `pkg/` (`apkg`),
+  `pkgmanager/` (`PkgManager`).
+- `tools/`: build and release scripts, and host scripts that import the
+  AROS Archives catalogue, check archives, generate the index and sign the
+  AROS Packages channels.
 - `index/`: locally generated candidates, excluded from Git and the public catalogue.
   Approved manifests and the index are in arospkg-index.
 - `tests/`: host unit tests, the scripts run on AROS, and pinned fixtures.
 - `examples/arexx/`: ARexx scripts for PkgManager.
-- `release/`: the README and licences shipped in the release archive.
+- `release/`: release notes, and the README, Install script and licences
+  shipped in the release archives.
 
 ## Building
 
-apkg 0.9 and PkgManager 0.9 are built with `tools/build-apkg.sh`
-(`host`, `test`, `aros-v1`, `raspi`, `pomaros`); what each target needs is
-in [the apkg 0.9 engine in arospkg](docs/engine.md#building). The rest
-of this section is about arospkg 0.8.x.
+### apkg 1.0
+
+`tools/build-apkg.sh` builds apkg 1.0 and PkgManager (`host`, `test`,
+`aros-v1`, `raspi`, `pomaros`). What each target needs, and how a release
+archive is made, is in [building and versioning apkg 1.0](docs/engine.md#building).
+
+### arospkg 0.8.x
 
 You need an x86_64 AROS cross toolchain for ABIv11 (GCC 10.5 was used) and
 the matching SDK with `libz.static.a`. The default build uses vendored
@@ -288,26 +262,28 @@ Despite its name, this script packages stable releases too; without
 `TARGETS` it builds the four released targets and needs their toolchains.
 `tools/make-release.sh` is the older packaging path, not the release recipe.
 
+### Release notes and tests
+
 The published release descriptions are kept in `release/notes-<version>.md`
-([0.8.8](release/notes-0.8.8.md), [0.8.7](release/notes-0.8.7.md), [0.8.6](release/notes-0.8.6.md), [0.8.5](release/notes-0.8.5.md), [0.8.4](release/notes-0.8.4.md), [0.8.3](release/notes-0.8.3.md), [0.8.2](release/notes-0.8.2.md), [0.8.1](release/notes-0.8.1.md), [0.8.0](release/notes-0.8.0.md), [0.7.8](release/notes-0.7.8.md), [0.7.7](release/notes-0.7.7.md), [0.7.6](release/notes-0.7.6.md), [0.7.5](release/notes-0.7.5.md), [0.7.4](release/notes-0.7.4.md), [0.7.3](release/notes-0.7.3.md), [0.7.2](release/notes-0.7.2.md), [0.7.1](release/notes-0.7.1.md), [0.7.0](release/notes-0.7.0.md), [0.6.0](release/notes-0.6.0.md), [0.5.0](release/notes-0.5.0.md), [0.4.2](release/notes-0.4.2.md), [0.4.1](release/notes-0.4.1.md), [0.4.0](release/notes-0.4.0.md)). Update that file when adding
+([1.0.0](release/notes-1.0.0.md), [0.8.8](release/notes-0.8.8.md), [0.8.7](release/notes-0.8.7.md), [0.8.6](release/notes-0.8.6.md), [0.8.5](release/notes-0.8.5.md), [0.8.4](release/notes-0.8.4.md), [0.8.3](release/notes-0.8.3.md), [0.8.2](release/notes-0.8.2.md), [0.8.1](release/notes-0.8.1.md), [0.8.0](release/notes-0.8.0.md), [0.7.8](release/notes-0.7.8.md), [0.7.7](release/notes-0.7.7.md), [0.7.6](release/notes-0.7.6.md), [0.7.5](release/notes-0.7.5.md), [0.7.4](release/notes-0.7.4.md), [0.7.3](release/notes-0.7.3.md), [0.7.2](release/notes-0.7.2.md), [0.7.1](release/notes-0.7.1.md), [0.7.0](release/notes-0.7.0.md), [0.6.0](release/notes-0.6.0.md), [0.5.0](release/notes-0.5.0.md), [0.4.2](release/notes-0.4.2.md), [0.4.1](release/notes-0.4.1.md), [0.4.0](release/notes-0.4.0.md)). Update that file when adding
 builds, then use it for the GitHub release notes.
 
-`tests/run-host-tests.sh` runs the unit tests on the host: ZIP, LHA,
-SHA-256, the upgrade planner, the ARexx parser, the index generator, the
-documentation examples and the links and command names in the documentation
-(`tests/test_doc_links.py`). It needs a C compiler, Python 3 and `lha` (lhasa).
+`tests/run-host-tests.sh` runs the arospkg 0.8 unit tests on the host: ZIP,
+LHA, SHA-256, the upgrade planner, the ARexx parser, the index generator,
+the documentation examples and the links and command names in the
+documentation (`tests/test_doc_links.py`). It needs a C compiler, Python 3
+and `lha` (lhasa). `sh tools/build-apkg.sh test` runs the apkg 1.0 tests.
 
 The tests on AROS (`tests/*.script`, `tests/arexx/`, `tests/show/`) run on
 AROS One under QEMU. The shell scripts that drive them were written for our
 own test machines and will need adapting elsewhere. Test coverage is
-summarised in the release notes. Historical run records remain available
-in earlier Git revisions; local reports and work notes are not part of
-the current public tree.
+summarised in the release notes.
 
 ## Licence
 
 MIT, see [`LICENSE`](LICENSE). The engine in `engine/` is MIT too, by John
 Knipper and Tomasz Staniak ([`engine/LICENSE`](engine/LICENSE)); each file
-keeps its own copyright line. The archives include the licences for
-Mbed TLS, jitterentropy (except mainline), zlib and the AROS XTerm
-terminal-control client.
+keeps its own copyright line. The apkg 1.0 archive includes the licences
+for Mbed TLS, the Mozilla CA certificate list, zlib and zunekit's Linktext.
+The arospkg 0.8.8 archives include those for Mbed TLS, jitterentropy
+(except mainline), zlib and the AROS XTerm terminal-control client.

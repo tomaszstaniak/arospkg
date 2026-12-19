@@ -3,13 +3,13 @@
 
 - Every relative link in the public pages points to a file or drawer that
   exists, and a link to `#anchor` names a heading or an `<a id>` of that page.
-- Names that do not exist are not used: `store-prune` (apkg 0.9 calls it
+- Names that do not exist are not used: `store-prune` (apkg 1.0 calls it
   `apkg prune ROOT`), `eleven.toml` (apkg-pack 0.3.0-rc2 ships
   example-app.toml and example-system.toml), and `apkg-pack.pyz` under the
   0.3.0-rc2 release (the file there is apkg-pack-0.3.0-rc2.pyz).
 - Options that apkg-pack 0.2.0 does not have (`--manifest`, `--screenshot`,
   `--caption`, `--list`) are shown only with apkg-pack-0.3.0-rc2.pyz.
-- apkg 0.9 commands, which take the root as their first word, do not appear
+- apkg 1.0 commands, which take the root as their first word, do not appear
   in the guide to the 0.8.8 client (docs/guide/using.md).
 - docs/README.md names the newest release in release/notes-*.md.
 - No em dash in the public pages.
@@ -34,7 +34,7 @@ ANCHOR = re.compile(r"<a\s+(?:id|name)=\"([^\"]+)\"")
 FENCE = re.compile(r"^\s*```")
 
 BANNED = [
-    (re.compile(r"store-prune"), "no such command: apkg 0.9 has `apkg prune ROOT`"),
+    (re.compile(r"store-prune"), "no such command: apkg 1.0 has `apkg prune ROOT`"),
     (re.compile(r"eleven\.toml"), "apkg-pack 0.3.0-rc2 ships example-app.toml and example-system.toml"),
     (re.compile(r"apkg-pack-v0\.3\.0-rc2/apkg-pack\.pyz"), "the 0.3.0-rc2 file is apkg-pack-0.3.0-rc2.pyz"),
     (re.compile("\u2014"), "em dash"),
@@ -112,7 +112,7 @@ def check_names(path):
             fails.append(f"{rel}:{n}: apkg-pack 0.2.0 has no {NEW_OPTIONS.search(line).group(1)}; "
                          f"use apkg-pack-0.3.0-rc2.pyz: {line.strip()}")
         if rel.as_posix() == "docs/guide/using.md" and V09_VERBS.search(line):
-            fails.append(f"{rel}:{n}: an apkg 0.9 command in the 0.8.8 guide: {line.strip()}")
+            fails.append(f"{rel}:{n}: an apkg 1.0 command in the 0.8.8 guide: {line.strip()}")
 
 
 def check_current_release():

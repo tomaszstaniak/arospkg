@@ -1,13 +1,13 @@
 ---
 title: "arospkg metadata reference"
 status: reference
-describes: arospkg 0.8.8, apkg-pack 0.2.0 and 0.3.0-rc2, checked 2026-12-18
+describes: apkg 1.0.0, arospkg 0.8.8, apkg-pack 0.2.0 and 0.3.0-rc2, checked 2026-12-19
 audience: index maintainers, application authors, tool writers
 ---
 
 # arospkg metadata reference
 
-Supported fields for the stable arospkg 0.8.8 and its catalogue files (`index-v3.json` and the older index files on the `main` branch of arospkg-index). A few fields and values are used only by apkg 0.9, through AROS Packages: `kind = "system"` and `config`. They are marked where they appear, and apkg-pack 0.3.0-rc2 is the version that checks them. Start with the [publishing guide](authoring.md) for new packages or [archive layout and testing](packaging.md) for existing uploads.
+Supported fields for the stable arospkg 0.8.8 and its catalogue files (`index-v3.json` and the older index files on the `main` branch of arospkg-index). A few fields and values are used only by apkg 1.0, through AROS Packages: `kind = "system"` and `config`. They are marked where they appear, and apkg-pack 0.3.0-rc2 is the version that checks them. Start with the [publishing guide](authoring.md) for new packages or [archive layout and testing](packaging.md) for existing uploads.
 
 ## Three files, three writers
 
@@ -72,7 +72,7 @@ An author who uses `apkg-pack` writes the description once with `init` and never
 | `revision` | integer | no | absent | `revision` | absent reads as 0; shown as `<version>-aros<revision>`; for an unchanged `version`, upgrade requires a higher `revision`; a newer version can have any revision | This port's release count for that `version`: an integer from 1 to 2147483647. Anything else is refused. |
 | `summary` | string | no | `""` | `summary` | shown; searched | One line, no trailing full stop. Client keeps 159 characters. |
 | `category` | string | no | `""` | `category` | shown; searched | AROS Archives style, `"game/strategy"`. Client keeps 63 characters. |
-| `kind` | string | yes | none | `kind` | shown in ARexx `INFO`; no effect on installing | Package kind, for example `"app"` or `"tool"`. Client keeps 15 characters. `"system"` is a [system package](#system-packages), installed by apkg 0.9 only. |
+| `kind` | string | yes | none | `kind` | shown in ARexx `INFO`; no effect on installing | Package kind, for example `"app"` or `"tool"`. Client keeps 15 characters. `"system"` is a [system package](#system-packages), installed by apkg 1.0 only. |
 | `license` | string | no | absent | `license` | shown by `show` and in the window | Free text, optional. Give it when you know it: people see it before they install. Nothing checks it. Client keeps 63 characters. |
 
 ### Target
@@ -102,7 +102,7 @@ The order of entries in the file never changes the choice. An upgrade stays on t
 | `sha256` | string | yes | none | `sha256` | download must hash to it, or it is discarded; install refused if it is not 64 characters | Lower-case hex, 64 characters, of the archive at `url`. `mkindex.py` checks the form, not that it matches the file. |
 | `subdir` | string | no | `""` | `subdir` | the part of the archive that is installed, as `<root>/<id>/` | <a id="subdir"></a>A directory at the archive's top level, no trailing `/`, at most 127 characters. `""` installs the whole top level, **including `.arospkg/` if present**. Only the members under `subdir/` are installed. Checked against the archive by `mkindex.py` when the archive is in `--cache`, together with the length of every path the client will store (at most 255 bytes inside the package). |
 | `icon` | string | no | `""` | `icon` | extracted to `<root>/<id>.info`; install refused if the archive lacks it; an existing icon there is left alone and not claimed | The drawer icon, at most 127 characters. `mkindex.py` checks that the file exists in the archive, not what it is: whether it is the drawer icon and not the program icon is for the reviewer to decide. |
-| `config` | array of strings | no | none | not in the index | apkg 0.9: an update keeps an edited copy of these files | Files a person may edit, such as preferences: relative to the package's drawer, or to the system volume for a system package. Each must be a file the archive installs. Unique without regard to case, at most 256. |
+| `config` | array of strings | no | none | not in the index | apkg 1.0: an update keeps an edited copy of these files | Files a person may edit, such as preferences: relative to the package's drawer, or to the system volume for a system package. Each must be a file the archive installs. Unique without regard to case, at most 256. |
 
 ### Requirements and dependencies
 
@@ -224,9 +224,9 @@ note    = "window open after 15 s"       # optional, plain ASCII, at most 159 ch
 
 ### System packages
 
-`kind = "system"` describes files that go into the system itself, not into a drawer of their own. The archive's top level (or the drawer named by `subdir`) stands for the system volume: `C/Foo` is installed as `SYS:C/Foo`. `icon` and `[launch]` are refused. `config` names the files a person may edit. Paths are printable ASCII, at most 32 drawers deep and 4095 bytes; `db` and `.pkg` at the top and names beginning with `.apkg` or `.pkgold` are refused, and so is an archive that installs no file. The 2048-file limit of applications does not apply. What limits a system package is the size of apkg 0.9's records: with its default memory about 28,000 files and drawers fit in one package (ElevenSDK, 13,879 files, is tested). apkg-pack 0.3.0-rc2 and the catalogue's check apply this limit; apkg-pack 0.3.0-rc1 stopped at 8000 files. Programs for another CPU beside the entry's are reported, not refused.
+`kind = "system"` describes files that go into the system itself, not into a drawer of their own. The archive's top level (or the drawer named by `subdir`) stands for the system volume: `C/Foo` is installed as `SYS:C/Foo`. `icon` and `[launch]` are refused. `config` names the files a person may edit. Paths are printable ASCII, at most 32 drawers deep and 4095 bytes; `db` and `.pkg` at the top and names beginning with `.apkg` or `.pkgold` are refused, and so is an archive that installs no file. The 2048-file limit of applications does not apply. What limits a system package is the size of apkg 1.0's records: with its default memory about 28,000 files and drawers fit in one package (ElevenSDK, 13,879 files, is tested). apkg-pack 0.3.0-rc2 and the catalogue's check apply this limit; apkg-pack 0.3.0-rc1 stopped at 8000 files. Programs for another CPU beside the entry's are reported, not refused.
 
-Only apkg 0.9 installs a system package, from the AROS Packages channel, which signs it with a separate system key after a maintainer has listed the exact archive in `system-packages.toml` of the catalogue. `mkindex.py` leaves system packages out of `index-v3.json`, `index-v2.json` and `index.json`: apkg 0.8 would unpack one into a drawer. See [Publish an existing archive in AROS Packages](aros-packages.md#system-packages).
+Only apkg 1.0 installs a system package, from the AROS Packages channel, which signs it with a separate system key after a maintainer has listed the exact archive in `system-packages.toml` of the catalogue. `mkindex.py` leaves system packages out of `index-v3.json`, `index-v2.json` and `index.json`: apkg 0.8 would unpack one into a drawer. See [Publish an existing archive in AROS Packages](aros-packages.md#system-packages).
 
 ### Notes for the user
 
@@ -428,7 +428,7 @@ Other things under the root, all the client's:
 | `installs_on`, `runs_on`, `does_not_run_on` | none | none | only claims that were tested |
 | the program starts and keeps user data | none | none | ✔, recorded in `runtime-tests/` |
 
-**Neither tool authenticates anything.** A SHA-256 in the 0.8.x index proves that a download is the file the index names. It does not prove who wrote the index, and the 0.8.x index is not signed. The AROS Packages channel for apkg 0.9 is signed; see [system packages](#system-packages).
+**Neither tool authenticates anything.** A SHA-256 in the 0.8.x index proves that a download is the file the index names. It does not prove who wrote the index, and the 0.8.x index is not signed. The AROS Packages channel for apkg 1.0 is signed; see [system packages](#system-packages).
 
 ## Running `mkindex.py`
 

@@ -1,18 +1,18 @@
 # Publish an existing archive in AROS Packages
 
-This guide uses the public pre-release **apkg-pack 0.3.0-rc2**. Installing a system package needs **apkg 0.9**, which is not released yet; see [apkg 0.9: where it stands](../../README.md#apkg-09-where-it-stands).
+For application authors. This guide uses the public pre-release **apkg-pack 0.3.0-rc2**. A package you submit reaches **apkg 1.0** and, for applications, **arospkg 0.8.x**; see [apkg 1.0 and arospkg 0.8](../../README.md#apkg-10-and-arospkg-08).
 
-AROS Packages is the shared package repository of apkg, kept in [arospkg-index](https://github.com/tomaszstaniak/arospkg-index). arospkg 0.8.x reads the catalogue files on its `main` branch; apkg 0.9 reads the signed channel on its `channel` branch. This guide is for an author who already publishes a ZIP, for example on AROS Archives, Aminet or a GitHub release, and wants apkg to install it. You keep the archive as it is. You write one small manifest beside it, check the two together and submit them.
+AROS Packages is the shared package repository of apkg, kept in [arospkg-index](https://github.com/tomaszstaniak/arospkg-index). arospkg 0.8.x reads the catalogue files on its `main` branch; apkg 1.0 reads the signed channel on its `channel` branch, at `https://apkg.cc/packages/<target>`. This guide is for an author who already publishes a ZIP, for example on AROS Archives, Aminet or a GitHub release, and wants apkg to install it. You keep the archive as it is. You write one small manifest beside it, check the two together and submit them.
 
-You do not build anything for apkg 0.9 and you do not run a channel of your own. After a maintainer accepts the submission, the catalogue signs the package and publishes it for apkg 0.9. Application packages also reach arospkg 0.8.x, through its catalogue files.
+You do not build anything for apkg 1.0 and you do not run a channel of your own. After a maintainer accepts the submission, the catalogue signs the package and publishes it for apkg 1.0. Application packages also reach arospkg 0.8.x, through its catalogue files.
 
-You host the ZIP and nothing else. Nobody copies it to another server. apkg 0.9 downloads your ZIP from your address, checks its size and SHA-256, and builds the signed package from it on the user's computer. The catalogue publishes only the signature and a few small files that say which file of your ZIP goes where. If the bytes at your address change or disappear, apkg refuses to install that version and says why.
+You host the ZIP and nothing else. Nobody copies it to another server. apkg 1.0 downloads your ZIP from your address, checks its size and SHA-256, and builds the signed package from it on the user's computer. The catalogue publishes only the signature and a few small files that say which file of your ZIP goes where. If the bytes at your address change or disappear, apkg refuses to install that version and says why.
 
 You need Python 3.11 or later and [apkg-pack 0.3.0-rc2](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-pack-v0.3.0-rc2/apkg-pack-0.3.0-rc2.pyz) or newer ([checksums](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-pack-v0.3.0-rc2/SHA256SUMS), [release notes](https://github.com/tomaszstaniak/arospkg/releases/tag/apkg-pack-v0.3.0-rc2)). The release includes a README and two sample manifests. Submitting with `--pr` also needs Git and the GitHub CLI.
 
 ## 1. Prepare
 
-Upload the archive to an HTTPS address that will always return the same bytes, and keep it there for as long as people may install that version. A new release gets a new file name or a new address. The same ZIP can serve AROS Archives, Aminet and apkg. A ZIP may be up to 1 GiB. An LHA archive works too, up to 64 MiB for apkg 0.9 (arospkg 0.8.8 reads LHA archives up to 256 MiB).
+Upload the archive to an HTTPS address that will always return the same bytes, and keep it there for as long as people may install that version. A new release gets a new file name or a new address. The same ZIP can serve AROS Archives, Aminet and apkg. A ZIP may be up to 1 GiB. An LHA archive works too, up to 64 MiB for apkg 1.0 (arospkg 0.8.8 reads LHA archives up to 256 MiB).
 
 Keep the manifest alongside your project files, outside the archive. Start with [example-app.toml](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-pack-v0.3.0-rc2/example-app.toml) for an application in its own drawer:
 
@@ -98,7 +98,7 @@ python3 apkg-pack-0.3.0-rc2.pyz submit https://example.org/mytool-1.0.x86_64-aro
 
 It uses your GitHub login and a fork when you cannot push to the catalogue. Without the GitHub CLI, attach the dry run's output to an issue instead.
 
-The pull request is checked automatically with the same rules as your local check. A maintainer reviews it. The merge is the approval. Then the catalogue is published: application packages for apkg 0.8 and 0.9, system packages for apkg 0.9 only.
+The pull request is checked automatically with the same rules as your local check. A maintainer reviews it. The merge is the approval. Then the catalogue is published: application packages for apkg 1.0 and arospkg 0.8, system packages for apkg 1.0 only.
 
 ## System packages
 
@@ -110,29 +110,29 @@ Use `kind = "system"` only for files that must go into the system itself: librar
 - **Paths.** Every path is printable ASCII, at most 32 drawers deep. `db` and `.pkg` at the top, and names starting with `.apkg` or `.pkgold`, belong to apkg. The check refuses them.
 - **Other CPUs.** A system tree may hold files for another CPU, for example i386 libraries for an ABIv0 layer. The check reports them and does not refuse them.
 - **Review.** A system package can replace any file it lists. The catalogue therefore signs it with a separate system key, and only after a maintainer has read every path and recorded that exact archive, by its SHA-256, in `system-packages.toml` of the catalogue. A new archive, even a new revision, is reviewed again. Until then apkg keeps offering the previous reviewed version.
-- **Removing.** apkg 0.9 cannot remove a system package. A newer version replaces its files, and files it no longer lists are deleted if nobody changed them.
+- **Removing.** apkg 1.0 cannot remove a system package. A newer version replaces its files, and files it no longer lists are deleted if nobody changed them.
 
 ### How people install a system package
 
-Only apkg 0.9 installs a system package, and it never changes the `SYS:` it is running from. PkgManager does not install system packages yet. apkg 0.9 is not released on its own yet: it comes with the [AROS Distribution Kit 0.9.0-rc2](https://github.com/tomaszstaniak/aros-snapshots/releases/tag/kit-0.9.0-rc2), and AROS mainline nightly snapshots from 20261210 on carry it as `C:apkg` (up to 20261213 built from an earlier commit). The arospkg 0.8.8 `apkg` does not have these commands.
+Only apkg 1.0 installs a system package, and it never changes the `SYS:` it is running from. PkgManager shows system packages but does not install them into the running system. The arospkg 0.8.8 `apkg` does not have these commands.
 
-A person installs your package with apkg 0.9 from the AROS boot medium, with the installed disk attached, here as `DH0:`. If the boot medium has no apkg 0.9, its `apkg` command can be run from any other drawer, for example `RAM:`. For mainline AROS x86_64 the apkg 0.9 command is:
+A person installs your package with apkg 1.0 started from the AROS boot medium, with the installed disk attached, here as `DH0:`. If the boot medium has no apkg 1.0, the `apkg` of the installed system or of the [standalone archive](../../README.md#downloads) can be run from any other drawer, for example `RAM:`. For mainline AROS x86_64 the command is:
 
 ```text
-apkg channel-update DH0: https://raw.githubusercontent.com/tomaszstaniak/arospkg-index/channel/x86_64-aros-v1-native/ 091dcba5ce29888f9f28970319dac1df mytool --policy policy.json --target x86_64-aros-v1-native --yes
+apkg channel-update DH0: https://apkg.cc/packages/x86_64-aros-v1-native/ 091dcba5ce29888f9f28970319dac1df mytool --policy policy.json --target x86_64-aros-v1-native --yes
 ```
 
-`policy.json` is the trust policy of AROS Packages, published at `https://raw.githubusercontent.com/tomaszstaniak/arospkg-index/channel/policy.json`. The channel ids of the other systems are in `channels.json` beside it.
+`policy.json` is the trust policy of AROS Packages, published at `https://apkg.cc/packages/policy.json`. The channel ids of the other systems are in `channels.json` beside it.
 
 - **A disk apkg did not manage before** is set up with that policy, and your files are installed. Every other file on the disk stays as it is and belongs to no package.
 - **A disk apkg already manages**, for example one with `aros-base` from a distribution, keeps its own policy. `--policy` must then name that policy file, and it must already trust the AROS Packages system authority, or apkg refuses.
 - **Files unpacked by hand earlier.** If the person had unpacked your ZIP onto the disk before, apkg stops at the first file that differs and names it. With `--takeover` it replaces those files with the reviewed ones and keeps edited configuration files.
 - **Updates.** The same command installs a newer reviewed version. It keeps edited configuration files and the person's own files, and leaves `aros-base` alone. An `aros-base` update leaves your files alone too.
-- **Without a network on the boot medium.** apkg downloads your ZIP from its address. Prepare a mirror on the running system first, onto a disk that survives the restart, then point the command at it (apkg 0.9):
+- **Without a network on the boot medium.** apkg downloads your ZIP from its address. Prepare a mirror on the running system first, onto a disk that survives the restart, then point the command at it:
 
 ```text
 apkg init RAM:Mirror-Root x86_64-aros-v1-native policy.json --yes
-apkg channel-mirror RAM:Mirror-Root https://raw.githubusercontent.com/tomaszstaniak/arospkg-index/channel/x86_64-aros-v1-native/ 091dcba5ce29888f9f28970319dac1df mytool Work:MyTool-Mirror
+apkg channel-mirror RAM:Mirror-Root https://apkg.cc/packages/x86_64-aros-v1-native/ 091dcba5ce29888f9f28970319dac1df mytool Work:MyTool-Mirror
 ```
 
 After the restart from the boot medium, use `Work:MyTool-Mirror` in place of the address in `channel-update`.

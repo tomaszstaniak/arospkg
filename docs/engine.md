@@ -1,20 +1,18 @@
-# The apkg 0.9 engine in arospkg
+# apkg 1.0: sources, building and releases
 
-apkg 0.9 and PkgManager 0.9 are built on one engine, developed with Jonx
-(John Knipper) as apkg-fusion. This repository is where that engine lives
-from now on. This page says where its sources are, how they are built, which
-parts of arospkg 0.8.x stay and which the engine replaces, and how releases
-are cut.
-
-The branch `engine-0.9` holds the integration until it is merged. Until then
-`main` describes arospkg 0.8.8 and its catalogue tools, as before.
+For people who build apkg 1.0 and PkgManager, or cut a release of them.
+apkg 1.0 and PkgManager are built on one engine, written with Jonx (John
+Knipper) as apkg-fusion and continued in this repository. This page says
+where its sources are, how they are built and versioned, which parts of
+arospkg 0.8.x stay, and how a release is made.
 
 ## Where the engine came from
 
 `engine/` is pomaros/apkg-fusion, branch `integration-0.9.0`, at commit
-d0e7329, imported with its whole history by `git subtree add` (no squash).
-Every imported commit keeps its original hash, author and date, so a commit
-here can be compared with the same commit in apkg-fusion.
+d0e7329, imported with its whole history by `git subtree add` (no squash);
+[`engine/IMPORT.md`](../engine/IMPORT.md) records the import. Every
+imported commit keeps its original hash, author and date, so a commit here
+can be compared with the same commit in apkg-fusion.
 
 - `git blame engine/<file>` names the original commits.
 - `git log --full-history -- <path-before-import>` lists the history of a
@@ -22,8 +20,7 @@ here can be compared with the same commit in apkg-fusion.
   `git log --full-history -- src/apkg/main.c` for `engine/src/apkg/main.c`.
   A plain `git log -- engine/<file>` stops at the import.
 
-apkg-fusion stays readable as the record of how the engine was made. New work
-on the engine happens here.
+New work on the engine happens here.
 
 ## Licences and authors
 
@@ -42,36 +39,37 @@ on the engine happens here.
 | Path | What it is |
 |---|---|
 | `engine/src/apkg/`, `engine/include/` | The common engine: roots, signed packages and channels, policies, plans, transactions, recovery, staging, system packages. Built into `apkg` and linked into PkgManager. |
-| `engine/include/apkg_release.h` | The release name of apkg and PkgManager 0.9 (one place) and the build identity. |
+| `engine/include/apkg_release.h` | The release number of apkg and PkgManager (one place) and the build identity. |
 | `engine/src/*.c` | Services the engine links: archives, cryptography, ownership, HTTP. Also the inherited pkg command line, kept as a regression baseline (`build/pkg`, `build/apkg-provisional`), not shipped. |
-| `engine/components/arospkg/src/pkgmanager/` | PkgManager 0.9: the arospkg 0.8 window, built with `-DAPKG_FUSION` on the engine. |
-| `engine/components/arospkg/src/libpkg/`, `src/tls/` | The parts of the 0.8 library PkgManager 0.9 still uses (presentation, media, TLS for its own downloads). |
+| `engine/components/arospkg/src/pkgmanager/` | PkgManager 1.0: the arospkg 0.8 window, built with `-DAPKG_FUSION` on the engine. |
+| `engine/components/arospkg/src/libpkg/`, `src/tls/` | The parts of the 0.8 library PkgManager 1.0 still uses (presentation, media, TLS for its own downloads). |
 | `engine/tools/apkg-build`, `apkg-channel`, `apkg-publish` | Host tools that build, sign and publish packages and channels. |
 | `engine/portal/` | The optional publishing portal (a server; not part of AROS releases). |
-| `src/`, `tools/`, `tests/`, `docs/` (top level) | arospkg 0.8.x and the catalogue tools, unchanged. |
+| `release/apkg/` | The README, Install script and self-extracting program of the standalone archive. |
+| `src/`, `tools/`, `tests/`, `docs/` (top level) | arospkg 0.8.x, the catalogue tools and the release scripts. |
 
 `engine/components/arospkg/` is a copy of arospkg taken into apkg-fusion and
 changed there. Its `tools/` are older than the top-level `tools/`: the
 catalogue is always built with the top-level tools. Merging the two copies
-of the PkgManager sources is follow-up work after the merge.
+of the PkgManager sources is follow-up work.
 
 ## What stays from arospkg 0.8.x, and why
 
 | Part | Stays because |
 |---|---|
-| The 0.8 client: `src/libpkg`, `src/pkg`, `src/pkgmanager`, `src/build*.sh`, `tools/make-rc.sh` | arospkg 0.8.8 is the stable release on ABIv11, mainline and the Pi. Its users keep it until a tested way from 0.8 to 0.9 exists; a fix for them is a 0.8.x release. |
+| The 0.8 client: `src/libpkg`, `src/pkg`, `src/pkgmanager`, `src/build*.sh`, `tools/make-rc.sh` | arospkg 0.8.8 is the release for ABIv11 distributions and the other targets it supports. Its users keep it; a fix for them is a 0.8.x release. |
 | `apkg self-update` of 0.8 and the release archives it reads | 0.8 installations update themselves from the latest GitHub release of this repository (`arospkg-*.zip` in its `SHA256SUMS`). |
 | The 0.8 catalogue: `tools/mkindex.py`, `catalogue*.py`, `publish_index.py`, `publish_github.py`, index v1, v2 and v3 | arospkg-index builds the 0.8 catalogue (its `main` branch) with these tools; its workflows pin them by commit (`TOOLS_REF`). |
-| The 0.9 channel tools: `tools/mkchannel.py`, `publish_channel.py`, `package_check.py`, `review.py` | They sign the AROS Packages channel (arospkg-index, branch `channel`) from the same manifests. |
+| The channel tools: `tools/mkchannel.py`, `publish_channel.py`, `package_check.py`, `review.py` | They sign the AROS Packages channels (arospkg-index, branch `channel`) from the same manifests. |
 | `tools/apkg-pack` | Authors check and submit manifests with it; it serves both catalogues. Released on its own (`apkg-pack-v*`). |
 
 ## What the engine replaces
 
-| 0.8 | 0.9 |
+| arospkg 0.8 | apkg 1.0 |
 |---|---|
-| `apkg` 0.8 (`src/pkg`) and its registry in `SYS:Packages/db` | `apkg` 0.9 (`engine/src/apkg/main.c`): roots with `.apkg` state, signed packages, transactions and recovery. A root with a 0.8 registry is refused by 0.9. |
+| `apkg` 0.8 (`src/pkg`) and its registry in `SYS:Packages/db` | `apkg` 1.0 (`engine/src/apkg/main.c`): roots with `.apkg` state, signed packages, transactions and recovery. A root with a 0.8 registry is refused. |
 | The 0.8 index (`index.json`) | Signed channels under trust policies. |
-| Install and upgrade logic in `src/libpkg` | The engine's plans; PkgManager 0.9 calls the engine through its worker. |
+| Install and upgrade logic in `src/libpkg` | The engine's plans; PkgManager calls the engine through its worker. |
 | No system packages | `aros-base` and other system packages, system update and repair from a boot medium. |
 
 ## Building
@@ -86,10 +84,13 @@ AROS_V1_SDK=... AROS_CC=... AROS_AR=... sh tools/build-apkg.sh raspi
 APKG_AROS_SDK=... APKG_AROS_TOOLS=... APKG_AROS_HOST_TOOLS=... sh tools/build-apkg.sh pomaros
 ```
 
-- `aros-v1` writes `build/0.9/x86_64-aros-v1/apkg` and `PkgManager`. It needs
+- `aros-v1` writes `apkg` and `PkgManager` into `build/0.9/x86_64-aros-v1/`
+  (the drawer name is older than the release; `OUT` sets another). It needs
   the x86_64-aros-gcc toolchain (GCC 10.5) and the SDK of a mainline nightly
   or snapshot from 2026-11-24 on; binaries built with it need a nightly from
   that day or later.
+- `raspi` builds the same for the Raspberry Pi (aarch64 ABIv1) with the
+  Pi nightly's SDK and its clang toolchain.
 - `pomaros` builds for PomAROS aarch64 with the AROS LLVM toolchain (clang
   20, `bin/` and `lib/generic/`), a PomAROS SDK and a `collect-aros` built
   for the build host. The `collect-aros` inside the published PomAROS SDK
@@ -98,31 +99,69 @@ APKG_AROS_SDK=... APKG_AROS_TOOLS=... APKG_AROS_HOST_TOOLS=... sh tools/build-ap
 - The host build needs a C99 compiler, make and zlib; the tests also need
   Python 3.11 or later and lhasa.
 
-## Version and build identity
+## Release number and build identity
 
-`engine/include/apkg_release.h` names the release (`0.9.0-rc1`). apkg prints
+`APKG_RELEASE` in
+[`engine/include/apkg_release.h`](../engine/include/apkg_release.h) is the
+release number of apkg and PkgManager, `1.0.0` for this release. It is the
+only place that names it: a release raises it in one commit, and nothing
+else changes it.
 
+The build passes `PKG_BUILD_ID`: the short git commit of the sources for
+the host Makefile and the x86_64 and Pi scripts, a hash of the sources for
+the PomAROS script, `unknown` when none is passed. apkg prints:
+
+```text
+apkg --version
+apkg 1.0.0
+
+apkg --version --details
+apkg 1.0.0 (apkg-fusion common engine, build <id>, contract 2)
 ```
-apkg 0.9.0-rc1 (apkg-fusion common engine, build <id>, contract 2)
-```
 
-and PkgManager shows the same release and build in its About window and
-`$VER`. The build id is the git commit of the sources for the host Makefile
-and the x86_64 and Pi scripts, and a hash of the sources for the PomAROS
-script. `apkg engine-info` is unchanged.
+`--version` is for people; `--version --details` adds the build and the
+contract, and is what a bug report needs. PkgManager shows the same release
+and build in its About window and `$VER`. `apkg engine-info` gives the
+release to the publishing portal as JSON.
 
-## Releases after the merge
+## Making a release
 
-- apkg 0.9 releases are published here, with a tag prefix of their own
-  (proposed: `apkg-v0.9.0-rc1`); arospkg 0.8.x keeps its `v0.8.x` tags and
-  apkg-pack its `apkg-pack-v*`. The 0.8 `apkg self-update` and PkgManager's
-  Update arospkg read `SHA256SUMS` of the release GitHub marks as latest and
-  take only files named `arospkg-<version>.<target>.zip`. A 0.9 release is
-  therefore never marked latest while 0.8 installations exist, and its
-  archives are named `apkg-<version>-r<N>-aros-<arch>-<abi>-<platform>`, so a
-  0.8 installation is never offered 0.9 by mistake.
-- A release raises `APKG_RELEASE` in one commit, builds every target from
-  that commit with `tools/build-apkg.sh`, and records the commit in the
-  release notes.
-- AROS Snapshots and the Distribution Kit build apkg from a commit of this
-  repository instead of apkg-fusion.
+1. Raise `APKG_RELEASE` in one commit, and write
+   `release/notes-<version>.md`.
+2. From that commit, with a clean tree, build `aros-v1` with
+   `tools/build-apkg.sh`, and the self-extracting program with
+   `tools/build-apkg-sfx.sh engine <x86_64-aros-gcc> <sdk> <output>`.
+3. Take `policy-apps.json` and `channels.json` from the `channel` branch of
+   arospkg-index, and make the archive:
+
+   ```sh
+   python3 tools/make-apkg-archive.py --apkg build/0.9/x86_64-aros-v1/apkg \
+       --pkgmanager build/0.9/x86_64-aros-v1/PkgManager \
+       --policy policy-apps.json --channels channels.json \
+       --catalogue-commit <channel commit> --sfx <sfx program> \
+       --revision 1 --out dist/
+   ```
+
+   It refuses programs not built from the current commit as `APKG_RELEASE`,
+   and uncommitted changes in `engine/`, `release/` or `tools/`. It writes
+   `apkg-<version>-r<N>-aros-x86_64-abiv1-pc.zip`, the `.run` and its
+   `.run.info` icon, `SHA256SUMS` and `BUILD.json`. The same inputs give
+   the same ZIP, byte for byte.
+4. Publish them as a GitHub release with the tag `apkg-v<version>`, and
+   record the commit in the release notes. A rebuild of the same sources
+   raises the revision (`-r2`), never the version.
+
+Tags: apkg 1.0 releases use `apkg-v<version>`; arospkg 0.8.x keeps its
+`v0.8.x` tags and apkg-pack its `apkg-pack-v*`.
+
+**Never mark an apkg release as latest on GitHub while arospkg 0.8
+installations exist.** The 0.8 `apkg self-update` and PkgManager's Update
+arospkg read `SHA256SUMS` of the release GitHub marks as latest and take
+only files named `arospkg-<version>.<target>.zip`. The `apkg-...` archive
+names keep a 0.8 installation from ever being offered apkg 1.0 by mistake;
+the latest mark must stay on the newest arospkg 0.8.x release.
+
+AROS Snapshots and the Distribution Kit build apkg from a commit of this
+repository; see
+[building apkg](https://github.com/tomaszstaniak/aros-snapshots/blob/main/docs/building-apkg.md)
+in AROS Snapshots.

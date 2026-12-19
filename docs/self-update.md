@@ -1,5 +1,7 @@
 # Updating arospkg
 
+For arospkg 0.8.x. apkg 1.0 is updated by running the Install of a newer archive, or with the system on a system that apkg manages; see [Update the system](../README.md#update-the-system).
+
 In the Shell:
 
 ```

@@ -1,6 +1,6 @@
 # Using arospkg
 
-Install programs with apkg in the Shell or PkgManager on the desktop, start them, keep them up to date and remove them. [Choose the archive for your CPU and ABI](../../README.md#downloads). This guide describes the stable **arospkg 0.8.8** and its commands. Mainline x86_64 ABIv1 and Raspberry Pi aarch64 ABIv1 builds remain experimental (i386 ABIv0 is no longer built; 0.7.8 is its last release); see the [release notes](../../release/notes-0.8.8.md). apkg 0.9, in development, has different commands and is not covered here; see [apkg 0.9: where it stands](../../README.md#apkg-09-where-it-stands).
+Install programs with apkg in the Shell or PkgManager on the desktop, start them, keep them up to date and remove them. [Choose the archive for your CPU and ABI](../../README.md#downloads). This guide describes **arospkg 0.8.8** and its commands, for ABIv11 distributions and the Raspberry Pi. Mainline x86_64 ABIv1 and Raspberry Pi aarch64 ABIv1 builds remain experimental (i386 ABIv0 is no longer built; 0.7.8 is its last release); see the [release notes](../../release/notes-0.8.8.md). On AROS x86_64 ABIv1, apkg 1.0 replaces it; its commands are different and the [front page](../../README.md#install) describes them. See [apkg 1.0 and arospkg 0.8](../../README.md#apkg-10-and-arospkg-08).
 
 ## Install apkg
 
