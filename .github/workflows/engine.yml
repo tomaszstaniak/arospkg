@@ -41,13 +41,13 @@ jobs:
         run: brew install lhasa netpbm
       - name: The host apkg says its release and build
         run: |
+          release=$(sed -n 's/^#define APKG_RELEASE "\(.*\)"$/\1/p' engine/include/apkg_release.h)
           sh tools/build-apkg.sh host | tee version.txt
-          grep -E '^apkg [0-9][^ ]* \(apkg-fusion common engine, build [0-9a-f]{7,}, contract 2\)$' version.txt
+          test "$(cat version.txt)" = "apkg $release"
+          engine/build/apkg --version --details | tee details.txt
+          grep -E "^apkg $release \(apkg-fusion common engine, build [0-9a-f]{7,}, contract 2\)$" details.txt
       # The suites of tools/build-apkg.sh test, one step each so every result
-      # shows. Known at d0e7329 (the apkg-fusion CI was red there too): on
-      # Linux one system-package test expects a case-insensitive host file
-      # system; the inherited suites (make test, run-host-tests.sh) refer to
-      # code that has since moved (atomic-aros.py, pkgmanager/demo.c).
+      # shows.
       - name: Common engine suites
         working-directory: engine
         run: make test-fusion
@@ -78,12 +78,9 @@ jobs:
           name: engine-logs-${{ matrix.os }}
           path: engine/build/*.log
 
-  # The publishing portal is a server, not part of AROS releases. Known at
-  # d0e7329: apkg engine-info says contract "1", the portal packager asks
-  # for "2" (and the portal's /health for "1"); an open question for the
-  # engine's contract, so this job does not decide the run.
+  # The publishing portal is a server, not part of AROS releases. It and its
+  # packager check the wire contract of apkg engine-info, which is 1.
   portal:
-    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
@@ -155,7 +152,8 @@ jobs:
         run: |
           AROS_V1_TC="$ROOT/toolchain" AROS_V1_SDK="$ROOT/sdk" OUT="$ROOT/out" sh tools/build-apkg.sh aros-v1
           build=$(git rev-parse --short HEAD)
-          grep -aq "apkg-fusion common engine, build $build" "$ROOT/out/PkgManager"
+          release=$(sed -n 's/^#define APKG_RELEASE "\(.*\)"$/\1/p' engine/include/apkg_release.h)
+          grep -aq "apkg $release, build $build" "$ROOT/out/PkgManager"
           grep -aq "apkg %s (apkg-fusion common engine, build %s, contract %u)" "$ROOT/out/apkg"
           grep -aq "$build" "$ROOT/out/apkg"
           (cd "$ROOT/out" && sha256sum apkg PkgManager | tee SHA256SUMS) >> "$GITHUB_STEP_SUMMARY"
