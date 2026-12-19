@@ -11,7 +11,10 @@
 #include "apkg_client.h"
 #include "internal.h"
 #include "pkg_fs.h"
+#include <dirent.h>
+#include <errno.h>
 #include <inttypes.h>
+#include <sys/stat.h>
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
@@ -59,6 +62,34 @@ static int contains(const char *dir, const char *path) {
     size_t n = strlen(dir);
     return n && !strncasecmp(dir, path, n) &&
            (!path[n] || path[n] == '/' || dir[n - 1] == ':' || dir[n - 1] == '/');
+}
+
+/* A refusal says why, once: an error a deeper call already set stays. */
+static apkg_status refuse(apkg_error **e, apkg_status code, const char *why,
+                          const char *subject) {
+    if (e && !*e)
+        ak_fail(e, code, why, subject);
+    return code;
+}
+
+static apkg_status offline_refusal(apkg_error **e, apkg_status code,
+                                   const char *root) {
+    if (code == APKG_UNSUPPORTED)
+        return refuse(e, code,
+                      "this root is the running system (SYS:); run system-boot "
+                      "from the boot environment, and do not label the "
+                      "installed volume SYS",
+                      root);
+    return refuse(e, code, "cannot lock the root and SYS: to compare them",
+                  root);
+}
+
+static apkg_status store_refusal(apkg_error **e, const char *store) {
+    return refuse(e, APKG_CONFLICT,
+                  "the Store in this update drawer is bound to a system at "
+                  "another path (Store/.apkg-owner); if the volume was "
+                  "renamed, give it its old name back",
+                  store);
 }
 
 static apkg_status matches(const char *path, const char *expected) {
@@ -117,12 +148,30 @@ static apkg_status inspect(staging *h, apkg_bytes policy) {
     return APKG_OK;
 }
 
+static apkg_status owner_refusal(staging *h, apkg_status code) {
+    if (code == APKG_STALE)
+        return refuse(h->error, code,
+                      "this update drawer belongs to another installation, "
+                      "such as one this system replaced; use an empty drawer, "
+                      "or clear this one with apkg system-discard",
+                      h->work);
+    if (code == APKG_IO)
+        return refuse(h->error, code,
+                      "cannot read the owner record (.apkg-stage-root) of "
+                      "this update drawer",
+                      h->work);
+    return code;
+}
+
 static apkg_status check_owner(staging *h) {
     char id[33];
     if (h->snapshot->view.identity_state != APKG_KNOWN)
-        return APKG_STALE;
+        return refuse(h->error, APKG_STALE,
+                      "this system has no recorded identity, so the update "
+                      "drawer cannot be matched to it",
+                      h->ctx->root);
     ak_tohex(h->snapshot->view.root_id.bytes, 16, id);
-    return matches(h->owner, id);
+    return owner_refusal(h, matches(h->owner, id));
 }
 
 static apkg_status recover(staging *h, apkg_bytes policy) {
@@ -157,6 +206,18 @@ static apkg_status selection(staging *h, apkg_channel *channel, char record[2048
     uint64_t index;
     char root[33], snapshot[65], descriptor[65], key[65];
     apkg_status code = ak_channel_snapshot_check(h->snapshot, channel);
+    if (code == APKG_STALE || code == APKG_CONFLICT)
+        return refuse(h->error, code,
+                      code == APKG_STALE
+                          ? "the channel copy in the update drawer is older "
+                            "than the channel this system already accepted; "
+                            "delete Pending in the drawer and stage the "
+                            "update again"
+                          : "the channel copy in the update drawer differs "
+                            "from the channel this system accepted at the "
+                            "same sequence; delete Pending in the drawer and "
+                            "stage the update again",
+                      h->mirror);
     if (!code)
         code = ak_mirror_candidate(channel, h->request->name, &index, h->error);
     if (!code)
@@ -167,17 +228,28 @@ static apkg_status selection(staging *h, apkg_channel *channel, char record[2048
     *current = comparison.state == APKG_CANDIDATE_CURRENT;
     if (!*current && comparison.state != APKG_CANDIDATE_NEWER &&
         comparison.state != APKG_CANDIDATE_NOT_INSTALLED)
-        return APKG_CONFLICT;
+        return refuse(h->error, APKG_CONFLICT,
+                      comparison.state == APKG_CANDIDATE_OLDER
+                          ? "the update drawer holds an older version than "
+                            "the installed one; delete Pending in the drawer"
+                          : "the update drawer holds a build that cannot "
+                            "replace the installed one (other content, "
+                            "author or system type)",
+                      h->request->name);
     code = ak_channel_metadata(h->ctx, channel, index, &p, h->error);
     if (code)
         return code;
     ak_tohex(p->key, 32, key);
     if (!ak_package_system(p))
-        code = APKG_UNSUPPORTED;
+        code = refuse(h->error, APKG_UNSUPPORTED,
+                      "this is not a system package", p->name);
     else if (ak_json_parse(h->snapshot->policy, strlen(h->snapshot->policy), &trust))
         code = APKG_INVALID;
     else if (!ak_policy_system(&trust, p->authority, key))
-        code = APKG_TRUST;
+        code = refuse(h->error, APKG_TRUST,
+                      "the root policy does not allow this author to update "
+                      "system files",
+                      p->name);
     if (!code) {
         *wanted = p->digest;
         ak_tohex(h->snapshot->view.root_id.bytes, 16, root);
@@ -229,8 +301,7 @@ static apkg_status handoff(staging *h, const char *endpoint, apkg_bytes policy) 
     int current = 0, pending, recovered = 0;
     apkg_status code;
     if (!endpoint && (code = offline(h->ctx->root)) != APKG_OK)
-        return ak_fail(h->error, code, "cannot establish an offline system root",
-                       h->ctx->root);
+        return offline_refusal(h->error, code, h->ctx->root);
     if (*h->out == APKG_SYSTEM_PENDING) {
         if (endpoint)
             return APKG_RECOVERY_REQUIRED;
@@ -264,7 +335,10 @@ static apkg_status handoff(staging *h, const char *endpoint, apkg_bytes policy) 
     if (!code && endpoint) {
         if (memcmp(mirrored.snapshot.bytes, apkg_channel_get(channel)->snapshot_digest.bytes, 32) ||
             memcmp(mirrored.descriptor.bytes, wanted.bytes, 32))
-            code = APKG_STALE;
+            code = refuse(h->error, APKG_STALE,
+                          "the channel changed while the update was copied; "
+                          "stage the update again",
+                          q->name);
         else if (current)
             *h->out = APKG_SYSTEM_CURRENT;
         else if (ak_fault(1401) || ak_sync_dir(h->work))
@@ -276,8 +350,23 @@ static apkg_status handoff(staging *h, const char *endpoint, apkg_bytes policy) 
         }
     } else if (!code) {
         code = matches(h->pending, record);
-        if (!code && !current)
+        if (code == APKG_STALE)
+            refuse(h->error, code,
+                   "the staged request no longer matches the update drawer "
+                   "(Pending or Mirror changed after staging, or another "
+                   "package was named); delete Pending in the drawer and "
+                   "stage the update again",
+                   h->pending);
+        if (!code && !current) {
             code = apply(h, channel, &wanted);
+            /* Say why when the store's binding is what refused. */
+            if (code == APKG_CONFLICT && h->error &&
+                ak_store_check(h->ctx->store, h->ctx->root) == APKG_CONFLICT) {
+                apkg_error_free(*h->error);
+                *h->error = NULL;
+                store_refusal(h->error, h->store);
+            }
+        }
         if (!code && (ak_fault(1403) || matches(h->pending, record) ||
                       unlink(h->pending) || ak_sync_dir(h->work))) {
             *h->out = APKG_SYSTEM_UNAVAILABLE;
@@ -340,7 +429,10 @@ static apkg_status run(const apkg_system_request *q, const char *endpoint,
     }
     if (contains(h.ctx->root, h.work) || contains(h.work, h.ctx->root) ||
         ak_http_url(h.work)) {
-        code = APKG_CONFLICT;
+        code = refuse(e, APKG_CONFLICT,
+                      "the update drawer must be outside the system root, "
+                      "and the root outside it",
+                      h.work);
         goto done;
     }
     if (ak_path(h.pending, h.work, "Pending") ||
@@ -376,6 +468,8 @@ static apkg_status run(const apkg_system_request *q, const char *endpoint,
             code = offline(h.ctx->root);
             if (!code)
                 *out = APKG_SYSTEM_IDLE;
+            else
+                offline_refusal(e, code, h.ctx->root);
             goto done;
         }
     }
@@ -388,7 +482,7 @@ static apkg_status run(const apkg_system_request *q, const char *endpoint,
             }
             code = publish(&h, h.owner, id);
         } else
-            code = matches(h.owner, id);
+            code = owner_refusal(&h, matches(h.owner, id));
         if (code)
             goto done;
     }
@@ -404,7 +498,9 @@ static apkg_status run(const apkg_system_request *q, const char *endpoint,
         goto done;
     if (strcmp(h.ctx->root, bound->root) || !ak_physical(h.ctx->anchor, &h.ctx->binding)) {
         apkg_close(bound);
-        code = APKG_STALE;
+        code = refuse(e, APKG_STALE,
+                      "the root changed while the command ran; repeat it",
+                      h.ctx->root);
         goto done;
     }
     apkg_close(h.ctx);
@@ -412,8 +508,11 @@ static apkg_status run(const apkg_system_request *q, const char *endpoint,
     code = inspect(&h, policy);
     if (!code && h.snapshot->view.identity_state == APKG_KNOWN)
         code = check_owner(&h);
-    if (!code && endpoint)
+    if (!code && endpoint) {
         code = ak_store_check(h.ctx->store, h.ctx->root);
+        if (code == APKG_CONFLICT)
+            store_refusal(e, h.store);
+    }
     if (!code)
         code = handoff(&h, endpoint, policy);
 done:
@@ -440,4 +539,247 @@ apkg_status apkg_client_system_stage(const apkg_system_request *q,
 apkg_status apkg_client_system_boot(const apkg_system_request *q, apkg_bytes policy,
                                      apkg_system_outcome *out, apkg_error **e) {
     return run(q, NULL, policy, out, e);
+}
+
+/* An update drawer left by an installation that this root replaced keeps
+ * its request, and every boot refuses it. Clear such a drawer only when its
+ * owner is provably another installation: an identity in .apkg-stage-root
+ * that is neither this root's nor one it carried before a renewal, and a
+ * store bound to this root's own path or to none. Only the entries the
+ * engine creates go; the owner record goes last, so an interrupted clear
+ * can be repeated. */
+static int stage_temp(const char *name) {
+    return !strncmp(name, ".stage-", 7);
+}
+
+/* 1 when the tree holds anything but drawers, 0 when it does not or is
+ * absent, -1 when it cannot be read. */
+static int holds_files(const char *path) {
+    struct stat st;
+    DIR *d;
+    struct dirent *entry;
+    char child[AK_PATH];
+    int found = 0;
+    if (lstat(path, &st))
+        return errno == ENOENT ? 0 : -1;
+    if (!S_ISDIR(st.st_mode))
+        return 1;
+    d = opendir(path);
+    if (!d)
+        return -1;
+    while (!found && (entry = readdir(d)))
+        if (strcmp(entry->d_name, ".") && strcmp(entry->d_name, ".."))
+            found = ak_path(child, path, entry->d_name) ? -1 : holds_files(child);
+    closedir(d);
+    return found;
+}
+
+static apkg_status clear(const char *work, const char *pending,
+                         const char *mirror, const char *store,
+                         const char *marker) {
+    DIR *d;
+    struct dirent *entry;
+    char path[AK_PATH];
+    int bad = 0;
+    if ((unlink(pending) && errno != ENOENT) || ak_remove_tree(mirror) ||
+        ak_remove_tree(store))
+        return APKG_IO;
+    d = opendir(work);
+    if (!d)
+        return APKG_IO;
+    while ((entry = readdir(d)))
+        if (stage_temp(entry->d_name) &&
+            (ak_path(path, work, entry->d_name) || unlink(path)))
+            bad = 1;
+    closedir(d);
+    if (bad || ak_sync_dir(work) || unlink(marker) || ak_sync_dir(work))
+        return APKG_IO;
+    return APKG_OK;
+}
+
+apkg_status ak_system_discard(const char *root, const char *given,
+                              char owner[33], apkg_error **e) {
+    apkg_open_options options = {0};
+    apkg_ctx *ctx = NULL;
+    apkg_snapshot *s = NULL;
+    ak_lineage lineage = {0};
+    char work[AK_PATH], marker[AK_PATH], pending[AK_PATH], mirror[AK_PATH],
+        store[AK_PATH], bound[AK_PATH], id[33];
+    unsigned char *bytes = NULL;
+    size_t n = 0;
+    void *lock = NULL;
+    int busy = 0, has;
+    apkg_status code;
+    if (e)
+        *e = NULL;
+    if (!owner)
+        return APKG_INVALID;
+    owner[0] = 0;
+    if (!root || !given || !*given)
+        return APKG_INVALID;
+    options.contract_version = APKG_CONTRACT_VERSION;
+    options.struct_size = sizeof options;
+    options.root = (apkg_text){root, strlen(root)};
+    options.mode = APKG_READ;
+    code = apkg_open(&options, &ctx, e);
+    if (!code)
+        code = apkg_snapshot_read(ctx, &s, e);
+    if (code)
+        goto done;
+    if (s->view.state == APKG_ROOT_PENDING) {
+        code = refuse(e, APKG_RECOVERY_REQUIRED,
+                      "an interrupted operation on this system must finish "
+                      "first; run system-boot or apkg recover",
+                      ctx->root);
+        goto done;
+    }
+    if (s->view.state != APKG_ROOT_READY ||
+        s->view.identity_state != APKG_KNOWN) {
+        code = refuse(e, APKG_POLICY,
+                      "expected a managed system root with a recorded identity",
+                      ctx->root);
+        goto done;
+    }
+    ak_tohex(s->view.root_id.bytes, 16, id);
+    if (pkg_fs_path_is_link(given) != 0 ||
+        pkg_fs_canonical_dir(given, work, sizeof work)) {
+        code = refuse(e, APKG_NOT_FOUND, "no such update drawer", given);
+        goto done;
+    }
+    if (contains(ctx->root, work) || contains(work, ctx->root)) {
+        code = refuse(e, APKG_CONFLICT,
+                      "the update drawer must be outside the system root, "
+                      "and the root outside it",
+                      work);
+        goto done;
+    }
+    if (ak_path(marker, work, ".apkg-stage-root") ||
+        ak_path(pending, work, "Pending") || ak_path(mirror, work, "Mirror") ||
+        ak_path(store, work, "Store") || ak_path(bound, store, ".apkg-owner")) {
+        code = APKG_LIMIT;
+        goto done;
+    }
+#ifdef __AROS__
+    lock = pkg_fs_lock_root(work, &busy);
+#else
+    lock = pkg_fs_lock_dir(work);
+#endif
+    if (!lock) {
+        code = busy ? refuse(e, APKG_BUSY,
+                             "another stage or boot command holds this work "
+                             "drawer; let it finish, then repeat this one",
+                             work)
+                    : APKG_IO;
+        goto done;
+    }
+    if (pkg_fs_path_is_link(marker) != 0 || pkg_fs_path_is_link(pending) != 0 ||
+        pkg_fs_path_is_link(mirror) != 0 || pkg_fs_path_is_link(store) != 0) {
+        code = refuse(e, APKG_CONFLICT,
+                      "the update drawer holds a link; it is left as it is",
+                      work);
+        goto done;
+    }
+    has = ak_exists(marker);
+    if (has < 0) {
+        code = APKG_IO;
+        goto done;
+    }
+    if (!has) {
+        if (ak_exists(pending) || ak_exists(mirror) || ak_exists(store))
+            code = refuse(e, APKG_CONFLICT,
+                          "cannot tell which installation this update drawer "
+                          "belongs to (no .apkg-stage-root); it is left as it is",
+                          work);
+        goto done; /* nothing of the engine's to clear */
+    }
+    if (ak_read(marker, &bytes, &n, 64)) {
+        code = refuse(e, APKG_IO,
+                      "cannot read the owner record of this update drawer",
+                      marker);
+        goto done;
+    }
+    int valid = n == 32;
+    for (size_t i = 0; valid && i < n; i++)
+        valid = (bytes[i] >= '0' && bytes[i] <= '9') ||
+                (bytes[i] >= 'a' && bytes[i] <= 'f');
+    if (!valid) {
+        code = refuse(e, APKG_CONFLICT,
+                      "cannot tell which installation this update drawer "
+                      "belongs to (.apkg-stage-root is damaged); it is left "
+                      "as it is",
+                      marker);
+        goto done;
+    }
+    memcpy(owner, bytes, 32);
+    owner[32] = 0;
+    if (!strcmp(owner, id)) {
+        code = refuse(e, APKG_CONFLICT,
+                      "this update drawer belongs to this system; run "
+                      "system-boot to apply its request",
+                      work);
+        goto done;
+    }
+    code = ak_lineage_read(ctx, s, &lineage);
+    if (code)
+        goto done;
+    if (ak_lineage_has(&lineage, owner)) {
+        code = refuse(e, APKG_CONFLICT,
+                      "this update drawer belongs to this system under its "
+                      "earlier identity; bind it with apkg root-renew ROOT "
+                      "--stage-work WORK",
+                      work);
+        goto done;
+    }
+    /* A store bound to another path may still serve an installation there. */
+    free(bytes);
+    bytes = NULL;
+    has = ak_exists(bound);
+    if (has < 0 || (has && ak_read(bound, &bytes, &n, AK_PATH))) {
+        code = APKG_IO;
+        goto done;
+    }
+    if (has && (n != strlen(ctx->root) ||
+#ifdef __AROS__
+                strncasecmp((const char *)bytes, ctx->root, n)
+#else
+                memcmp(bytes, ctx->root, n)
+#endif
+                )) {
+        code = refuse(e, APKG_CONFLICT,
+                      "the installation that owns this update drawer was at "
+                      "another path and may still use it; check that it is "
+                      "gone, then delete the drawer by hand",
+                      store);
+        goto done;
+    }
+    /* An unbound store holds bytes only if an earlier engine left them
+     * there; whose they are cannot be told, so they stay. */
+    if (!has && (has = holds_files(store)) != 0) {
+        code = has < 0 ? APKG_IO
+                       : refuse(e, APKG_CONFLICT,
+                                "the Store in this update drawer holds files "
+                                "but no owner record (.apkg-owner); it is "
+                                "left as it is",
+                                store);
+        goto done;
+    }
+    code = clear(work, pending, mirror, store, marker);
+    if (code)
+        refuse(e, code,
+               "cannot remove all of the update drawer's contents; repeat "
+               "the command",
+               work);
+done:
+    if (lock) {
+#ifdef __AROS__
+        pkg_fs_unlock_root(lock);
+#else
+        pkg_fs_unlock_dir(lock);
+#endif
+    }
+    free(bytes);
+    ak_lineage_free(&lineage);
+    apkg_snapshot_free(s);
+    apkg_close(ctx);
+    return code;
 }

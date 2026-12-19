@@ -509,6 +509,10 @@ apkg_status ak_lineage_read(apkg_ctx *, const apkg_snapshot *, ak_lineage *);
 int ak_lineage_has(const ak_lineage *, const char *);
 void ak_lineage_free(ak_lineage *);
 apkg_status ak_root_renew_command(int, char **);
+/* Clears an update drawer that provably belongs to another installation
+ * (staging.c); owner receives that installation's identity. */
+apkg_status ak_system_discard(const char *root, const char *work,
+                              char owner[33], apkg_error **);
 /* As above; root_id (32 lowercase hex digits) is given only for
  * APKG_PLAN_ROOT_RENEW and replaces the root's identity. */
 apkg_status ak_plan_state(apkg_ctx *, const apkg_snapshot *, const char *,

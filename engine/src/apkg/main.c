@@ -45,6 +45,40 @@ static void report(apkg_status code, apkg_result *result, apkg_error *error) {
                apkg_result_get(result)->record.data);
 }
 static int approve_all(void *user, const apkg_plan *plan, const char *text);
+/* system-boot --progress: one line on stderr for every 5 percent of the
+ * files placed or recovered. Only the observer prints; the placement and
+ * its results are the same with or without it. */
+typedef struct {
+    apkg_phase phase;
+    uint64_t total, step;
+} boot_progress;
+static apkg_event_action boot_progress_event(void *user, const apkg_event *ev) {
+    boot_progress *p = user;
+    if (ev->kind != APKG_EVENT_PROGRESS || ev->total.state != APKG_KNOWN ||
+        !ev->total.value || ev->unit.size != 5 ||
+        memcmp(ev->unit.data, "files", 5))
+        return APKG_CONTINUE;
+    uint64_t step = ev->completed >= ev->total.value
+                        ? 20
+                        : ev->completed / (ev->total.value / 20 + 1);
+    if (ev->phase != p->phase || ev->total.value != p->total ||
+        step < p->step) {
+        p->phase = ev->phase;
+        p->total = ev->total.value;
+        p->step = 0;
+        if (!ev->completed)
+            return APKG_CONTINUE;
+    }
+    if (step == p->step && ev->completed)
+        return APKG_CONTINUE;
+    p->step = step;
+    fprintf(stderr, "%s files: %llu of %llu\n",
+            ev->phase == APKG_PHASE_RECOVER ? "Recovering" : "Placing",
+            (unsigned long long)ev->completed,
+            (unsigned long long)ev->total.value);
+    fflush(stderr);
+    return APKG_CONTINUE;
+}
 static apkg_status request(apkg_client_action action, const char *root,
                            const char *argument, const char *pool,
                            int recommendations, int takeover,
@@ -119,6 +153,27 @@ static int apkg_main(int argc, char **argv) {
     char *text = NULL;
     const char *confirmation = NULL;
     int initialize_yes = 0;
+    if (argc > 1 && !strcmp(argv[1], "system-discard")) {
+        char owner[33];
+        if (argc != 5 || strcmp(argv[4], "--yes")) {
+            fputs("Usage: apkg system-discard ROOT WORK --yes\n"
+                  "Clears an update drawer that belongs to another "
+                  "installation, such as one this system replaced.\n",
+                  stderr);
+            return APKG_INVALID;
+        }
+        code = ak_system_discard(argv[2], argv[3], owner, &e);
+        report_error(e);
+        if (!code && *owner)
+            printf("Cleared the update drawer of installation %s: %s\n",
+                   owner, argv[3]);
+        else if (!code)
+            printf("The update drawer holds nothing to discard: %s\n",
+                   argv[3]);
+        printf("status=%d\n", (int)code);
+        apkg_error_free(e);
+        return (int)code;
+    }
     if (argc > 1 && (!strcmp(argv[1], "system-stage") ||
                      !strcmp(argv[1], "system-boot"))) {
         static const char *const states[] = {
@@ -126,6 +181,11 @@ static int apkg_main(int argc, char **argv) {
             "current", "idle", "applied", "recovered"};
         int stage = !strcmp(argv[1], "system-stage");
         apkg_system_outcome outcome = APKG_SYSTEM_UNAVAILABLE;
+        boot_progress shown = {APKG_PHASE_CHECK, 0, 0};
+        apkg_observer observer = {boot_progress_event, &shown, NULL};
+        int progress = !stage && argc > 2 && !strcmp(argv[argc - 1], "--progress");
+        if (progress)
+            argc--;
         /* The short forms take channel, package and endpoint from the
          * root's system source (system-source). */
         static char endpoint[AK_PATH], channel[33], package[128];
@@ -157,12 +217,13 @@ static int apkg_main(int argc, char **argv) {
             (!stage && (argc != 9 || strcmp(argv[6], "--policy") ||
                         strcmp(argv[8], "--yes")))) {
             fputs("Usage: apkg system-stage ROOT WORK [CHANNEL-ID NAME ENDPOINT]\n"
-                  "       apkg system-boot ROOT WORK [CHANNEL-ID NAME] --policy FILE --yes\n",
+                  "       apkg system-boot ROOT WORK [CHANNEL-ID NAME] --policy FILE --yes [--progress]\n",
                   stderr);
             return APKG_INVALID;
         }
         apkg_system_request q = {APKG_CONTRACT_VERSION, sizeof q, argv[2],
-                                  argv[3], argv[4], argv[5], NULL};
+                                  argv[3], argv[4], argv[5],
+                                  progress ? &observer : NULL};
         if (stage)
             code = apkg_client_system_stage(&q, argv[6], &outcome, &e);
         else if (ak_read(argv[7], &policy, &size, AK_MAX))
@@ -248,7 +309,8 @@ static int apkg_main(int argc, char **argv) {
             "CHANNEL-ID NAME --policy FILE [--target TARGET] [--takeover] [--repair] "
             "[--yes | --confirm DIGEST]\nchannel-mirror ROOT ENDPOINT CHANNEL-ID "
             "NAME DIRECTORY\nsystem-stage ROOT WORK [CHANNEL-ID NAME ENDPOINT]\n"
-            "system-boot ROOT WORK [CHANNEL-ID NAME] --policy FILE --yes\n"
+            "system-boot ROOT WORK [CHANNEL-ID NAME] --policy FILE --yes [--progress]\n"
+            "system-discard ROOT WORK --yes\n"
             "channel-accept ROOT ENDPOINT "
             "CHANNEL-ID [--confirm DIGEST]\nself-update ROOT ENDPOINT "
             "CHANNEL-ID EXECUTABLE [--check] [--confirm DIGEST]\npolicy ROOT "

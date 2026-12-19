@@ -248,12 +248,17 @@ class Staging(unittest.TestCase):
         self.policy.write_bytes(grant(channel=True))
         record = self.pending.read_bytes()
         self.pending.write_bytes(record[:-1])
-        self.assertEqual(self.boot().returncode, 8)
+        changed = self.boot()
+        self.assertEqual(changed.returncode, 8)
+        self.assertIn('system=refused', changed.stdout.splitlines())
+        self.assertIn('no longer matches', changed.stderr)
         self.pending.write_bytes(record)
         self.publish('3.0')
         self.ok(cli('channel-mirror', self.root, self.channel, CHANNEL, NAME,
                     self.work / 'Mirror'))
-        self.assertEqual(self.boot().returncode, 8)
+        changed = self.boot()
+        self.assertEqual(changed.returncode, 8)
+        self.assertIn('no longer matches', changed.stderr)
         self.assertEqual(self.state.read_bytes(), self.before)
         self.assertEqual(self.pending.read_bytes(), record)
 
@@ -286,6 +291,142 @@ class Staging(unittest.TestCase):
         self.assertFalse(self.pending.exists())
         self.assertEqual(self.state.read_bytes(), self.before)
 
+
+    def replace_root(self):
+        """A new installation on the same path: a fresh root, a new identity."""
+        shutil.rmtree(self.root)
+        self.root.mkdir()
+        self.ok(cli('channel-update', self.root, self.channel, CHANNEL, NAME,
+                    '--target', TARGET, '--policy', self.policy, '--yes'))
+
+    def test_drawer_of_a_replaced_installation(self):
+        # The drawer's Store is bound to the root path by a first update.
+        self.ok(self.stage(), 'staged')
+        self.ok(self.boot(), 'applied')
+        self.publish('3.0')
+        self.ok(self.stage(), 'staged')
+        old = (self.work / '.apkg-stage-root').read_text()
+        self.replace_root()
+        # Boot refuses the old request every time and says why.
+        for _ in range(2):
+            result = self.boot()
+            self.assertEqual(result.returncode, 8)
+            self.assertIn('system=refused', result.stdout.splitlines())
+            self.assertIn('belongs to another installation', result.stderr)
+            self.assertTrue(self.pending.exists())
+        self.assertEqual(self.stage().returncode, 8)
+        # Discarding needs --yes and removes only what the engine put there.
+        (self.work / 'notes').write_text('mine')
+        self.assertEqual(cli('system-discard', self.root, self.work).returncode, 1)
+        self.assertTrue(self.pending.exists())
+        result = cli('system-discard', self.root, self.work, '--yes')
+        self.ok(result)
+        self.assertIn(old, result.stdout)
+        self.assertEqual(sorted(p.name for p in self.work.iterdir()), ['notes'])
+        result = cli('system-discard', self.root, self.work, '--yes')
+        self.ok(result)
+        self.assertIn('nothing to discard', result.stdout)
+        self.ok(self.boot(), 'idle')
+        self.publish('4.0')
+        self.ok(self.stage(), 'staged')
+        self.ok(self.boot(), 'applied')
+        self.assertEqual((self.root / 'C/Copy').read_text(), '4.0')
+
+    def test_discard_refuses_a_drawer_it_cannot_prove_foreign(self):
+        marker = self.work / '.apkg-stage-root'
+        self.ok(self.stage(), 'staged')
+
+        def refused(*expect):
+            before = {p.name for p in self.work.iterdir()}
+            result = cli('system-discard', self.root, self.work, '--yes')
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            for text in expect:
+                self.assertIn(text, result.stderr)
+            self.assertEqual({p.name for p in self.work.iterdir()}, before)
+            self.assertTrue(self.pending.exists())
+
+        # This system's own drawer.
+        refused('belongs to this system')
+        own = marker.read_text()
+        # No owner record, or one that is not an identity.
+        marker.unlink()
+        refused('cannot tell which installation')
+        marker.write_text('not an identity')
+        refused('cannot tell which installation')
+        # Another installation that still exists at another path.
+        other, work = self.d / 'other', self.d / 'other-work'
+        other.mkdir()
+        work.mkdir()
+        self.ok(cli('channel-update', other, self.channel, CHANNEL, NAME,
+                    '--target', TARGET, '--policy', self.policy, '--yes'))
+        self.publish('3.0')
+        self.ok(cli('system-stage', other, work, CHANNEL, NAME, self.channel), 'staged')
+        self.ok(cli('system-boot', other, work, CHANNEL, NAME,
+                    '--policy', self.policy, '--yes'), 'applied')
+        self.publish('4.0')
+        self.ok(cli('system-stage', other, work, CHANNEL, NAME, self.channel), 'staged')
+        result = cli('system-discard', self.root, work, '--yes')
+        self.assertEqual(result.returncode, 14)
+        self.assertIn('still', result.stderr)
+        self.assertTrue((work / 'Pending').exists())
+        # The root must not be in the middle of an operation.
+        marker.write_text(own)
+        self.crash(203)
+        result = cli('system-discard', self.root, self.work, '--yes')
+        self.assertEqual(result.returncode, 9)
+        self.assertTrue(self.pending.exists())
+        self.ok(self.boot(), 'recovered')
+
+    def test_discard_refuses_the_drawer_of_an_earlier_identity(self):
+        self.ok(self.stage(), 'staged')
+        self.ok(self.boot(), 'applied')
+        self.ok(renew(self.root, '--yes'))
+        before = sorted(p.name for p in self.work.iterdir())
+        result = cli('system-discard', self.root, self.work, '--yes')
+        self.assertEqual(result.returncode, 14)
+        self.assertIn('earlier identity', result.stderr)
+        self.assertEqual(sorted(p.name for p in self.work.iterdir()), before)
+
+    def test_renamed_root_refuses_until_its_name_returns(self):
+        # The drawer's Store records the root's path; a renamed root (a
+        # relabelled volume on AROS) is refused, never changed.
+        self.ok(self.stage(), 'staged')
+        self.ok(self.boot(), 'applied')
+        self.publish('3.0')
+        self.ok(self.stage(), 'staged')
+        renamed = self.d / 'renamed'
+        self.root.rename(renamed)
+        state = (renamed / '.apkg/state').read_bytes()
+        result = cli('system-boot', renamed, self.work, CHANNEL, NAME,
+                     '--policy', self.policy, '--yes')
+        self.assertEqual(result.returncode, 14)
+        self.assertIn('system=refused', result.stdout.splitlines())
+        self.assertIn('if the volume was renamed', result.stderr)
+        self.assertEqual((renamed / '.apkg/state').read_bytes(), state)
+        self.assertTrue(self.pending.exists())
+        self.ok(cli('verify', renamed, NAME, '--store', self.work / 'Store'))
+        renamed.rename(self.root)
+        self.ok(self.boot(), 'applied')
+        self.assertEqual((self.root / 'C/Copy').read_text(), '3.0')
+
+    def test_progress_lines_only_when_asked(self):
+        self.ok(self.stage(), 'staged')
+        result = cli('system-boot', self.root, self.work, CHANNEL, NAME,
+                     '--policy', self.policy, '--yes', '--progress')
+        self.ok(result, 'applied')
+        self.assertEqual(result.stdout.splitlines(), ['system=applied', 'status=0'])
+        lines = result.stderr.splitlines()
+        self.assertTrue(lines, result.stderr)
+        self.assertTrue(all(line.startswith('Placing files: ') for line in lines), lines)
+        self.assertTrue(lines[-1].endswith(' of ' + lines[-1].split()[-1]))
+        done, total = lines[-1].split()[2], lines[-1].split()[-1]
+        self.assertEqual(done, total)
+        self.updated()
+        self.publish('3.0')
+        self.ok(self.stage(), 'staged')
+        quiet = self.boot()
+        self.ok(quiet, 'applied')
+        self.assertEqual(quiet.stderr, '')
 
 if __name__ == '__main__':
     unittest.main()
