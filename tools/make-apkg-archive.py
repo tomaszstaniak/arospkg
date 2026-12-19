@@ -29,10 +29,10 @@ TARGET = 'x86_64-aros-v1-native'
 APPS_AUTHORITY = 'fe83988c3db200517210a82e2ff40055'
 SYSTEM_AUTHORITY = '7321350c9d455e36f08f2ee464247a04'
 CHANNEL = '091dcba5ce29888f9f28970319dac1df'
-# Where AROS Packages is fetched from, without the target. The stable
-# address is https://apkg.cc/packages (the server redirects it to the
-# GitHub copy); --packages-base picks it once that redirect answers.
-PACKAGES_BASE = 'https://raw.githubusercontent.com/tomaszstaniak/arospkg-index/channel'
+# Where AROS Packages is fetched from, without the target: the stable
+# address, which the server redirects to the published channel branch of
+# arospkg-index on GitHub.
+PACKAGES_BASE = 'https://apkg.cc/packages'
 TEMPORARY_HOSTS = ('on-forge.com',)
 
 
