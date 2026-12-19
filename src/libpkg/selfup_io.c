@@ -1426,7 +1426,7 @@ pkg_status su_restart_pkgmanager(const su_restart *rs, pkg_err *e)
         BOOL ok;
         if (!WorkbenchBase) return pkg_fail(e, PKG_E_LAUNCH, "there is no desktop to start it with", "", rs->program);
         /* Neither this process's home drawer (the installation) nor its
-           current directory may be handed on (~/Work/AROS/CLAUDE.md). */
+           current directory may be handed on. */
         t = Lock((CONST_STRPTR)(u_exists("T:") ? "T:" : "RAM:"), SHARED_LOCK);
         home = me->pr_HomeDir; me->pr_HomeDir = BNULL;
         if (t) old = CurrentDir(t);
@@ -1454,7 +1454,7 @@ pkg_status su_restart_pkgmanager(const su_restart *rs, pkg_err *e)
         in = Open((CONST_STRPTR)"NIL:", MODE_OLDFILE);
         out = Open((CONST_STRPTR)"NIL:", MODE_NEWFILE);
         /* The new process would get a copy of this one's home drawer and
-           keep it locked for as long as it runs (~/Work/AROS/CLAUDE.md). */
+           keep it locked for as long as it runs. */
         home = me->pr_HomeDir; me->pr_HomeDir = BNULL;
         old = CurrentDir(wd);
         rc = SystemTags((CONST_STRPTR)cmd, SYS_Input, (IPTR)in, SYS_Output, (IPTR)out, SYS_Asynch, TRUE,

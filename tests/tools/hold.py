@@ -2,7 +2,7 @@
 import os, sys, time, subprocess
 os.environ["AROS_QEMU_QMP"] = "/tmp/aros-onetest-qmp.sock"
 os.environ["AROS_QEMU_MONITOR"] = "/tmp/aros-onetest-monitor.sock"
-sys.path.insert(0, "/Users/tumash/Work/AROS/tools")
+sys.path.insert(0, os.environ.get("AROS_POOL_TOOLS", "tools"))
 import vmctl
 vm = vmctl.VM()
 x, y = int(sys.argv[1]), int(sys.argv[2])

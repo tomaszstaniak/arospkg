@@ -1647,7 +1647,7 @@ static int su_output(const char *cmd, char *out, size_t n)
     if (!(o = Open((CONST_STRPTR)file, MODE_NEWFILE))) return -1;
     if (!(in = Open((CONST_STRPTR)"NIL:", MODE_OLDFILE))) { Close(o); return -1; }
     /* Even a command that ends at once keeps a copy of the caller's home
-       drawer locked until a reboot (~/Work/AROS/CLAUDE.md): this window's
+       drawer locked until a reboot: this window's
        drawer is the one about to be replaced. */
     td = Lock((CONST_STRPTR)(u_exists("T:") ? "T:" : "RAM:"), SHARED_LOCK);
     home = me->pr_HomeDir; me->pr_HomeDir = BNULL;

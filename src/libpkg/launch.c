@@ -488,7 +488,7 @@ pkg_status pkg_run(pkg_ctx *c, const char *what, const char *const *args, int na
            a handle not in write mode then loses whatever is buffered at the
            next Flush: with apkg's output redirected to a file, the
            program's lines and apkg's own report after it came out empty
-           (~/Work/AROS/CLAUDE.md). Flushing ours and writing nothing first
+           (an AROS behaviour). Flushing ours and writing nothing first
            puts the handle in write mode for both, before and after. */
         if (flags & PKG_RUN_WAIT) { fflush(stdout); FPuts(Output(), (CONST_STRPTR)""); Flush(Output()); }
         old = CurrentDir(wd);

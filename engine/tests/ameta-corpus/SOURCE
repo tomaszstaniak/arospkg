@@ -1,0 +1,4 @@
+The reference cases of the .ameta format, copied at specification revision
+7fba511 from the format's maintained corpus. The layout of a case is
+described in this corpus's README.md. Refresh the copy when the format
+changes; tests/test_ameta.c runs every case.

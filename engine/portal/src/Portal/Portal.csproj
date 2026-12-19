@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+
+
+  <!-- The footer says which portal this is: build number (commits), commit, build time. -->
+  <PropertyGroup><Version>1.0.0</Version></PropertyGroup>
+  <Target Name="StampBuild" BeforeTargets="GetAssemblyAttributes">
+    <Exec Command="git rev-parse --short HEAD" ConsoleToMSBuild="true" ContinueOnError="true" StandardOutputImportance="low" IgnoreExitCode="true"><Output TaskParameter="ConsoleOutput" PropertyName="GitCommit" /></Exec>
+    <Exec Command="git rev-list --count HEAD" ConsoleToMSBuild="true" ContinueOnError="true" StandardOutputImportance="low" IgnoreExitCode="true"><Output TaskParameter="ConsoleOutput" PropertyName="GitCount" /></Exec>
+    <ItemGroup>
+      <AssemblyMetadata Include="Commit" Value="$(GitCommit)" />
+      <AssemblyMetadata Include="Build" Value="$(GitCount)" />
+      <AssemblyMetadata Include="Built" Value="$([System.DateTime]::UtcNow.ToString('yyyy-MM-dd HH:mm'))" />
+    </ItemGroup>
+  </Target>
+</Project>

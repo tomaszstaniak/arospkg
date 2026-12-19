@@ -4,8 +4,8 @@
 # working because mainline is where the platform fixes land, but it does not
 # gate a release.
 set -e
-TC=${TC:-/Volumes/arosmain/toolchain-mainline}
-SDK=${SDK:-/Volumes/arosmain/build/bin/pc-x86_64/AROS/Developer}
+TC=${TC:?set TC (see the comments above)}
+SDK=${SDK:?set SDK (see the comments above)}
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=${OUT:-$HERE/../apkg-mainline}
 

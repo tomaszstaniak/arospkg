@@ -36,6 +36,7 @@ a manifest asserts that a human made it with this scan in front of them.
 """
 
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -48,7 +49,7 @@ ALWAYS_PRESENT = {
 }
 
 LIB_RE = re.compile(rb"[A-Za-z0-9_.-]+\.library")
-DEFAULT_SDK_LIBS = "/Volumes/arosmain/build/bin/pc-x86_64/AROS/Libs"
+DEFAULT_SDK_LIBS = os.environ.get("AROS_SDK_LIBS", "")
 
 
 def base_libraries(libs_dir):

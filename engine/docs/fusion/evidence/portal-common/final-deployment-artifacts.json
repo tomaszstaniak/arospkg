@@ -1,0 +1,31 @@
+{
+  "artifacts": [
+    {
+      "id": 13024761028,
+      "name": "portal-rehearsal-macos-latest",
+      "url": "https://github.com/pomaros/apkg-fusion/actions/runs/41153886332/artifacts/13024761028",
+      "zip_digest": "sha256:947da7163d919a54852f39f846fe8e1eae7b0e18247795b430163705d6d0e162"
+    },
+    {
+      "id": 13024751023,
+      "name": "portal-deployment-macos-latest",
+      "url": "https://github.com/pomaros/apkg-fusion/actions/runs/41153886332/artifacts/13024751023",
+      "zip_digest": "sha256:1a3c9db566c9cbc74393792fdcceeb3033e9bb7805a80e94693cd212ecf66e53"
+    },
+    {
+      "id": 13024671059,
+      "name": "portal-deployment-ubuntu-latest",
+      "url": "https://github.com/pomaros/apkg-fusion/actions/runs/41153886332/artifacts/13024671059",
+      "zip_digest": "sha256:31f792ba4ea426beefd849f1ba0f7b16a8f03b7af5666a153653aba52c1b2954"
+    },
+    {
+      "id": 13024326866,
+      "name": "portal-rehearsal-ubuntu-latest",
+      "url": "https://github.com/pomaros/apkg-fusion/actions/runs/41153886332/artifacts/13024326866",
+      "zip_digest": "sha256:fb751846ea1b90c1dd1cd070ffd07e73eb838ffbdbeff94940c71438d8ed7e68"
+    }
+  ],
+  "run_url": "https://github.com/pomaros/apkg-fusion/actions/runs/41153886332",
+  "source_revision": "cd5c2044f52afc9e65d30654e8897a9a8d596f39",
+  "validation": "Both portal CI jobs passed. Downloaded ZIP hashes, archive types, all 25 packaged file hashes, executable permissions and manifest/receipt/source bindings verified. No server Python dependency."
+}

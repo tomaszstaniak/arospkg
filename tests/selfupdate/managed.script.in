@@ -131,7 +131,7 @@ Assign SUMR: REMOVE
 ; ---- A2: a copy that could belong to two installations: the package in
 ; the root in use, and the drawer a running PkgManager announces. Never
 ; guessed: refused in a script, until --drawer or --apkg-only says.
-; Run drops the quotes of a path with spaces (~/Work/AROS/CLAUDE.md): an assign.
+; Run drops the quotes of a path with spaces: an assign.
 Assign SUOLD: "$OLD"
 Run >NIL: SUOLD:PkgManager --root "SYS:SUT/No Root"
 Wait 20

@@ -3,9 +3,9 @@
 # packages yet. zlib is compiled from the sources the i386 build fetched,
 # because that SDK has zlib.h but no library.
 set -e
-TC=${TC:-/Volumes/arosabiv0/toolchain-abiv0-i386}
-SDK=${SDK:-/Volumes/arosabiv0/pc-i386/bin/pc-i386/AROS/Development}
-ZSRC=${ZSRC:-/Volumes/arosabiv0/pc-i386/bin/pc-i386/Ports/zlib/zlib-1.2.13}
+TC=${TC:?set TC (see the comments above)}
+SDK=${SDK:?set SDK (see the comments above)}
+ZSRC=${ZSRC:?set ZSRC (see the comments above)}
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=${OUT:-$HERE/../apkg-i386}
 

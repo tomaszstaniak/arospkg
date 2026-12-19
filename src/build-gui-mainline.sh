@@ -4,11 +4,11 @@
 # mainline C library are in the SDK; see build-mainline.sh for what else
 # differs between the two ABIs). Additional; does not gate a release.
 set -e
-TC=${TC:-/Volumes/arosmain/toolchain-mainline}
-SDK=${SDK:-/Volumes/arosmain/build/bin/pc-x86_64/AROS/Developer}
+TC=${TC:?set TC (see the comments above)}
+SDK=${SDK:?set SDK (see the comments above)}
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=${OUT:-$HERE/../PkgManager-mainline}
-[ -x "$TC/x86_64-aros-gcc" ] || { echo "no mainline toolchain at $TC (mount /Volumes/arosmain)"; exit 1; }
+[ -x "$TC/x86_64-aros-gcc" ] || { echo "no mainline toolchain at $TC"; exit 1; }
 
 CC="$TC/x86_64-aros-gcc"; AR="$TC/x86_64-aros-ar"; TAG=abiv1-x86_64; ENTROPY=getentropy
 . "$HERE/tls/tls.sh"
