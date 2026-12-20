@@ -550,7 +550,7 @@ the old spelling is left in place, unowned.
 |---|---|
 | Descriptor, state record, plan record, verification report | each within `min(max_object_bytes, max_memory_bytes / 8)`: 16 MiB, the object ceiling, with default budgets: at about 300 bytes a listed file in the plan, some 55,000 files in the system packages of one root, and about half that in a bundle, whose plan also carries the observed tree |
 | Tokens of one canonical object | 1,048,576, and no more than half of `max_memory_bytes` holds at 16 bytes each: `APKG_LIMIT` beyond |
-| Channel snapshot (`channel.json`) | the context's object limit, 16 MiB by default; it embeds the full descriptor of every retained build, about 250 bytes and 13 tokens per listed file |
+| Channel snapshot (`channel.json`) | the context's object limit, 16 MiB by default; it embeds the full descriptor of every retained build, about 250 bytes and 13 tokens per listed file; the publisher [retires old builds](channels.md#retiring-old-builds) with `--keep` |
 | Payload of one package | 2,147,483,647 bytes (PKG/1) |
 | Path | 4,095 bytes, 32 components, [payload path](serialization.md#payload-paths) |
 
