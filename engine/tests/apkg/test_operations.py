@@ -98,7 +98,7 @@ class Rollback(unittest.TestCase):
  newer=Upgrade.newer
  def last_archive(self,root):
   state=(root/'.apkg/state').read_bytes()
-  return next(p for p in root.parent.glob(root.name+'.apkg-history.*') if (p/'decision').exists() and (p/'new-state').read_bytes()==state)
+  return next(p for p in histories(root) if (p/'decision').exists() and (p/'new-state').read_bytes()==state)
  def test_rollback_restores_retained_bytes_offline_and_preserves_later_edits(self):
   with tempfile.TemporaryDirectory() as d:
    root=Path(d)/'root';c=init(root);install(c,descriptor(files=[payload('config','default',True),payload('program','v1')]))

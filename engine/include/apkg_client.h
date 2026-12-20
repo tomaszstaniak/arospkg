@@ -344,7 +344,8 @@ apkg_status apkg_client_source_install(const char *root, const char *name,
     int recommendations, apkg_confirm_fn, void *, const apkg_observer *,
     apkg_result **, apkg_error **);
 /* Software Sources: local settings and verified indexes of the root's source
- * list, kept beside the root in ROOT.apkg-sources (docs/fusion/channels.md,
+ * list, kept in the root's data drawer (docs/fusion/layout.md; beside the root
+ * in ROOT.apkg-sources in the earlier layout; docs/fusion/channels.md,
  * "Software Sources"). None of these calls grants a key or changes what the
  * root's policy permits. Every `json` argument selects the output form: 0
  * gives tab-separated text lines, 1 one canonical JSON object (sorted keys,
@@ -472,6 +473,11 @@ apkg_status apkg_client_packages_setup(const char *root, const char *target,
     const char *policy_file, const char *address, apkg_confirm_fn, void *, const apkg_observer *,
     apkg_result **, apkg_error **);
 const char *apkg_client_packages_address(void);
+/* root_data: the drawer a client keeps its own data for a root in, with the
+ * root's other data (docs/fusion/layout.md); `leaf` is "pkgmanager".
+ * create makes it. APKG_NOT_FOUND for a root without a data drawer yet. */
+apkg_status apkg_client_root_data(const char *root, const char *leaf, int create,
+                                  char *out, size_t size);
 /* Hash current declared paths against the installed signed descriptor.
  * Success means the diagnostic report completed; changed/missing/unknown are
  * report facts, never an implicit repair. Signature invalidity, unsupported

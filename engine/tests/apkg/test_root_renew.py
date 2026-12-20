@@ -105,7 +105,7 @@ class RootRenewal(unittest.TestCase):
             self.assertIn('Renew root identity', preview.stdout)
             self.assertIn('Root identity: ' + before['root_id'], preview.stdout)
             self.assertEqual(body(installed), before)
-            self.assertFalse(Path(str(installed) + '.apkg-identity').exists())
+            self.assertFalse(identity_file(installed).exists())
             first = self.ok(renew(installed, '--if-copied', '--yes'))
             self.assertEqual(value(first, 'renewed'), 'yes')
             after = body(installed)
@@ -146,7 +146,7 @@ class RootRenewal(unittest.TestCase):
             self.assertEqual(renew(root, '--confirm', digest).returncode, 16)
             self.assertEqual(renew(root, '--yes', '--confirm', digest).returncode, 1)
             self.assertEqual(renew(Path(d) / 'absent', '--yes').returncode, 5)
-            journal = Path(str(root) + '.apkg-transaction')
+            journal = journal_of(root)
             journal.mkdir()
             before = (root / '.apkg/state').read_bytes()
             pending = renew(root, '--if-copied', '--yes')
@@ -162,7 +162,7 @@ class RootRenewal(unittest.TestCase):
             copy(medium, installed)
             self.ok(renew(installed, '--if-copied', '--yes'))
             renewed = body(installed)['root_id']
-            record = next(p for p in installed.parent.glob('installed.apkg-history.*')
+            record = next(p for p in histories(installed)
                           if json.loads((p / 'plan').read_bytes())['body'].get('kind') == str(RENEW))
             self.assertEqual(clients.cli('rollback', installed, record).returncode, 17)
             # Only the renewal links the earlier identity to this root.

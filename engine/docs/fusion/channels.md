@@ -317,8 +317,9 @@ endpoint taken from it; the long forms still take them explicitly.
 
 ### Storage
 
-Local source state lives in `ROOT.apkg-sources/`, beside the root as the
-object and archive stores are (`DH0:.apkg-sources` for a volume root):
+Local source state lives in `sources/` of the root's data drawer, with the
+object and archive stores ([layout.md](layout.md); `ROOT.apkg-sources/` beside
+the root in the earlier layout, `DH0:.apkg-sources` for a volume root):
 
 | File | Content |
 |---|---|
@@ -513,7 +514,8 @@ exact selected descriptor/signature must all agree. It then rechecks source and
 policy before retaining the archive. A valid archive belonging to another signed
 package refuses even if the channel signed its whole-file digest.
 
-Verified whole archives live privately at `<root>.apkg-archives/<sha256>.pkg`
+Verified whole archives live privately at `archives/<sha256>.pkg` in the root's
+data drawer (`<root>.apkg-archives/<sha256>.pkg` in the earlier layout)
 with mode 0600 in a mode 0700 directory. Exclusive incoming files are flushed
 before no-overwrite publication and directory flush. Cache hits are rehashed;
 corrupt existing bytes are preserved and refused. Cancellation and ordinary

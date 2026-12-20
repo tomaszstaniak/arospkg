@@ -139,7 +139,7 @@ class Presentation(unittest.TestCase):
                 self.assertFalse((installed_root / 'demo/Drawer/program').exists())
                 self.assertEqual((installed_root / 'demo/personal.txt').read_text(), 'keep my data')
                 self.assertEqual((installed_root / 'demo/Drawer/.hidden').read_text(), 'personal configuration')
-                self.assertFalse(installed_root.with_name(installed_root.name + '.apkg-transaction').exists())
+                self.assertFalse(journal(installed_root).exists())
                 self.assertEqual(info(installed_root), (5, None))
             self.assertEqual(manifest.read_bytes(), original)
 

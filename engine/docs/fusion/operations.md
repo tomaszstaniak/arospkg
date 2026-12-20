@@ -78,7 +78,8 @@ refused (a pending one with RECOVERY_REQUIRED); an absent root returns
 NOT_FOUND. Interruption before or after the decision is handled by the
 common recovery.
 
-After a successful renewal the command writes `ROOT.apkg-identity`, beside
+After a successful renewal the command writes `identity` in the root's data
+drawer ([layout.md](layout.md); `ROOT.apkg-identity` in the earlier layout), beside
 the root, with the new identity and the physical identity of the root
 drawer. It is not root state and nothing else reads it. With `--if-copied`
 the command does nothing (status 0, `renewed=no`) when that record names the
@@ -112,7 +113,7 @@ Bindings to the identity:
   when committed renewal history connects it to the current identity.
 - Plans, channel origins and approvals bind the identity of the moment;
   plans prepared before a renewal are stale.
-- Kept source indexes (`ROOT.apkg-sources`), the object and archive stores
+- Kept source indexes (`sources/` in the root's data drawer), the object and archive stores
   and an external store's owner record are bound to the root path, not its
   identity, and need no change.
 

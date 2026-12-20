@@ -19,4 +19,4 @@ class InventoryScale(unittest.TestCase):
    root=Path(d)/'root';c=init(root)
    for bad in (b'bad\x1bname',b'bad\xffname',b'bad\nname',b'bad\x00name'):
     rawpath=C.create_string_buffer(bad);out=C.c_void_p(123);code=lib.apkg_package_import(c,Text(C.cast(rawpath,C.c_void_p),len(bad)),None,C.byref(out),None);self.assertEqual(code,1);self.assertFalse(out)
-   self.assertFalse(Path(str(root)+'.apkg-objects').exists());lib.apkg_close(c)
+   self.assertFalse(store_dir(root,'objects').exists());lib.apkg_close(c)

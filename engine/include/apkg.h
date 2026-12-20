@@ -94,8 +94,10 @@ typedef struct {
         max_memory_bytes; /* 0 selects documented defaults */
     /* Optional existing directory for the verified objects (DIR/objects) and
      * the fetched archives (DIR/archives) of this root, for instance on
-     * another volume. Empty keeps them beside the root, in ROOT.apkg-objects
-     * and ROOT.apkg-archives. State, journal and history stay with the root.
+     * another volume. Empty keeps them with the root's other data, in its
+     * data drawer (docs/fusion/layout.md; ROOT.apkg-objects and
+     * ROOT.apkg-archives in the earlier layout). State, journal and history
+     * stay on the root's volume.
      * The root does not record the choice: a context opened without it looks
      * in the default place and finds no object stored elsewhere. */
     apkg_text store;

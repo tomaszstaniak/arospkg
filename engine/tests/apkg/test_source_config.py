@@ -108,7 +108,7 @@ class SourceConfig(unittest.TestCase):
                             code,p=op(ctx,'remove','blocked'); self.assertEqual(code,0); self.assertEqual(run_plan(ctx,p),(0,1)); lib.apkg_plan_free(p)
                         else: self.assertEqual(accept(ctx,catalog(entries=[],sequence=2 if change=='floor' else 1)),(0,1))
                     finally: lib.apkg_close(ctx)
-                elif change=='pending': Path(str(root)+'.apkg-transaction').mkdir()
+                elif change=='pending': journal(root).mkdir()
                 else:
                     body=json.loads((root/'.apkg/state').read_bytes())['body']; body['policy']['body']['authorities' if change=='author' else 'channels']=[]
                     (root/'.apkg/state').write_bytes(wire('root',body))

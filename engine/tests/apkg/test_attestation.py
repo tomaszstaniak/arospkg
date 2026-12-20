@@ -186,5 +186,5 @@ class Attestations(unittest.TestCase):
                 lib.apkg_test_fail_alloc(nth); code,text=formatted(a); lib.apkg_test_fail_alloc(0); self.assertIn(code,(0,4))
                 if code: self.assertIsNone(text)
             lib.apkg_attestation_free(a); lib.apkg_snapshot_free(s)
-            Path(str(root)+'.apkg-transaction').mkdir(); code,s=snapshot(ctx); self.assertEqual(read(s,data,record)[0],9)
+            journal(root).mkdir(); code,s=snapshot(ctx); self.assertEqual(read(s,data,record)[0],9)
             lib.apkg_snapshot_free(s); lib.apkg_close(ctx); self.assertEqual((root/'.apkg/state').read_bytes(),before)

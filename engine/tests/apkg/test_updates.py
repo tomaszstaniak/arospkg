@@ -125,7 +125,7 @@ class Updates(unittest.TestCase):
             self.assertFalse(plan)
             lib.apkg_package_free(pkg); lib.apkg_snapshot_free(snap); lib.apkg_close(ctx)
             self.assertEqual((root / '.apkg/state').read_bytes(), before)
-            self.assertFalse(Path(str(root) + '.apkg-transaction').exists())
+            self.assertFalse(journal(root).exists())
             # A candidate with no exact qualified owner cannot pick either row.
             source(endpoint, [desc(authority='12'*16)], sequence=2)
             code, s, ch = refresh(root, endpoint); self.assertEqual(code, 0)

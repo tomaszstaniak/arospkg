@@ -70,7 +70,9 @@ operation id.
 
 ## Local retention and transaction use
 
-Verified objects live beside the root in `<root>.apkg-objects/<SHA-256>`, or
+Verified objects live in the root's data drawer, `objects/<SHA-256>`
+([layout.md](layout.md); beside the root as `<root>.apkg-objects/<SHA-256>` in the
+earlier layout), or
 in `DIR/objects` when the context names a
 [store directory](system-packages.md#store-and-pruning).
 Creation is explicit preparation, never a side effect of opening a context,

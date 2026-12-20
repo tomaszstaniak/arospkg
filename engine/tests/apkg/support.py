@@ -85,3 +85,39 @@ class Event(C.Structure):_fields_=[('operation_id',ID),('sequence',C.c_uint64),(
 EVENT_FN=C.CFUNCTYPE(C.c_int,C.c_void_p,C.POINTER(Event))
 class Observer(C.Structure):_fields_=[('event',EVENT_FN),('user',C.c_void_p),('cancel',C.c_void_p)]
 lib.apkg_test_fail_alloc.argtypes=[C.c_uint]
+# Where a root's data are (docs/fusion/layout.md, src/apkg/layout.c): beside it
+# (ROOT.apkg-*) for a state without "layout", else in A/.apkg/roots/<root_id>.
+LAYOUT_MARKER=b'apkg-layout-2\n'
+def _body(root):
+ try:return json.loads((Path(root)/'.apkg/state').read_bytes())['body']
+ except (OSError,ValueError,KeyError,TypeError):return None
+def _home(d):
+ try:return (Path(d)/'.apkg/layout').read_bytes()==LAYOUT_MARKER
+ except OSError:return False
+def anchor(root):
+ r=Path(root).resolve();return r if _home(r) else r.parent
+def data_dir(root):
+ r=Path(root).resolve();b=_body(r);a=anchor(r)
+ if b is not None:return a/'.apkg/roots'/b['root_id'] if 'layout' in b else None
+ if any(Path(str(r)+k).exists() for k in('.apkg-transaction','.apkg-sources','.apkg-objects','.apkg-archives','.apkg-identity')):return None
+ rel='' if a==r else str(r.relative_to(a));found=[]
+ for f in sorted((a/'.apkg/roots').glob('*/root')):
+  lines=f.read_text().split('\n')
+  if len(lines)>1 and lines[0]=='apkg-root-binding-1' and lines[1]==rel:found.append(f.parent)
+ return found[0] if len(found)==1 else None
+def _member(root,leaf):
+ d=data_dir(root);return d/leaf if d else Path(str(root)+'.apkg-'+leaf)
+def journal(root):return _member(root,'transaction')
+def store_dir(root,kind):assert kind in('objects','archives');return _member(root,kind)
+def sources_dir(root):return _member(root,'sources')
+def identity_file(root):return _member(root,'identity')
+def histories(root):
+ d=data_dir(root);root=Path(root)
+ if d:return sorted((d/'history').iterdir()) if (d/'history').is_dir() else []
+ return sorted(root.parent.glob(root.name+'.apkg-history.*'))
+def drafts(root):
+ d=data_dir(root);root=Path(root)
+ return sorted(d.glob('prepare.*')) if d else sorted(root.parent.glob(root.name+'.apkg-prepare.*'))
+def history_entry(root,hid):
+ d=data_dir(root);root=Path(root);return d/'history'/hid if d else root.with_name(root.name+'.apkg-history.'+hid)
+journal_of=journal  # for tests whose local variable is called journal

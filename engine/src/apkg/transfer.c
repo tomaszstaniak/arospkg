@@ -17,7 +17,7 @@ static apkg_status cache_dir(apkg_ctx *ctx, char out[AK_PATH]) {
     if (claim)
         return claim;
     if (ak_store_path(ctx, "archives", out))
-        return APKG_LIMIT;
+        return ak_layout_errno_status(APKG_LIMIT);
     if (lstat(out, &st)) {
         if (errno != ENOENT)
             return APKG_IO;
@@ -590,10 +590,9 @@ apkg_status ak_pending_restore(apkg_ctx *ctx, const char *endpoint,
     ak_json plan = {0};
     int body, system, installed;
     apkg_status code = APKG_OK;
-    if (snprintf(txn, sizeof txn, "%s.apkg-transaction", ctx->root) >=
-            (int)sizeof txn ||
+    if (ak_root_data_path(ctx->root, "transaction", txn, 0) ||
         ak_path(path, txn, "plan"))
-        return APKG_LIMIT;
+        return APKG_NOT_FOUND;
     if (ak_read(path, &raw, &n, ctx->object_max))
         return errno == ENOENT ? APKG_NOT_FOUND : APKG_IO;
     if (ak_json_parse(raw, n, &plan) || !ak_object(&plan, "plan")) {

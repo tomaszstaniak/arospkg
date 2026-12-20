@@ -93,7 +93,7 @@ def zip_drawer(path, source, readme=b'not installed\n'):
 
 
 def store(root):
-    return Path(str(root) + '.apkg-archives')
+    return store_dir(root,'archives')
 
 
 class UpstreamArchives(unittest.TestCase):

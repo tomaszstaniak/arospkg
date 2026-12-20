@@ -291,6 +291,28 @@ typedef struct {
 } ak_place_progress;
 /* The store directory of one kind ("objects" or "archives"). */
 int ak_store_path(const apkg_ctx *, const char *kind, char out[AK_PATH]);
+/* layout.c: where a root's data is kept (docs/fusion/layout.md). */
+typedef struct {
+    int version;              /* 1: beside the root (earlier layout); 2: home */
+    int state;                /* 1 readable, 0 missing, -1 unreadable */
+    int copy, moved;          /* state's drawer bound to another root / path */
+    int own;                  /* a copy that has a drawer of its own already */
+    char root[AK_PATH], anchor[AK_PATH], home[AK_PATH], rel[AK_PATH];
+    char id[33];              /* the drawer's root_id, "" when none yet */
+    char data[AK_PATH];       /* HOME/roots/<id> */
+    char adopt[AK_PATH];      /* a drawer to move to <id> before a change */
+} ak_layout;
+apkg_status ak_layout_resolve(const char *root, ak_layout *);
+apkg_status ak_layout_ensure(ak_layout *, const char *id);
+int ak_layout_path(const ak_layout *, const char *leaf, char out[AK_PATH]);
+int ak_layout_history(const ak_layout *, char dir[AK_PATH], char prefix[AK_PATH]);
+int ak_layout_history_entry(const ak_layout *, const char *id, char out[AK_PATH]);
+int ak_layout_history_prefix(const ak_layout *, char out[AK_PATH]);
+int ak_root_data_path(const char *root, const char *leaf, char out[AK_PATH], int create);
+apkg_status ak_layout_errno_status(apkg_status otherwise);
+int ak_layout_anchor_state(const char *root, int *journal);
+int ak_layout_drafts_prune(const char *root, uint64_t *count);
+apkg_status ak_layout_fork(ak_layout *);
 apkg_status ak_store_claim(apkg_ctx *);
 apkg_status ak_store_check(const char *store, const char *root);
 apkg_status ak_store_prune(apkg_ctx *, uint64_t *, uint64_t *);
@@ -401,6 +423,11 @@ struct apkg_ctx {
     int state_verified;
     apkg_digest state_digest;
     char store[AK_PATH]; /* "" keeps the stores beside the root */
+    /* The root's data drawer as last read before a decision (layout.c):
+     * 0 not known, 1 beside the root, 2 data_cache. Paths made from it need
+     * no allocation after the decision. */
+    int data_known;
+    char data_cache[AK_PATH];
     /* Planning input: later plans may replace unowned files that stand in
      * the way of a system package. Recorded in every such plan. */
     int takeover;
@@ -413,6 +440,7 @@ struct apkg_snapshot {
     apkg_installed_view *rows;
     size_t nrows;
     uint64_t package_generation;
+    int layout; /* 1: earlier layout (no field), 2: "layout":"2" */
     char **records;
     char anchor[AK_PATH];
     ak_identity binding;

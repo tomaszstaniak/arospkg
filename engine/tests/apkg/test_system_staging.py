@@ -10,7 +10,7 @@ import sys
 import tempfile
 import unittest
 
-from support import Text, lib
+from support import Text, journal, lib
 from test_root_renew import copy, crash, renew
 from test_author import build, key_fixture, author_fixture
 from test_channel import CHANNEL
@@ -82,10 +82,10 @@ class Staging(unittest.TestCase):
         self.channel_key = channel_key(self.d / 'publisher')
         self.pending = self.work / 'Pending'
         self.state = self.root / '.apkg/state'
-        self.journal = self.d / 'root.apkg-transaction'
         self.publish('1.0')
         self.ok(cli('channel-update', self.root, self.channel, CHANNEL, NAME,
                     '--target', TARGET, '--policy', self.policy, '--yes'))
+        self.journal = journal(self.root)
         (self.root / 'S/Startup').write_text('my settings')
         (self.root / 'C/User').write_text('mine')
         self.before = self.state.read_bytes()

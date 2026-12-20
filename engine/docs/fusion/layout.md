@@ -1,0 +1,99 @@
+# Where apkg keeps its data (layout 2)
+
+A root's own state stays where it always was, in `ROOT/.apkg/state`. Every
+other file apkg keeps for a root (its journal, retained history, local source
+state, identity record, object and archive stores, and PkgManager's cache) is
+kept in one technical drawer per volume, not beside the root.
+
+```text
+VOLUME:                      the home anchor (normally the volume's top)
+  .apkg/                     the home
+    layout                   "apkg-layout-2": this drawer is a layout-2 home
+    state                    only if VOLUME: itself is a root (a managed system)
+    roots/
+      <root_id>/             one per root whose data lives here
+        root                 binding: the root's path below the anchor
+        transaction/         the active journal (was ROOT.apkg-transaction)
+        prepare.<op>/        a private journal draft (was ROOT.apkg-prepare.<op>)
+        history/<id>/        retained transactions (was ROOT.apkg-history.<id>)
+        sources/             local source state (was ROOT.apkg-sources)
+        identity             renewal record (was ROOT.apkg-identity)
+        objects/ archives/   default stores (were ROOT.apkg-objects, -archives)
+        pkgmanager/          PkgManager's cache (was ROOT.pkgmanager)
+  Packages/                  an applications root
+    .apkg/state              its state, as before
+```
+
+## The home
+
+The home of root R is `A/.apkg`, where the anchor A is the first of these
+drawers whose `.apkg` holds the file `layout`: on AROS R itself, then each
+drawer above it up to the volume's top; on a host R itself, then its parent.
+Without such a marker the anchor is the volume's top on AROS and R's parent
+on a host. The home is on the volume of every root it serves, so journal
+publication, archiving to history and payload publication stay renames
+within one volume. A host tree that becomes a volume (the Distribution Kit's
+tree) is declared an anchor by creating `TREE/.apkg/layout` before its roots
+are made.
+
+## Identity
+
+A root's data drawer is named by its `root_id`, the identity in its state.
+The state names it, so a renamed or moved root drawer keeps its data, and a
+volume renamed or reached through another assign or spelling finds the same
+drawer. Before a root exists, the plan that creates it carries its new
+`root_id`, so the journal of an initialization is already in that root's
+drawer. The binding file `root` records the root's path below the anchor
+(`""` for the anchor itself); it is used only where the state cannot name
+the drawer:
+
+- the state is missing or unreadable (an interrupted initialization, damage):
+  the drawer bound to the root's path, if exactly one is, holds its journal;
+- the drawer the state names is missing but one bound to the root's path
+  exists (a renewal interrupted between its state and its drawer): that one
+  is the root's and is renamed to the state's identity before any change;
+- the state's drawer is bound to another path whose root still carries the
+  same identity: this root is a copy, and changes are refused until
+  `apkg root-renew` gives it an identity of its own. If the bound path no
+  longer holds that root, the root was moved and the binding is rewritten.
+
+Paths are compared case-insensitively on AROS. Renewal moves the drawer
+`roots/<old>` to `roots/<new>` when the root owns it (the binding names the
+root's own path), and starts a new drawer when the old one belongs to the
+original of a copy on the same volume.
+
+## Telling states apart
+
+| Seen | State |
+|---|---|
+| no `ROOT/.apkg` | absent (or legacy, with arospkg 0.8's `db`) |
+| `ROOT/.apkg/state` readable | ready (pending with an active journal) |
+| `ROOT/.apkg/state` with a body field `layout` other than `"2"` | unsupported |
+| `ROOT/.apkg` without `state`, with `layout` (an anchor) and no drawer bound to ROOT | absent: the home holds only other roots' data |
+| the same, with a drawer bound to ROOT holding `transaction` | pending (initialization to recover) |
+| the same, with a drawer bound to ROOT and no journal | invalid (its data exist, its state is gone) |
+| `ROOT/.apkg` without `state` and without `layout` | invalid, as before |
+
+A damaged installation is never taken for a fresh one: only an anchor with
+no data bound to the root is absent.
+
+## The earlier layout
+
+A root whose state has no `layout` field keeps the earlier layout: its
+journal, history, sources, identity, stores and cache beside it, as
+`ROOT.apkg-*` and `ROOT.pkgmanager`. This engine reads and changes such roots
+there and does not move them. New roots (initialization, `apkg setup`, the
+Distribution Kit) get layout 2: their state carries `"layout":"2"`.
+
+An engine that predates layout 2 refuses a layout-2 root: it accepts only
+the state fields it knows, so the `layout` field makes it report the root as
+unsupported before it reads or writes anything, and it never looks for a
+journal in the home. The anchor's `.apkg` without `state` is an invalid root
+to it, which it also refuses to change.
+
+## Kept apart from packages
+
+`.apkg` at a root's top is never package content (schema.c refuses package
+paths beginning with `.apkg`), so neither `aros-base` nor any package owns,
+copies or removes the home. Operations on one root touch only
+`roots/<its root_id>`.

@@ -88,7 +88,7 @@ static int no_view;               /* --no-text-view: the plain fallback; for tes
 static job cur;
 static struct MsgPort *port;      /* the worker's messages arrive here */
 static char root[PKG_MAXPATH] = "SYS:Packages";
-/* The system's own root: where its update source is recorded (SYS:.apkg-sources)
+/* The system's own root: where its update source is recorded (its data drawer)
    and S/Release says what the system is. Never the applications drawer. */
 static char sys_root[PKG_MAXPATH] = "SYS:";
 /* apkg_client_root_status of each: absent, legacy, ready, pending, invalid */
@@ -1449,7 +1449,6 @@ static void source_words(char *out, size_t n)
     if (sys_src.name[0] && strcmp(sys_src.name, "-")) { snprintf(out, n, "%s", sys_src.name); return; }
     h = strstr(sys_src.endpoint, "://");
     snprintf(out, n, "%s", h ? h + 3 : sys_src.endpoint);
-    if (strchr(out, '/')) *strchr(out, '/') = 0;
 }
 
 static void sys_show(void)
@@ -1474,8 +1473,9 @@ static void sys_show(void)
         if (k < sizeof sys_line)
             k += (size_t)snprintf(sys_line + k, sizeof sys_line - k, "\33bUpdate source:\33n %s\n\n%s",
                                   sys_src.set ? from : "none recorded",
-                                  sys_src.set ? "A newer system is installed from the newer boot ISO: start AROS from it with "
-                                                "this disk attached and run S:apkg-update-system (Details... names the command)."
+                                  sys_src.set ? "A newer system is installed from the newer boot ISO:\n"
+                                                "start AROS from it with this disk attached and run\n"
+                                                "S:apkg-update-system (Details... names the command)."
                                               : "No update source is recorded for this system, so it cannot be checked.");
         if (sys_check[0] && k < sizeof sys_line)
             snprintf(sys_line + k, sizeof sys_line - k, "\n\n%s", sys_check);
@@ -1528,7 +1528,7 @@ static void sys_check_read(const char *json, int code, const char *why)
     if ((p = strstr(at, "\"installed_version\":\""))) sscanf(p + 21, "%63[^\"]", have);
     if ((p = strstr(at, ",\"version\":\""))) sscanf(p + 12, "%63[^\"]", ver);
     if (!strcmp(cmp, "newer"))
-        snprintf(sys_check, sizeof sys_check, "\33bA newer system is available:\33n %s %s (installed: %s). "
+        snprintf(sys_check, sizeof sys_check, "\33bA newer system is available:\33n %s %s (installed: %s).\n"
                  "Install it from the newer boot ISO (Details...).", want, ver, have[0] ? have : "unknown");
     else if (!strcmp(cmp, "current"))
         snprintf(sys_check, sizeof sys_check, "The system is up to date (%s %s).", want, ver);

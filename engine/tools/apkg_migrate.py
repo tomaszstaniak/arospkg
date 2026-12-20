@@ -500,6 +500,14 @@ def prepare(args):
                 observations=observations,plan_sha256=digest(raw_plan),
                 legacy_environment=environment['state'])
 
+def journal_of(apkg, root):
+    """The root's journal: in its data drawer (docs/fusion/layout.md, `apkg
+    root-data`), or beside it in the earlier layout."""
+    found = subprocess.run([str(apkg), 'root-data', str(root)], capture_output=True, text=True)
+    if found.returncode == 0 and found.stdout.strip():
+        return Path(found.stdout.strip()) / 'transaction'
+    return root.with_name(root.name + '.apkg-transaction')
+
 def commit(args):
     destination = args.destination.resolve(strict=True)
     require(not args.destination.is_symlink(), 'destination is symlinked')
@@ -510,7 +518,7 @@ def commit(args):
     require(str(destination) == body['destination'] and identity(destination) == body['destination_identity'], 'prepared destination was replaced or moved')
     # Only this approved plan may be recovered automatically. A different
     # operation requires its own explicit recovery, even in the same root.
-    transaction = destination.with_name(destination.name + '.apkg-transaction')
+    transaction = journal_of(args.apkg, destination)
     if transaction.exists() or transaction.is_symlink():
         require(not transaction.is_symlink() and transaction.is_dir() and
                 regular_bytes(transaction/'plan') == canonical(body['plan']),

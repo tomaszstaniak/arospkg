@@ -69,8 +69,13 @@ int ak_path(char *o, const char *a, const char *b) {
 int ak_store_path(const apkg_ctx *c, const char *kind, char out[AK_PATH]) {
     if (*c->store)
         return ak_path(out, c->store, kind);
-    return snprintf(out, AK_PATH, "%s.apkg-%s", c->root, kind) >= AK_PATH ? -1
-                                                                          : 0;
+    if (c->data_known == 1)
+        return snprintf(out, AK_PATH, "%s.apkg-%s", c->root, kind) >= AK_PATH ? -1 : 0;
+    if (c->data_known == 2 && ak_exists(c->data_cache) == 1)
+        return ak_path(out, c->data_cache, kind);
+    /* The root's own data drawer (layout.c): beside the root in the earlier
+     * layout, else in its home; made by a writer on first use. */
+    return ak_root_data_path(c->root, kind, out, c->mode == APKG_WRITE);
 }
 int ak_parent(const char *root, char *out) {
     char *p;
@@ -423,9 +428,30 @@ static int string_field(const ak_json *j, int o, const char *key, char **out) {
 }
 static int pending(apkg_ctx *c, int *out) {
     char p[AK_PATH];
+    ak_layout L;
     int n;
-    if (snprintf(p, sizeof p, "%s.apkg-transaction", c->root) >= (int)sizeof p)
+    *out = 0;
+    /* A layout this engine does not know is not a pending transaction (the
+     * state read refuses it); memory or a read that fails is an error, never
+     * "nothing pending". */
+    switch (ak_layout_resolve(c->root, &L)) {
+    case APKG_OK:
+        break;
+    case APKG_NOMEM:
+        errno = ENOMEM;
         return -1;
+    case APKG_UNSUPPORTED:
+    case APKG_CONFLICT:
+        return 0;
+    default:
+        errno = EIO;
+        return -1;
+    }
+    c->data_known = L.version == 1 ? 1 : *L.adopt || *L.data ? 2 : 0;
+    if (c->data_known == 2)
+        strcpy(c->data_cache, *L.adopt ? L.adopt : L.data);
+    if (ak_layout_path(&L, "transaction", p))
+        return 0;
     n = ak_exists(p);
     if (n < 0)
         return -1;
@@ -472,7 +498,8 @@ apkg_status ak_snapshot(apkg_ctx *c, apkg_snapshot **out, apkg_error **err) {
                                          "root_id", "target"};
     errno = 0;
     if (pending(c, &pend))
-        return ak_fail(err, APKG_IO, "cannot read the state of an interrupted operation", c->root);
+        return errno == ENOMEM ? APKG_NOMEM
+                               : ak_fail(err, APKG_IO, "cannot read the state of an interrupted operation", c->root);
     s = calloc(1, sizeof *s);
     if (!s)
         return APKG_NOMEM;
@@ -544,9 +571,25 @@ apkg_status ak_snapshot(apkg_ctx *c, apkg_snapshot **out, apkg_error **err) {
     if (pkg_fs_path_is_link(meta) != 0)
         goto invalid;
     if (ak_read(path, &raw, &len, c->object_max)) {
-        if (errno == ENOENT) {
-            s->view.state = pend ? APKG_ROOT_PENDING : APKG_ROOT_INVALID;
-            s->view.diagnostic = text("common state unavailable");
+        int missing = errno == ENOENT, journal = 0,
+            home = missing ? ak_layout_anchor_state(c->root, &journal) : 0;
+        int was = errno;
+        if (home == 1) {
+            /* The volume's home holds only other roots' data: this root is
+             * not set up (docs/fusion/layout.md). */
+            s->view.state = APKG_ROOT_ABSENT;
+            if (pending(c, &pend2))
+                goto io;
+            if (pend2 != pend || !ak_physical(c->anchor, &c->binding))
+                goto stale;
+            *out = s;
+            return APKG_OK;
+        }
+        errno = was;
+        if (missing || home) {
+            s->view.state = pend || journal ? APKG_ROOT_PENDING : APKG_ROOT_INVALID;
+            s->view.diagnostic = text(home ? "the state is missing while this root's data exist"
+                                           : "common state unavailable");
             *out = s;
             return APKG_OK;
         }
@@ -561,11 +604,20 @@ apkg_status ak_snapshot(apkg_ctx *c, apkg_snapshot **out, apkg_error **err) {
     if (!ak_object(&j, "root") ||
         !ak_fields_optional(&j, ak_member(&j, 0, "body"), fields, 5,
                             (const char *const[]){"channel_heads",
+                                                  "layout",
                                                   "package_generation",
                                                   "qualification_records",
                                                   "sources"},
-                            4))
+                            5))
         goto unsupported;
+    b = ak_member(&j, 0, "body");
+    {
+        int at = ak_member(&j, b, "layout");
+        char layout[8];
+        if (at >= 0 && (ak_string(&j, at, layout, sizeof layout) || strcmp(layout, "2")))
+            goto unsupported;
+        s->layout = at >= 0 ? 2 : 1;
+    }
     b = ak_member(&j, 0, "body");
     {
         char id[33], target[32];

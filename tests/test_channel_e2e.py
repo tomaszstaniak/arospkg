@@ -320,7 +320,9 @@ def scenario(a, src, engine, work, base):
 
     # The archive apkg wrote from the author's archive is the one
     # tools/upstream-pkg.py writes, byte for byte (offline copies, tests).
-    for cached in sorted((work / "roots").glob("*.apkg-archives/*.pkg")):
+    # The roots' archive stores: in their home (layout 2), or beside them.
+    for cached in sorted(list((work / "roots").glob(".apkg/roots/*/archives/*.pkg")) +
+                         list((work / "roots").glob("*.apkg-archives/*.pkg"))):
         up = next((d for d in out.glob(f"*/upstream/{cached.stem}") if d.is_dir()), endpoint / "upstream" / cached.stem)
         doc = json.loads((up / "upstream.json").read_text())
         archive = uploads / doc["source"]["url"].rsplit("/", 1)[-1]

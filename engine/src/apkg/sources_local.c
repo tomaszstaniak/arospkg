@@ -28,9 +28,10 @@
 #define SETTINGS_MAX (AK_SOURCES * 70u + AK_PATH + 512u)
 #define IMPORT_MAX (256u * 1024u)
 
+/* Where layout.c keeps the root's data: beside it in the earlier layout,
+ * else its drawer in the volume's home (docs/fusion/layout.md). */
 static int local_dir(const char *root, char out[AK_PATH]) {
-    return snprintf(out, AK_PATH, "%s.apkg-sources", root) >= AK_PATH ? -1
-                                                                       : 0;
+    return ak_root_data_path(root, "sources", out, 0);
 }
 static int local_file(const char *root, const char *leaf, char out[AK_PATH]) {
     char dir[AK_PATH];
@@ -45,7 +46,7 @@ static int source_file(const char *root, const char *name, const char *suffix,
 }
 static int make_dir(const char *root) {
     char dir[AK_PATH];
-    if (local_dir(root, dir) || pkg_fs_path_is_link(dir) > 0)
+    if (ak_root_data_path(root, "sources", dir, 1) || pkg_fs_path_is_link(dir) > 0)
         return -1;
     return pkg_fs_mkdirs(dir);
 }

@@ -23,7 +23,7 @@ class Context(unittest.TestCase):
    for s in (sa,sb,new,sc):lib.apkg_snapshot_free(s)
  def test_pending_invalid_legacy_and_links(self):
   with tempfile.TemporaryDirectory() as d:
-   a=Path(d)/'a';state(a);txn=Path(str(a)+'.apkg-transaction');txn.mkdir();r,c=open_ctx(a);r,s=snapshot(c);self.assertEqual(r,0);self.assertEqual(lib.apkg_snapshot_root(s).contents.state,3);lib.apkg_snapshot_free(s);txn.rmdir()
+   a=Path(d)/'a';state(a);txn=journal(a);txn.mkdir();r,c=open_ctx(a);r,s=snapshot(c);self.assertEqual(r,0);self.assertEqual(lib.apkg_snapshot_root(s).contents.state,3);lib.apkg_snapshot_free(s);txn.rmdir()
    (a/'.apkg/state').write_bytes(wire('root',{},['future-feature']));r,s=snapshot(c);self.assertEqual(r,0);self.assertEqual(lib.apkg_snapshot_root(s).contents.state,4);lib.apkg_snapshot_free(s)
    (a/'.apkg/state').unlink();(a/'.apkg').rmdir();(a/'db').mkdir();r,s=snapshot(c);self.assertEqual(r,0);self.assertEqual(lib.apkg_snapshot_root(s).contents.state,1);lib.apkg_snapshot_free(s);lib.apkg_close(c)
  def test_malformed_and_limits(self):

@@ -383,8 +383,9 @@ Totals precede the rows. Files the list does not name are not reported.
 ## Store and pruning
 
 The engine keeps the verified objects of a root and the archives it fetched
-in a store. By default the store is beside the root: `<root>.apkg-objects` and
-`<root>.apkg-archives`. For a root that is a volume (`SYS:`), "beside" is
+in a store. By default the store is in the root's data drawer, `objects` and
+`archives` ([layout.md](layout.md)); in the earlier layout beside the root:
+`<root>.apkg-objects` and `<root>.apkg-archives`. For a root that is a volume (`SYS:`), "beside" is
 inside the volume, which a small system volume cannot afford.
 
 `apkg_open_options.store` names an existing directory instead, for instance

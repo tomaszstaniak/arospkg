@@ -86,7 +86,7 @@ class SelfUpdate(unittest.TestCase):
             self.assertEqual(exe.read_bytes(), b'client two')
             names = [r['descriptor']['body']['version'] for r in committed(root)['installed']]
             self.assertEqual(names, ['2.0'])
-            history = next(path for path in root.parent.glob(root.name + '.apkg-history.*')
+            history = next(path for path in histories(root)
                 if (path / 'decision').exists() and (path / 'new-state').read_bytes() == (root / '.apkg/state').read_bytes())
             shutil.rmtree(endpoint)
             from test_operations import op, run_plan
@@ -140,7 +140,7 @@ class SelfUpdate(unittest.TestCase):
                         lib.apkg_close(ctx)
                     self.assertEqual((root / '.apkg/state').read_bytes(), before)
                     self.assertEqual(exe.read_bytes(), b'client one')
-                    self.assertFalse(Path(str(root) + '.apkg-transaction').exists())
+                    self.assertFalse(journal(root).exists())
                 finally:
                     reap(pid)
             self.assertEqual(self_update(root, endpoint, exe)[:2], (0, 1))

@@ -57,7 +57,7 @@ class OperationClients(unittest.TestCase):
    for folder in (pa,pb):(folder/'descriptor.json').write_bytes(app);(folder/'signature.json').write_bytes(sign(app))
    self.commit('resolve',a,pa,'--pool',pool);self.worker(b,pb,5,pool);self.compare(a,b)
    def history(root):
-    state=(root/'.apkg/state').read_bytes();return next(p for p in root.parent.glob(root.name+'.apkg-history.*') if (p/'decision').exists() and (p/'new-state').read_bytes()==state)
+    state=(root/'.apkg/state').read_bytes();return next(p for p in histories(root) if (p/'decision').exists() and (p/'new-state').read_bytes()==state)
    self.commit('rollback',a,history(a));self.worker(b,history(b),4);self.compare(a,b);self.assertFalse((a/'app').exists());self.assertFalse((b/'provider').exists())
 
 class ArchiveClients(unittest.TestCase):

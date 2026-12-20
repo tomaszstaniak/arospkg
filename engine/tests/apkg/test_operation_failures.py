@@ -40,7 +40,7 @@ class OperationFailures(unittest.TestCase):
       try:
        code,s=snapshot(c);p=C.c_void_p();lib.apkg_test_fail_alloc(nth);code=lib.apkg_plan_repair(c,s,text('demo'),C.byref(p),None);lib.apkg_test_fail_alloc(0);lib.apkg_plan_free(p);lib.apkg_snapshot_free(s);exit_code=0 if code in (0,4) else 100+code
       finally:os._exit(exit_code)
-     _,status=os.waitpid(pid,0);self.assertEqual(os.waitstatus_to_exitcode(status),0);self.assertEqual((root/'.apkg/state').read_bytes(),before);self.assertFalse(Path(str(root)+'.apkg-transaction').exists())
+     _,status=os.waitpid(pid,0);self.assertEqual(os.waitstatus_to_exitcode(status),0);self.assertEqual((root/'.apkg/state').read_bytes(),before);self.assertFalse(journal(root).exists())
    lib.apkg_close(c)
  def test_executor_allocation_failures_preserve_or_recover(self):
   for nth in range(1,221):
@@ -55,7 +55,7 @@ class OperationFailures(unittest.TestCase):
     if code==0:self.assertEqual(outcome,1)
     elif outcome in (0,2,255):self.assertEqual(code,4)
     else:self.assertEqual(outcome,3);self.assertEqual(code,9)
-    if Path(str(root)+'.apkg-transaction').exists():self.assertEqual(recover(c)[0],0)
+    if journal(root).exists():self.assertEqual(recover(c)[0],0)
     self.assertIn((root/'demo/hello').read_text(),('damage','hello\n'));code,s=snapshot(c);self.assertEqual(code,0);lib.apkg_snapshot_free(s);lib.apkg_approval_free(a);lib.apkg_plan_free(p);lib.apkg_close(c)
  def test_unrepresented_metadata_is_refused_without_loss(self):
   import sys

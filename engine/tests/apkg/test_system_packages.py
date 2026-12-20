@@ -216,7 +216,7 @@ class SystemPackages(unittest.TestCase):
             self.assertEqual(entry['descriptor']['body']['kind'], 'system')
             self.assertEqual(leftovers(root), [])
             # Nothing of the transaction holds a copy of the tree.
-            history = [p for p in Path(d).iterdir() if '.apkg-history.' in p.name and b'"system":[' in (p / 'plan').read_bytes()]
+            history = [p for p in histories(root) if b'"system":[' in (p / 'plan').read_bytes()]
             self.assertEqual(len(history), 1)
             self.assertEqual(sorted(p.name for p in history[0].iterdir()),
                              ['archive-id', 'decision', 'new-state', 'old-state', 'plan', 'plan-sha', 'ready'])
@@ -439,7 +439,7 @@ class SystemPackages(unittest.TestCase):
                 self.assertEqual(code, UNSUPPORTED)
                 self.assertIn(b'cannot be rolled back', raw(lib.apkg_error_get(e).contents.message))
                 lib.apkg_error_free(e)
-            history = next(p for p in Path(d).iterdir() if '.apkg-history.' in p.name and (p / 'decision').exists()
+            history = next(p for p in histories(root) if (p / 'decision').exists()
                            and b'"system":[' in (p / 'plan').read_bytes())
             self.assertEqual(op(c, 'rollback', str(history))[0], UNSUPPORTED)
             # The bundle adoption path cannot claim a system package either.
@@ -750,7 +750,7 @@ class SystemRecovery(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root, c, p, a = self.prepared(d)
             self.interrupted(root, c, p, a, lambda: lib.apkg_test_fault(201, 2))
-            store = Path(str(root) + '.apkg-objects')
+            store = store_dir(root,'objects')
             wanted = store / hashlib.sha256(b'new-2').hexdigest()
             held = wanted.read_bytes()
             wanted.unlink()
@@ -787,7 +787,7 @@ def blob(path, text, config=False):
 
 
 def stored(root, *texts):
-    store = Path(str(root) + '.apkg-objects')
+    store = store_dir(root,'objects')
     store.mkdir(exist_ok=True)
     for text in texts:
         (store / hashlib.sha256(text.encode()).hexdigest()).write_bytes(text.encode())
@@ -974,7 +974,7 @@ class SystemReview(unittest.TestCase):
             self.assertEqual((code, outcome), (0, COMMITTED))
             self.assertEqual(tree(root), {'S': None, 'S/A': 'a2', 'S/Lib': 'patched while pending', 'S/New': 'created while pending',
                                           'S/Startup': 'edited while pending'})
-            history = [h for h in Path(d).iterdir() if '.apkg-history.' in h.name and (h / 'kept').exists()]
+            history = [h for h in histories(root) if (h / 'kept').exists()]
             self.assertEqual(len(history), 1)
             self.assertEqual((history[0] / 'kept').read_text().split(), ['S/Lib', 'S/New', 'S/Startup'])
             report = verify(root)[1]
@@ -1569,9 +1569,12 @@ class SystemStore(unittest.TestCase):
             store.mkdir()
             done = clients.cli(*update, '--target', TARGET, '--yes', '--store', store)
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-            # Beside the root: its archived journals, nothing else.
-            beside = sorted(x.name.rsplit('.', 1)[0] for x in d.iterdir() if x.name.startswith('root.'))
-            self.assertEqual(beside, ['root.apkg-history', 'root.apkg-history'])
+            # Kept for the root: its archived journals, nothing else.
+            self.assertEqual(len(histories(root)), 2)
+            beside = sorted(x.name for x in d.iterdir() if x.name.startswith('root.') and x not in histories(root))
+            self.assertEqual(beside, [])
+            if data_dir(root):
+                self.assertEqual(sorted(x.name for x in data_dir(root).iterdir()), ['history', 'root'])
             # Inside the root: the state and the system's own files.
             self.assertEqual(sorted(x.name for x in root.iterdir()), ['.apkg', 'C', 'S'])
             self.assertEqual(sorted(x.name for x in (root / '.apkg').iterdir()), ['state'])
@@ -1586,7 +1589,7 @@ class SystemStore(unittest.TestCase):
             self.assertEqual(sorted(x.name for x in (store / 'objects').iterdir()), listed_objects(root))
             self.assertNotIn(hashlib.sha256(b'copy-1').hexdigest(), listed_objects(root))
             self.assertEqual(list((store / 'archives').iterdir()), [])
-            self.assertFalse(any(x.name.startswith('root.apkg-objects') or x.name.startswith('root.apkg-archives') for x in d.iterdir()))
+            self.assertFalse(store_dir(root, 'objects').exists() or store_dir(root, 'archives').exists())
             # The store must exist: the engine does not invent a volume.
             refused = clients.cli(*update, '--yes', '--store', d / 'absent')
             self.assertEqual(refused.returncode, 5, refused.stdout + refused.stderr)
@@ -1649,12 +1652,12 @@ class SystemStore(unittest.TestCase):
                 lib.apkg_client_channel_update(C.byref(options), C.byref(result), None)
                 os._exit(98)
             self.assertEqual(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), 99)
-            before = sorted(x.name for x in Path(str(root) + '.apkg-objects').iterdir())
+            before = sorted(x.name for x in store_dir(root,'objects').iterdir())
             refused = clients.cli('prune', root)
             self.assertEqual(refused.returncode, RECOVERY, refused.stdout + refused.stderr)
-            self.assertEqual(sorted(x.name for x in Path(str(root) + '.apkg-objects').iterdir()), before)
+            self.assertEqual(sorted(x.name for x in store_dir(root,'objects').iterdir()), before)
             self.assertEqual(clients.cli('recover', root).returncode, 0)
-            self.assertEqual(sorted(x.name for x in Path(str(root) + '.apkg-objects').iterdir()), listed_objects(root))
+            self.assertEqual(sorted(x.name for x in store_dir(root,'objects').iterdir()), listed_objects(root))
 
     def test_repair_says_when_the_store_lacks_the_bytes_and_the_updater_refetches(self):
         with tempfile.TemporaryDirectory() as d:
@@ -1670,7 +1673,7 @@ class SystemStore(unittest.TestCase):
             self.assertEqual(refused.returncode, 5, refused.stdout + refused.stderr)
             self.assertIn('the store holds no bytes for this file', refused.stderr)
             self.assertEqual((root / 'C/Copy').read_text(), 'damaged')
-            self.assertFalse(Path(str(root) + '.apkg-objects').exists())
+            self.assertFalse(store_dir(root,'objects').exists())
             # The same when the store itself lost them.
             for held in (store / 'objects').iterdir():
                 held.unlink()
@@ -1742,7 +1745,7 @@ class SystemStore(unittest.TestCase):
             self.assertEqual(execute(c, p, a), (0, COMMITTED))
             apply(self, c, system([folder('C'), payload('C/Copy', 'copy-1')]))
             install_bundle(self, c, descriptor(name='demo'))
-            self.assertFalse(Path(str(root) + '.apkg-objects').exists())
+            self.assertFalse(store_dir(root,'objects').exists())
             (store / 'objects' / ('ab' * 32)).write_bytes(b'x')
             files, size = C.c_uint64(), C.c_uint64()
             self.assertEqual(lib.apkg_store_prune(c, C.byref(files), C.byref(size), None), 0)

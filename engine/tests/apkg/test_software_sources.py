@@ -43,7 +43,7 @@ def listing(root):
 
 
 def kept(root):
-    return Path(str(root) + '.apkg-sources')
+    return sources_dir(root)
 
 
 class EnabledState(unittest.TestCase):

@@ -106,7 +106,7 @@ class InstalledBrowser(unittest.TestCase):
             before = (root / '.apkg/state').read_bytes()
             self.assertEqual(query(root, fail=1), (4, []))
             self.assertEqual(query(root), (0, []))
-            pending = Path(str(root) + '.apkg-transaction')
+            pending = journal(root)
             pending.mkdir()
             self.assertEqual(query(root), (9, []))
             self.assertTrue(pending.is_dir())

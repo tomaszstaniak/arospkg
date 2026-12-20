@@ -36,7 +36,7 @@ class FailureCoverage(unittest.TestCase):
   with tempfile.TemporaryDirectory() as d:
    root=Path(d)/'root';c=init(root);p,a=prepared_install(c);pid=os.fork()
    if pid==0:lib.apkg_test_fault(3,2);execute(c,p,a);os._exit(98)
-   os.waitpid(pid,0);journal=Path(str(root)+'.apkg-transaction');original=(journal/'plan').read_bytes();(journal/'plan').write_bytes(b'broken');self.assertEqual(recover(c),(9,3));self.assertTrue(journal.exists());self.assertTrue((root/'demo/hello').exists());(journal/'plan').write_bytes(original);self.assertEqual(recover(c),(0,2));lib.apkg_approval_free(a);lib.apkg_plan_free(p);lib.apkg_close(c)
+   os.waitpid(pid,0);journal=journal_of(root);original=(journal/'plan').read_bytes();(journal/'plan').write_bytes(b'broken');self.assertEqual(recover(c),(9,3));self.assertTrue(journal.exists());self.assertTrue((root/'demo/hello').exists());(journal/'plan').write_bytes(original);self.assertEqual(recover(c),(0,2));lib.apkg_approval_free(a);lib.apkg_plan_free(p);lib.apkg_close(c)
  def test_parent_lock_refuses_competing_process(self):
   import fcntl
   with tempfile.TemporaryDirectory() as d:
@@ -50,7 +50,7 @@ class FailureCoverage(unittest.TestCase):
     if ptr.contents.phase==0:
      changed=json.loads(original);changed['body']['generation']='99';(root/'.apkg/state').write_bytes(json.dumps(changed,sort_keys=True,separators=(',',':')).encode())
     return 0
-   obs=Observer(event,None,None);self.assertEqual(execute(c,p,a,C.byref(obs)),(8,0));self.assertFalse((root/'demo').exists());self.assertFalse(Path(str(root)+'.apkg-transaction').exists());lib.apkg_approval_free(a);lib.apkg_plan_free(p);lib.apkg_close(c)
+   obs=Observer(event,None,None);self.assertEqual(execute(c,p,a,C.byref(obs)),(8,0));self.assertFalse((root/'demo').exists());self.assertFalse(journal(root).exists());lib.apkg_approval_free(a);lib.apkg_plan_free(p);lib.apkg_close(c)
  def test_reapproved_retry_has_distinct_operation_identity(self):
   with tempfile.TemporaryDirectory() as d:
    root=Path(d)/'root';c=init(root);p,a=prepared_install(c);ids=[]
@@ -70,15 +70,15 @@ class RecoveryFollowsRecordedIntent(unittest.TestCase):
     def test_initialization_recovery_never_takes_over_a_root_created_after_the_decision(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d)/'root';code,c=open_ctx(root,1);self.assertEqual(code,0);code,s=snapshot(c);code,p=initialize_plan(c,s);code,a=approve(c,p)
-            self.crash(c,p,a);self.assertTrue(Path(str(root)+'.apkg-transaction').exists())
+            self.crash(c,p,a);self.assertTrue(journal(root).exists())
             root.mkdir();(root/'foreign.txt').write_text('user data')
             code,c2=open_ctx(root,1);self.assertEqual(recover(c2),(9,3))
-            self.assertEqual(sorted(os.listdir(root)),['foreign.txt']);self.assertTrue(Path(str(root)+'.apkg-transaction').exists())
+            self.assertEqual(sorted(os.listdir(root)),['foreign.txt']);self.assertTrue(journal(root).exists())
             lib.apkg_close(c2);lib.apkg_close(c)
     def test_recovery_refuses_a_linked_metadata_directory(self):
         import shutil
         with tempfile.TemporaryDirectory() as d:
             root=Path(d)/'root';c=init(root);p,a=prepared_install(c);self.crash(c,p,a)
             outside=Path(d)/'outside';shutil.move(str(root/'.apkg'),str(outside));os.symlink(str(outside),str(root/'.apkg'));before=(outside/'state').read_bytes()
-            self.assertEqual(recover(c),(9,3));self.assertEqual((outside/'state').read_bytes(),before);self.assertTrue(Path(str(root)+'.apkg-transaction').exists())
+            self.assertEqual(recover(c),(9,3));self.assertEqual((outside/'state').read_bytes(),before);self.assertTrue(journal(root).exists())
             lib.apkg_close(c)

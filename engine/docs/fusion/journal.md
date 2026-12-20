@@ -10,9 +10,12 @@ one root is an ordinary package transaction on this journal; see
 [the single-root profile](#single-root-self-update). Legacy self-update records
 remain migration evidence, never a second engine.
 
-The active journal is `<physical-root>.apkg-transaction`, a sibling on the same
+The active journal is `transaction` in the root's data drawer
+(`<home>/roots/<root_id>/transaction`, [layout.md](layout.md);
+`<physical-root>.apkg-transaction` in the earlier layout), on the root's
 volume. Preparation first uses a mode-0700 sibling
-`<physical-root>.apkg-prepare.<operation-id>`. Only after intent, local staging,
+`prepare.<operation-id>` beside it (`<physical-root>.apkg-prepare.<operation-id>`
+in the earlier layout). Only after intent, local staging,
 identities and `ready` have been flushed is that directory renamed exclusively
 to the active path and its parent flushed. No managed publication starts before
 this step. The draft name has the same suffix length as retained history, so it
@@ -117,7 +120,8 @@ is itself restartable. Directory/handler durability and uncooperative filesystem
 writers remain explicit platform boundaries, not claims inferred from host tests.
 
 Completed journals are renamed without overwrite to
-`<root>.apkg-history.<random-id>`. They retain the plan, before/after records and
+`history/<random-id>` in the root's data drawer (`<root>.apkg-history.<random-id>`
+in the earlier layout). They retain the plan, before/after records and
 any restored payload. They are not active transactions. No incremental deletion
 of an authoritative journal is allowed: a death during recursive deletion could
 otherwise leave an unparseable active transaction. Rollback moves an owned tree

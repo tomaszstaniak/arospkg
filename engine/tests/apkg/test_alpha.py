@@ -67,8 +67,8 @@ class Alpha(unittest.TestCase):
             self.assertEqual((facts.pending_count.state, facts.pending_count.value), (1, 0))
             self.assertEqual(lib.apkg_snapshot_installed_count(snap), len(names))
             self.assertEqual(set(versions(root)), set(names))
-            self.assertFalse(root.with_name(root.name + '.apkg-transaction').exists())
-            self.assertFalse(list(root.parent.glob(root.name + '.apkg-prepare.*')))
+            self.assertFalse(journal(root).exists())
+            self.assertFalse(list(drafts(root)))
         finally:
             lib.apkg_snapshot_free(snap); lib.apkg_close(ctx)
 
@@ -156,7 +156,7 @@ class Alpha(unittest.TestCase):
             # Offline from here: the channel is gone.
             shutil.rmtree(self.endpoint)
             current = (root / '.apkg/state').read_bytes()
-            history = next(p for p in root.parent.glob(root.name + '.apkg-history.*')
+            history = next(p for p in histories(root)
                            if (p / 'decision').exists() and (p / 'new-state').read_bytes() == current)
             _, rolled = confirmed('rollback', root, history); self.assertEqual(rolled.returncode, 0, rolled.stdout + rolled.stderr)
             self.assertEqual(versions(root)['app'], '2.0'); self.assertEqual((app / 'program').read_bytes(), b'app two')

@@ -178,7 +178,7 @@ class RootSources(unittest.TestCase):
             result = confirmed('source-remove', s.root, 'main'); self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual([x['name'] for x in body(s.root)['sources']], ['extra'])
             self.assertTrue((s.root / 'client/Drawer/program').exists())
-            history = next(p for p in s.root.parent.glob(s.root.name + '.apkg-history.*')
+            history = next(p for p in histories(s.root)
                            if (p / 'new-state').exists() and (p / 'new-state').read_bytes() == (s.root / '.apkg/state').read_bytes())
             self.assertEqual(cli('rollback', s.root, history).returncode, 17)
             self.assertEqual(cli('source-remove', s.root, 'main').returncode, 5)

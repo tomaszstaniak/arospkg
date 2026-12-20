@@ -3,9 +3,9 @@
  *
  * PkgManager's copy of the catalogue's presentation layer (pm_present.h):
  * the catalogue file, the archive of every application's icon, and the
- * screenshots of an application once its page was opened. Kept in a drawer
- * of its own beside the package root (ROOT.pkgmanager), never in the root
- * or in the engine's files. Each picture is fetched with the size and
+ * screenshots of an application once its page was opened. Kept in the
+ * drawer the engine gives a client for the root (apkg_client_root_data:
+ * with the root's other data, docs/fusion/layout.md), never in the root. Each picture is fetched with the size and
  * SHA-256 the catalogue states for it; the catalogue file itself carries no
  * signature and decides nothing. Every call may fail, and the window then
  * shows text without pictures. */

@@ -170,7 +170,7 @@ class Inspection(unittest.TestCase):
             before = fixture(root)
             self.assertEqual(info(root, 'missing'), (5, None))
             self.assertEqual(info(root, field='not-a-field'), (1, None))
-            pending = Path(str(root) + '.apkg-transaction')
+            pending = journal(root)
             pending.mkdir()
             self.assertEqual(info(root, field='rootstate'), (0, 'pending'))
             self.assertEqual(info(root, field='signature'), (0, 'verified'))
@@ -195,7 +195,7 @@ class Inspection(unittest.TestCase):
                     descriptor=json.loads(data), signature=json.loads(sign(data)))])
                 self.assertEqual(info(root, field='payloadbytes'), (1, None))
                 self.assertEqual((root / '.apkg/state').read_bytes(), before)
-                self.assertFalse(Path(str(root) + '.apkg-objects').exists())
+                self.assertFalse(store_dir(root,'objects').exists())
 
     def test_allocation_failures_leave_no_partial_output_and_can_retry(self):
         with tempfile.TemporaryDirectory() as tmp:

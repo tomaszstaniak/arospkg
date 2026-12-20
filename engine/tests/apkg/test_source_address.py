@@ -53,7 +53,7 @@ class ByAddress(unittest.TestCase):
                 self.assertIsNone(as_json['listed'])
                 self.assertEqual(server.requests, ['/channels.json', '/channels.json'])
             self.assertEqual((s.root / '.apkg/state').read_bytes(), before)
-            self.assertFalse(Path(str(s.root) + '.apkg-sources').exists())
+            self.assertFalse(sources_dir(s.root).exists())
 
     def test_add_by_address_lists_the_repository_under_its_own_name(self):
         with tempfile.TemporaryDirectory() as d:

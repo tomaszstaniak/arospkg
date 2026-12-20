@@ -270,12 +270,17 @@ static apkg_status recover_changes_locked(apkg_ctx *c, apkg_result *r,
     if (ak_sync_dir(c->root) || ak_fault(7))
         goto done;
     {
-        char archived[AK_PATH], parent[AK_PATH];
-        if (snprintf(archived, sizeof archived, "%s.apkg-history.%s", c->root,
-                     id) >= (int)sizeof archived ||
-            ak_publish(txn, archived) || ak_parent(c->root, parent) ||
-            ak_sync_dir(parent))
+        char archived[AK_PATH];
+        if (journal_archive(c, txn, (const char *)id, archived))
             goto done;
+        {
+            /* A renewal moves the root's drawer to its new identity now that
+             * its journal is retained; a later change does it otherwise. */
+            ak_layout L;
+            if (decision && ak_layout_resolve(c->root, &L) == APKG_OK && *L.adopt &&
+                ak_layout_ensure(&L, NULL) == APKG_OK && ak_layout_history_entry(&L, (const char *)id, archived))
+                archived[0] = 0;
+        }
         strcpy(r->record, archived);
         r->view.record.data = (unsigned char *)r->record;
         r->view.record.size = strlen(archived);
@@ -384,8 +389,12 @@ static apkg_status execute_changes_locked(apkg_ctx *c, const apkg_plan *p,
         code = errno == ENOMEM ? APKG_NOMEM : APKG_INVALID;
         goto done;
     }
-    if (changes_validate(c, &j, &arr) || paths(c, txn, state)) {
+    if (changes_validate(c, &j, &arr)) {
         code = APKG_STALE;
+        goto done;
+    }
+    if (paths(c, txn, state)) {
+        code = errno == ENOMEM ? APKG_NOMEM : errno == EIO ? APKG_IO : APKG_STALE;
         goto done;
     }
     if (emit(o, r, &seq, APKG_PHASE_CHECK, 1, c->root)) {
@@ -411,10 +420,18 @@ static apkg_status execute_changes_locked(apkg_ctx *c, const apkg_plan *p,
         if (code)
             goto done;
     }
+    code = journal_home(c, p->root_record, e);
+    if (code)
+        goto done;
+    if (paths(c, txn, state)) {
+        code = errno == ENOMEM ? APKG_NOMEM : errno == EIO ? APKG_IO : APKG_LIMIT;
+        goto done;
+    }
     code = APKG_IO;
     if (preparation_start(c, r, txn, active, &preparation)) {
         code = errno == EEXIST || errno == ESTALE ? APKG_STALE
                : errno == ENAMETOOLONG            ? APKG_LIMIT
+               : errno == ENOMEM                  ? APKG_NOMEM
                                                   : APKG_IO;
         goto done;
     }

@@ -95,7 +95,7 @@ class QualificationMemory(unittest.TestCase):
             d=Path(tmp); root,a,b,data,records=fixture(d); code,ctx=open_ctx(root,1); self.assertEqual(code,0)
             install(ctx,data)
             installed=(root/'.apkg/state').read_bytes()
-            history=next(p for p in root.parent.glob(root.name+'.apkg-history.*') if (p/'new-state').read_bytes()==installed)
+            history=next(p for p in histories(root) if (p/'new-state').read_bytes()==installed)
             # Metadata acceptance must not depend on installed publisher trust
             # or rewrite edited payloads.
             current=body(root); current['policy']['body']['authorities']=[]
@@ -188,7 +188,7 @@ class QualificationMemory(unittest.TestCase):
                 else: self.assertEqual(lib.apkg_snapshot_root(s).contents.state,ready)
                 lib.apkg_snapshot_free(s)
             install(ctx,data); before=(root/'.apkg/state').read_bytes()
-            history=next(p for p in root.parent.glob(root.name+'.apkg-history.*') if (p/'new-state').read_bytes()==before)
+            history=next(p for p in histories(root) if (p/'new-state').read_bytes()==before)
             code,ch=read_channel(ctx,document(data,records)); self.assertEqual(code,0)
             code,s=snapshot(ctx); self.assertEqual(code,0)
             for nth in range(1,300):

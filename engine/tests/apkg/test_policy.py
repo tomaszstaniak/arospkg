@@ -89,10 +89,10 @@ class TrustPolicy(unittest.TestCase):
     def test_rollback_never_crosses_a_policy_change(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d) / 'root'; c = init(root); install(c, descriptor())
-            install_history = next(path for path in root.parent.glob(root.name + '.apkg-history.*')
+            install_history = next(path for path in histories(root)
                                    if (path / 'new-state').exists() and (path / 'new-state').read_bytes() == (root / '.apkg/state').read_bytes())
             code, p = plan_policy(c, rotated(PK, PK2)); self.assertEqual(run_plan(c, p), (0, 1)); lib.apkg_plan_free(p)
-            policy_history = next(path for path in root.parent.glob(root.name + '.apkg-history.*')
+            policy_history = next(path for path in histories(root)
                                   if (path / 'new-state').exists() and (path / 'new-state').read_bytes() == (root / '.apkg/state').read_bytes())
             before = (root / '.apkg/state').read_bytes()
             self.assertNotEqual(op(c, 'rollback', str(install_history))[0], 0)

@@ -149,7 +149,7 @@ class Summary(unittest.TestCase):
                     try:
                         self.assertEqual(process.stdout.readline(),'loaded\n')
                         requests=len(server.requests)
-                        if change=='pending': Path(str(root)+'.apkg-transaction').mkdir()
+                        if change=='pending': journal(root).mkdir()
                         elif change in ('remove','floor','fork'):
                             code,ctx=open_ctx(root,1); self.assertEqual(code,0)
                             try:

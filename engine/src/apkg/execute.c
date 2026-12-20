@@ -122,11 +122,110 @@ static apkg_status lock_refusal(apkg_ctx *c, int l, apkg_error **e) {
                    "another apkg operation is using this drawer; wait until it finishes, then try again",
                    c->root);
 }
+/* The journal and state of the root: the journal where layout.c keeps the
+ * root's data (docs/fusion/layout.md). Makes nothing; a root without a data
+ * drawer yet gets the earlier sibling name, which does not exist. */
 static int paths(apkg_ctx *c, char *txn, char *state) {
     char meta[AK_PATH];
-    int n = snprintf(txn, AK_PATH, "%s.apkg-transaction", c->root);
-    return n < 0 || n >= AK_PATH || ak_path(meta, c->root, ".apkg") ||
-           ak_path(state, meta, "state");
+    ak_layout L;
+    apkg_status code;
+    /* The drawer read before the decision (context.c, journal_home): after
+     * it nothing is read or allocated to find the journal. */
+    if (c->data_known == 2 && ak_exists(c->data_cache) == 1) {
+        if (ak_path(txn, c->data_cache, "transaction"))
+            return -1;
+        return ak_path(meta, c->root, ".apkg") || ak_path(state, meta, "state");
+    }
+    if (c->data_known == 1) {
+        if (snprintf(txn, AK_PATH, "%s.apkg-transaction", c->root) >= AK_PATH)
+            return -1;
+        return ak_path(meta, c->root, ".apkg") || ak_path(state, meta, "state");
+    }
+    code = ak_layout_resolve(c->root, &L);
+    /* Memory or a home that cannot be read is an error: a guessed path
+     * could miss a pending journal. */
+    if (code == APKG_NOMEM || code == APKG_IO) {
+        errno = code == APKG_NOMEM ? ENOMEM : EIO;
+        return -1;
+    }
+    if (code || ak_layout_path(&L, "transaction", txn)) {
+        int n = snprintf(txn, AK_PATH, "%s.apkg-transaction", c->root);
+        if (n < 0 || n >= AK_PATH)
+            return -1;
+    }
+    return ak_path(meta, c->root, ".apkg") || ak_path(state, meta, "state");
+}
+/* The data drawer of the identity a plan's new state carries, made before
+ * its journal: an initialization's or a renewal's new root_id, otherwise
+ * the root's own. A copy of another root on this volume is refused until it
+ * has an identity of its own. */
+static apkg_status journal_home(apkg_ctx *c, const char *record, apkg_error **e) {
+    ak_layout L;
+    char id[33];
+    const char *at = record ? strstr(record, "\"root_id\":\"") : NULL;
+    apkg_status code = ak_layout_resolve(c->root, &L);
+    if (code)
+        return ak_fail(e, code, "the data drawer of this root cannot be found", c->root);
+    if (L.version == 1)
+        return APKG_OK;
+    if (!at || strlen(at + 11) < 32)
+        return APKG_INVALID;
+    memcpy(id, at + 11, 32);
+    id[32] = 0;
+    /* A copy may only be renewed: every other change waits for its own
+     * identity. */
+    if (L.copy && !strcmp(id, L.id))
+        code = APKG_CONFLICT;
+    else
+        code = ak_layout_ensure(&L, id);
+    if (code == APKG_CONFLICT)
+        return ak_fail(e, code,
+                       "this drawer is a copy of another root on this volume and shares its "
+                       "identity; give it its own with apkg root-renew",
+                       c->root);
+    if (code)
+        return ak_fail(e, code, "the data drawer of this root cannot be made", L.home);
+    c->data_known = 2;
+    strcpy(c->data_cache, *L.adopt ? L.adopt : L.data);
+    return APKG_OK;
+}
+/* A finished journal into the root's retained history, under its archive
+ * id, beside the journal it was: DATA/transaction to DATA/history/<id>
+ * (layout 2), ROOT.apkg-transaction to ROOT.apkg-history.<id> (earlier
+ * layout). Made from the journal's own path, without reading anything or
+ * allocating: this runs after the decision. */
+static int journal_archive(apkg_ctx *c, const char *txn, const char *id,
+                           char archived[AK_PATH]) {
+    size_t n = strlen(txn), t = strlen("transaction");
+    char dir[AK_PATH];
+    if (n > t && !strcmp(txn + n - t, "transaction") && (txn[n - t - 1] == '/' || txn[n - t - 1] == ':')) {
+        if (n - t >= AK_PATH ||
+            snprintf(dir, sizeof dir, "%.*shistory", (int)(n - t), txn) >= (int)sizeof dir ||
+            snprintf(archived, AK_PATH, "%s/%s", dir, id) >= AK_PATH)
+            return -1;
+        if (mkdir(dir, 0755) && errno != EEXIST)
+            return -1;
+        if (ak_publish(txn, archived) || ak_sync_dir(dir))
+            return -1;
+        snprintf(dir, sizeof dir, "%.*s", (int)(n - t - 1), txn);
+        return ak_sync_dir(dir);
+    }
+    {
+        char parent[AK_PATH];
+        if (snprintf(archived, AK_PATH, "%s.apkg-history.%s", c->root, id) >= AK_PATH ||
+            ak_publish(txn, archived) || ak_parent(c->root, parent) || ak_sync_dir(parent))
+            return -1;
+    }
+    return 0;
+}
+/* ROOT/.apkg is a layout-2 home without a state: an initialization of the
+ * home's own root publishes the state file into it. */
+static int meta_is_home(const char *root) {
+    char meta[AK_PATH], path[AK_PATH];
+    if (ak_path(meta, root, ".apkg") || ak_path(path, meta, "layout") ||
+        ak_exists(path) != 1 || ak_path(path, meta, "state"))
+        return 0;
+    return ak_exists(path) == 0;
 }
 static int write_in(const char *base, const char *name, const void *p,
                     size_t n) {
@@ -152,10 +251,17 @@ static int preparation_start(apkg_ctx *c, apkg_result *r, char txn[AK_PATH],
         return -1;
     }
     ak_tohex(r->view.operation_id.bytes, 16, id);
-    int n = snprintf(draft, sizeof draft, "%s.apkg-prepare.%s", c->root, id);
-    if (n < 0 || n >= AK_PATH) {
-        errno = ENAMETOOLONG;
-        return -1;
+    {
+        /* Beside the active journal, so that publishing it is a rename in
+         * one drawer. */
+        char leaf[48];
+        ak_layout L;
+        snprintf(leaf, sizeof leaf, "prepare.%s", id);
+        apkg_status lc = ak_layout_resolve(c->root, &L);
+        if (lc || ak_layout_path(&L, leaf, draft)) {
+            errno = lc == APKG_NOMEM ? ENOMEM : lc == APKG_IO ? EIO : ENAMETOOLONG;
+            return -1;
+        }
     }
     if (mkdir(draft, 0700))
         return -1;
@@ -608,7 +714,7 @@ static apkg_status recover_locked(apkg_ctx *c, apkg_result *result,
     apkg_digest hash;
     apkg_status r = APKG_RECOVERY_REQUIRED;
     if (paths(c, txn, state))
-        return APKG_LIMIT;
+        return errno == ENOMEM ? APKG_NOMEM : errno == EIO ? APKG_IO : APKG_LIMIT;
     strcpy(result->record, txn);
     result->view.record.data = (unsigned char *)result->record;
     result->view.record.size = strlen(txn);
@@ -724,7 +830,7 @@ static apkg_status recover_locked(apkg_ctx *c, apkg_result *result,
         if (ak_path(meta, c->root, ".apkg"))
             goto done;
         if (!decision) {
-            if (ak_exists(meta) != 0)
+            if (ak_exists(meta) != 0 && !meta_is_home(c->root))
                 goto done; /* nothing managed was published before init decision
                             */
         } else if (exact_state(state, newstate, nn) ==
@@ -735,6 +841,12 @@ static apkg_status recover_locked(apkg_ctx *c, apkg_result *result,
              * over. The journal stays for diagnosis. */
             if (ak_exists(c->root) != 0 || tree_identity(txn, tree, 0) ||
                 ak_publish(tree, c->root))
+                goto done;
+        } else if (meta_is_home(c->root)) {
+            char staged_meta[AK_PATH], from[AK_PATH], to[AK_PATH];
+            if (ak_path(staged_meta, tree, ".apkg") || ak_path(from, staged_meta, "state") ||
+                ak_path(to, meta, "state") || tree_identity(txn, tree, 0) ||
+                ak_publish(from, to) || ak_sync_dir(meta))
                 goto done;
         } else {
             char staged_meta[AK_PATH];
@@ -822,15 +934,12 @@ static apkg_status recover_locked(apkg_ctx *c, apkg_result *result,
             free(id);
             goto done;
         }
-        if (snprintf(archived, sizeof archived, "%s.apkg-history.%s", c->root,
-                     id) >= (int)sizeof archived) {
+        if (journal_archive(c, txn, (const char *)id, archived)) {
             free(id);
             goto done;
         }
         free(id);
-        if (ak_publish(txn, archived) || ak_parent(c->root, parent) ||
-            ak_sync_dir(parent))
-            goto done;
+        (void)parent;
         strcpy(result->record, archived);
         result->view.record.size = strlen(archived);
     }
@@ -907,6 +1016,11 @@ apkg_status apkg_store_prune(apkg_ctx *c, uint64_t *files, uint64_t *bytes,
     if (l)
         return lock_refusal(c, l, e);
     code = ak_store_prune(c, files, bytes);
+    if (!code) {
+        uint64_t drafts = 0;
+        if (ak_layout_drafts_prune(c->root, &drafts))
+            code = APKG_IO;
+    }
     lock_drop(&lock);
     if (code)
         ak_fail(e, code,
@@ -951,7 +1065,8 @@ static int preconditions(apkg_ctx *c, const apkg_plan *p,
     if (p->absent) {
         if (strcmp(p->anchor, c->root) && ak_exists(c->root) != 0)
             return 0;
-        if (ak_path(path, c->root, ".apkg") || ak_exists(path) != 0)
+        if (ak_path(path, c->root, ".apkg") ||
+            (ak_exists(path) != 0 && !meta_is_home(c->root)))
             return 0;
         if (ak_path(path, c->root, "db") || ak_exists(path) != 0)
             return 0;
@@ -1017,8 +1132,10 @@ apkg_status apkg_execute(apkg_ctx *c, const apkg_plan *p, apkg_approval *a,
         result_set(r, code, APKG_UNCHANGED);
         return code;
     }
-    if (paths(c, txn, state))
+    if (paths(c, txn, state)) {
+        code = errno == ENOMEM ? APKG_NOMEM : APKG_IO;
         goto done;
+    }
     code = apkg_snapshot_read(c, &s, e);
     if (code)
         goto done;
@@ -1060,9 +1177,18 @@ apkg_status apkg_execute(apkg_ctx *c, const apkg_plan *p, apkg_approval *a,
         goto done;
     }
     code = APKG_IO;
+    code = journal_home(c, p->root_record, e);
+    if (code)
+        goto done;
+    code = APKG_IO;
+    if (paths(c, txn, state)) {
+        code = errno == ENOMEM ? APKG_NOMEM : APKG_IO;
+        goto done;
+    }
     if (preparation_start(c, r, txn, active, &preparation)) {
         code = errno == EEXIST || errno == ESTALE ? APKG_STALE
                : errno == ENAMETOOLONG            ? APKG_LIMIT
+               : errno == ENOMEM                  ? APKG_NOMEM
                                                   : APKG_IO;
         goto done;
     }
@@ -1147,6 +1273,13 @@ apkg_status apkg_execute(apkg_ctx *c, const apkg_plan *p, apkg_approval *a,
     if (p->absent) {
         if (ak_exists(c->root) == 0) {
             if (ak_publish(tree, c->root))
+                goto fail;
+        } else if (meta_is_home(c->root)) {
+            /* The home's own root: its state joins the home. */
+            char meta[AK_PATH], staged[AK_PATH], to[AK_PATH], from[AK_PATH];
+            if (ak_path(meta, c->root, ".apkg") || ak_path(to, meta, "state") ||
+                ak_path(staged, tree, ".apkg") || ak_path(from, staged, "state") ||
+                ak_publish(from, to) || ak_sync_dir(meta))
                 goto fail;
         } else {
             char meta[AK_PATH], staged[AK_PATH];

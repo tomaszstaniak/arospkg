@@ -84,8 +84,8 @@ class Browser(unittest.TestCase):
                 result = subprocess.run([str(runner), str(root), url, CHANNEL, '--browse'], capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual((root / '.apkg/state').read_bytes(), before)
-            self.assertFalse(Path(str(root) + '.apkg-objects').exists())
-            self.assertFalse(Path(str(root) + '.apkg-archives').exists())
+            self.assertFalse(store_dir(root,'objects').exists())
+            self.assertFalse(store_dir(root,'archives').exists())
 
     def test_selection_executes_common_dependency_plan_and_refuses_changed_head(self):
         with tempfile.TemporaryDirectory() as tmp:

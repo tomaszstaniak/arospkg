@@ -87,7 +87,7 @@ class Verify(unittest.TestCase):
             with self.subTest(kind=kind), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp) / 'root'; before = setup(root)
                 if kind == 'pending':
-                    Path(str(root) + '.apkg-transaction').mkdir()
+                    journal(root).mkdir()
                 elif kind == 'rootlink':
                     shutil.rmtree(root / 'demo'); (root / 'demo').symlink_to(root / '.apkg', target_is_directory=True)
                 elif kind == 'link': (root / 'demo/external').symlink_to(root / '.apkg/state')

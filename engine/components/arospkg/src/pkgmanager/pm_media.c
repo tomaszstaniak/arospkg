@@ -15,20 +15,34 @@
 
 #define SIG_MAX (PM_SHOTS * 2 * 65 + 1)
 
-/* A path that does not fit is empty: nothing is read or written there. */
+/* PkgManager's drawer for the root, which the engine places with the
+ * root's other data (apkg_client_root_data, docs/fusion/layout.md). A path
+ * that does not fit, or a root without data yet, is empty: nothing is read
+ * or written there. */
+static void base(const char *root, int create, char *out, size_t n)
+{
+    if (apkg_client_root_data(root, "pkgmanager", create, out, n) != APKG_OK) out[0] = 0;
+}
+
 void pm_media_dir(const char *root, const char *id, char *out, size_t n)
 {
-    if (snprintf(out, n, "%s.pkgmanager%s%s", root, id ? "/" : "", id ? id : "") >= (int)n) out[0] = 0;
+    char b[PKG_MAXPATH];
+    base(root, 0, b, sizeof b);
+    if (!b[0] || snprintf(out, n, "%s%s%s", b, id ? "/" : "", id ? id : "") >= (int)n) out[0] = 0;
 }
 
 static void cache_file(const char *root, const char *leaf, char *out, size_t n)
 {
-    if (snprintf(out, n, "%s.pkgmanager/%s", root, leaf) >= (int)n) out[0] = 0;
+    char b[PKG_MAXPATH];
+    base(root, 0, b, sizeof b);
+    if (!b[0] || snprintf(out, n, "%s/%s", b, leaf) >= (int)n) out[0] = 0;
 }
 
 static void media_file(const char *root, const char *id, const char *leaf, char *out, size_t n)
 {
-    if (snprintf(out, n, "%s.pkgmanager/media/%s/%s", root, id, leaf) >= (int)n) out[0] = 0;
+    char b[PKG_MAXPATH];
+    base(root, 0, b, sizeof b);
+    if (!b[0] || snprintf(out, n, "%s/media/%s/%s", b, id, leaf) >= (int)n) out[0] = 0;
 }
 
 static int png_file(const char *path, int max_w, int max_h)
@@ -156,13 +170,13 @@ static pkg_status fetch(const char *url, const char *out, const char *sha, long 
 
 static int dirs(const char *root, const char *id)
 {
-    char path[PKG_MAXPATH];
-    pm_media_dir(root, NULL, path, sizeof path);
-    if (u_mkdir(path)) return -1;
+    char path[PKG_MAXPATH], b[PKG_MAXPATH];
+    base(root, 1, b, sizeof b);
+    if (!b[0]) return -1;
     pm_media_dir(root, "media", path, sizeof path);
-    if (u_mkdir(path)) return -1;
+    if (!path[0] || u_mkdir(path)) return -1;
     if (id) {
-        if (snprintf(path, sizeof path, "%s.pkgmanager/media/%s", root, id) >= (int)sizeof path || u_mkdir(path)) return -1;
+        if (snprintf(path, sizeof path, "%s/media/%s", b, id) >= (int)sizeof path || u_mkdir(path)) return -1;
     }
     return 0;
 }

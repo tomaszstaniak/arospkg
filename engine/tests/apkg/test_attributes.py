@@ -81,7 +81,7 @@ class Attributes(unittest.TestCase):
     if pid==0:lib.apkg_test_fault(point,2);execute(c,p,a);os._exit(98)
     _,status=os.waitpid(pid,0);self.assertEqual(os.waitstatus_to_exitcode(status),99);self.assertEqual(recover(c),(0,1 if point in (4,5) else 2));self.assertEqual(recover(c),(0,0));self.assertEqual((root/'demo/program').read_text(),'second' if point in (4,5) else 'first');self.assertEqual(observed(root/'demo/program')['comment'],('new' if point in (4,5) else 'café').encode().hex());lib.apkg_approval_free(a);lib.apkg_plan_free(p)
     if point in (4,5):
-     state=(root/'.apkg/state').read_bytes();history=next(p for p in root.parent.glob(root.name+'.apkg-history.*') if (p/'decision').exists() and (p/'new-state').read_bytes()==state);code,p=op(c,'rollback',str(history));self.assertEqual(code,0);self.assertEqual(run_plan(c,p),(0,1));self.assertEqual((root/'demo/program').read_text(),'first');self.assertEqual(observed(root/'demo/program'),attrs());lib.apkg_plan_free(p)
+     state=(root/'.apkg/state').read_bytes();history=next(p for p in histories(root) if (p/'decision').exists() and (p/'new-state').read_bytes()==state);code,p=op(c,'rollback',str(history));self.assertEqual(code,0);self.assertEqual(run_plan(c,p),(0,1));self.assertEqual((root/'demo/program').read_text(),'first');self.assertEqual(observed(root/'demo/program'),attrs());lib.apkg_plan_free(p)
     lib.apkg_close(c)
 
  def test_metadata_planner_allocation_failures_are_typed_and_readonly(self):
@@ -95,7 +95,7 @@ class Attributes(unittest.TestCase):
       try:
        code,s=snapshot(c);p=C.c_void_p();lib.apkg_test_fail_alloc(nth);code=lib.apkg_plan_repair(c,s,Text(C.cast(C.c_char_p(b'demo'),C.c_void_p),4),C.byref(p),None);lib.apkg_test_fail_alloc(0);lib.apkg_plan_free(p);lib.apkg_snapshot_free(s);exitcode=0 if code in (0,4) else 100+code
       finally:os._exit(exitcode)
-     _,status=os.waitpid(pid,0);self.assertEqual(os.waitstatus_to_exitcode(status),0);self.assertEqual((root/'.apkg/state').read_bytes(),before);self.assertEqual(observed(file),attrs(comment='personal'));self.assertFalse(Path(str(root)+'.apkg-transaction').exists())
+     _,status=os.waitpid(pid,0);self.assertEqual(os.waitstatus_to_exitcode(status),0);self.assertEqual((root/'.apkg/state').read_bytes(),before);self.assertEqual(observed(file),attrs(comment='personal'));self.assertFalse(journal(root).exists())
    lib.apkg_close(c)
  def test_metadata_executor_allocation_failures_preserve_or_recover(self):
   for nth in range(1,351):

@@ -109,7 +109,7 @@ static apkg_status store_dir(apkg_ctx *c, char *out, int create) {
     if (claim)
         return claim;
     if (ak_store_path(c, "objects", out))
-        return APKG_LIMIT;
+        return ak_layout_errno_status(APKG_LIMIT);
     if (lstat(out, &st)) {
         if (errno != ENOENT)
             return APKG_IO;

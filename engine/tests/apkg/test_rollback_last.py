@@ -64,7 +64,7 @@ def prepared(root):
 
 def history(root):
     current = (root / '.apkg/state').read_bytes()
-    return next(path for path in root.parent.glob(root.name + '.apkg-history.*')
+    return next(path for path in histories(root)
                 if (path / 'new-state').read_bytes() == current)
 
 
@@ -138,7 +138,7 @@ class LatestRollback(unittest.TestCase):
                 self.assertEqual((root / 'demo/program').read_text(), 'v1')
                 self.assertEqual((root / 'demo/config').read_text(), 'later edit')
                 self.assertEqual((root / 'demo/personal').read_text(), 'keep me')
-                self.assertFalse(root.with_name(root.name + '.apkg-transaction').exists())
+                self.assertFalse(journal(root).exists())
 
     def test_unrelated_name_cannot_select_an_older_transaction(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -148,8 +148,8 @@ class LatestRollback(unittest.TestCase):
             old = history(root)
             operations.install(ctx, descriptor(name='b'))
             latest = history(root)
-            old.rename(root.with_name(root.name + '.apkg-history.' + 'f' * 32))
-            latest.rename(root.with_name(root.name + '.apkg-history.' + '0' * 32))
+            old.rename(history_entry(root, 'f' * 32))
+            latest.rename(history_entry(root, '0' * 32))
             before = (root / '.apkg/state').read_bytes()
             code, plan = plan_last(ctx, 'a')
             self.assertEqual(code, 5)
@@ -167,7 +167,7 @@ class LatestRollback(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / 'root'
             ctx = prepared(root)
-            shutil.copytree(history(root), root.with_name(root.name + '.apkg-history.' + 'f' * 32))
+            shutil.copytree(history(root), history_entry(root, 'f' * 32))
             before = (root / '.apkg/state').read_bytes()
             code, plan = plan_last(ctx)
             self.assertEqual(code, 14)

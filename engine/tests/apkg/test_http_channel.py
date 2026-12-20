@@ -81,20 +81,20 @@ class HttpChannels(unittest.TestCase):
   with tempfile.TemporaryDirectory() as d:
    d=Path(d);package,endpoint,published=fixture(d);root=d/'root';before=state(root,policy=seed());code,reader=open_ctx(root)
    with serve(endpoint) as (url,server):
-    code,ch=http_open(reader,url,1);self.assertEqual(code,0);self.assertEqual(fetch(reader,ch)[0],17);self.assertEqual((root/'.apkg/state').read_bytes(),before);self.assertFalse(Path(str(root)+'.apkg-archives').exists());lib.apkg_channel_free(ch);lib.apkg_close(reader);code,c=open_ctx(root,1);code,ch=http_open(c,url);self.assertEqual(code,0);code,obj=fetch(c,ch);self.assertEqual(code,0);retained=Path(str(root)+'.apkg-archives')/(published['archive_sha256']+'.pkg');self.assertEqual(retained.read_bytes(),package.read_bytes());self.assertEqual(retained.stat().st_mode&0o777,0o600);self.assertEqual((root/'.apkg/state').read_bytes(),before);code,s=snapshot(c);code,p=install_plan(c,s,obj);self.assertEqual(code,0);self.assertEqual(run_plan(c,p),(0,1));self.assertEqual((root/'demo/demo-drawer/program').read_bytes(),b'body');lib.apkg_plan_free(p);lib.apkg_package_free(obj);lib.apkg_snapshot_free(s);lib.apkg_channel_free(ch);lib.apkg_close(c)
+    code,ch=http_open(reader,url,1);self.assertEqual(code,0);self.assertEqual(fetch(reader,ch)[0],17);self.assertEqual((root/'.apkg/state').read_bytes(),before);self.assertFalse(store_dir(root,'archives').exists());lib.apkg_channel_free(ch);lib.apkg_close(reader);code,c=open_ctx(root,1);code,ch=http_open(c,url);self.assertEqual(code,0);code,obj=fetch(c,ch);self.assertEqual(code,0);retained=store_dir(root,'archives')/(published['archive_sha256']+'.pkg');self.assertEqual(retained.read_bytes(),package.read_bytes());self.assertEqual(retained.stat().st_mode&0o777,0o600);self.assertEqual((root/'.apkg/state').read_bytes(),before);code,s=snapshot(c);code,p=install_plan(c,s,obj);self.assertEqual(code,0);self.assertEqual(run_plan(c,p),(0,1));self.assertEqual((root/'demo/demo-drawer/program').read_bytes(),b'body');lib.apkg_plan_free(p);lib.apkg_package_free(obj);lib.apkg_snapshot_free(s);lib.apkg_channel_free(ch);lib.apkg_close(c)
  def test_transfer_tampering_truncation_and_missing_resource_refuse_without_commit(self):
   for mode,expected in (('tamper',10),('short',18),('missing',5)):
    with self.subTest(mode=mode),tempfile.TemporaryDirectory() as d:
     d=Path(d);package,endpoint,published=fixture(d);root=d/'root';before=state(root,policy=seed());code,c=open_ctx(root,1)
     with serve(endpoint) as (url,server):
-     code,ch=http_open(c,url);self.assertEqual(code,0);server.mode=mode;code,obj=fetch(c,ch);self.assertEqual(code,expected);self.assertFalse(obj);self.assertEqual((root/'.apkg/state').read_bytes(),before);self.assertFalse((root/'demo').exists());self.assertFalse(list(Path(str(root)+'.apkg-archives').glob('.incoming.*')));self.assertFalse(list(Path(str(root)+'.apkg-archives').glob('*.pkg')));lib.apkg_channel_free(ch);lib.apkg_close(c)
+     code,ch=http_open(c,url);self.assertEqual(code,0);server.mode=mode;code,obj=fetch(c,ch);self.assertEqual(code,expected);self.assertFalse(obj);self.assertEqual((root/'.apkg/state').read_bytes(),before);self.assertFalse((root/'demo').exists());self.assertFalse(list(store_dir(root,'archives').glob('.incoming.*')));self.assertFalse(list(store_dir(root,'archives').glob('*.pkg')));lib.apkg_channel_free(ch);lib.apkg_close(c)
  def test_bounded_metadata_redirects_and_invalid_urls(self):
   with tempfile.TemporaryDirectory() as d:
    d=Path(d);package,endpoint,published=fixture(d);root=d/'root';before=state(root,policy=seed());code,c=open_ctx(root)
    for url in ('file:///tmp/channel','http://user:secret@host/channel','https://host/channel?secret=x','http://host/fragment#x'):
     self.assertEqual(http_open(c,url)[0],1)
    with serve(endpoint) as (url,server):
-    server.mode='oversized-current';self.assertEqual(http_open(c,url)[0],3);server.mode='redirect';code,ch=http_open(c,url);self.assertEqual(code,0);lib.apkg_channel_free(ch);self.assertTrue(any(path.startswith('/real/') for path in server.requests));self.assertEqual((root/'.apkg/state').read_bytes(),before);self.assertFalse(Path(str(root)+'.apkg-archives').exists());lib.apkg_close(c)
+    server.mode='oversized-current';self.assertEqual(http_open(c,url)[0],3);server.mode='redirect';code,ch=http_open(c,url);self.assertEqual(code,0);lib.apkg_channel_free(ch);self.assertTrue(any(path.startswith('/real/') for path in server.requests));self.assertEqual((root/'.apkg/state').read_bytes(),before);self.assertFalse(store_dir(root,'archives').exists());lib.apkg_close(c)
  def test_actual_cli_opens_and_prepares_http_without_managed_commit(self):
   with tempfile.TemporaryDirectory() as d:
    d=Path(d);package,endpoint,published=fixture(d);root=d/'root';before=state(root,policy=seed())
@@ -104,7 +104,7 @@ class HttpChannels(unittest.TestCase):
   with tempfile.TemporaryDirectory() as d:
    d=Path(d);package,endpoint,published=fixture(d);root=d/'root';before=state(root,policy=seed());code,c=open_ctx(root,1);code,ch=open_file(c,endpoint);self.assertEqual(code,0)
    code,obj=fetch(c,ch);self.assertEqual(code,0);lib.apkg_package_free(obj)
-   cache=Path(str(root)+'.apkg-archives')/(published['archive_sha256']+'.pkg');self.assertEqual(cache.read_bytes(),package.read_bytes())
+   cache=store_dir(root,'archives')/(published['archive_sha256']+'.pkg');self.assertEqual(cache.read_bytes(),package.read_bytes())
    (endpoint/'archives'/(published['archive_sha256']+'.pkg')).unlink()
    code,obj=fetch(c,ch);self.assertEqual(code,0);lib.apkg_package_free(obj)
    corrupt=cache.read_bytes()[:-1]+b'!';cache.write_bytes(corrupt);self.assertEqual(fetch(c,ch)[0],10);self.assertEqual(cache.read_bytes(),corrupt);self.assertEqual((root/'.apkg/state').read_bytes(),before);lib.apkg_channel_free(ch);lib.apkg_close(c)
@@ -113,7 +113,7 @@ class HttpChannels(unittest.TestCase):
    with self.subTest(fault=fault),tempfile.TemporaryDirectory() as d:
     d=Path(d);package,endpoint,published=fixture(d);root=d/'root';before=state(root,policy=seed());code,c=open_ctx(root,1);code,ch=open_file(c,endpoint);self.assertEqual(code,0)
     lib.apkg_test_fault(fault,1);self.assertEqual(fetch(c,ch)[0],6);lib.apkg_test_fault(0,0)
-    cache=Path(str(root)+'.apkg-archives');self.assertFalse(list(cache.glob('.incoming.*')));self.assertEqual(bool(list(cache.glob('*.pkg'))),fault==1103);self.assertEqual((root/'.apkg/state').read_bytes(),before)
+    cache=store_dir(root,'archives');self.assertFalse(list(cache.glob('.incoming.*')));self.assertEqual(bool(list(cache.glob('*.pkg'))),fault==1103);self.assertEqual((root/'.apkg/state').read_bytes(),before)
     code,obj=fetch(c,ch);self.assertEqual(code,0);self.assertEqual((root/'.apkg/state').read_bytes(),before);lib.apkg_package_free(obj);lib.apkg_channel_free(ch);lib.apkg_close(c)
  def test_progress_and_cancel_during_large_http_transfer(self):
   with tempfile.TemporaryDirectory() as d:
@@ -128,10 +128,10 @@ class HttpChannels(unittest.TestCase):
     @EVENT_FN
     def cancel(user,event):
      e=event.contents;events.append((bytes(e.operation_id.bytes),e.sequence,e.completed,e.phase));return int(e.phase==1 and e.completed>=65536)
-    observer=Observer(cancel,None,None);server.mode='slow';code,obj=fetch(c,ch,observer=C.byref(observer));self.assertEqual(code,16);self.assertFalse(obj);self.assertEqual(len({e[0] for e in events}),1);self.assertIn(0,[e[3] for e in events]);self.assertIn(1,[e[3] for e in events]);self.assertEqual([e[2] for e in events],sorted(e[2] for e in events));self.assertEqual((root/'.apkg/state').read_bytes(),before);cache=Path(str(root)+'.apkg-archives');self.assertFalse(list(cache.glob('.incoming.*')));self.assertFalse(list(cache.glob('*.pkg')))
+    observer=Observer(cancel,None,None);server.mode='slow';code,obj=fetch(c,ch,observer=C.byref(observer));self.assertEqual(code,16);self.assertFalse(obj);self.assertEqual(len({e[0] for e in events}),1);self.assertIn(0,[e[3] for e in events]);self.assertIn(1,[e[3] for e in events]);self.assertEqual([e[2] for e in events],sorted(e[2] for e in events));self.assertEqual((root/'.apkg/state').read_bytes(),before);cache=store_dir(root,'archives');self.assertFalse(list(cache.glob('.incoming.*')));self.assertFalse(list(cache.glob('*.pkg')))
     cancel_token=C.c_void_p();self.assertEqual(lib.apkg_cancel_create(C.byref(cancel_token)),0);lib.apkg_cancel_request(cancel_token);observer=Observer(EVENT_FN(),None,cancel_token);self.assertEqual(fetch(c,ch,observer=C.byref(observer))[0],16);lib.apkg_cancel_free(cancel_token);lib.apkg_channel_free(ch);lib.apkg_close(c)
  def test_signed_reference_to_different_valid_archive_is_refused(self):
   with tempfile.TemporaryDirectory() as d:
    d=Path(d);package,endpoint,published=fixture(d);other=artifact(d,'other');other_data=other.read_bytes();other_sha=hashlib.sha256(other_data).hexdigest();(endpoint/'archives'/(other_sha+'.pkg')).write_bytes(other_data)
    original=json.loads((endpoint/'snapshots'/head(endpoint)/'channel.json').read_bytes());original['body']['entries'][0]['archive']=dict(sha256=other_sha,size=str(len(other_data)));data=json.dumps(original,sort_keys=True,separators=(',',':')).encode();digest=hashlib.sha256(data).hexdigest();folder=endpoint/'snapshots'/digest;folder.mkdir();(folder/'channel.json').write_bytes(data);(folder/'channel.signature.json').write_bytes(sign(data,CP,CS,'channel'));(endpoint/'current').write_text(digest+'\n')
-   root=d/'root';before=state(root,policy=seed());code,c=open_ctx(root,1);code,ch=open_file(c,endpoint);self.assertEqual(code,0);self.assertEqual(fetch(c,ch)[0],10);self.assertFalse(list(Path(str(root)+'.apkg-archives').glob('*.pkg')));self.assertEqual((root/'.apkg/state').read_bytes(),before);lib.apkg_channel_free(ch);lib.apkg_close(c)
+   root=d/'root';before=state(root,policy=seed());code,c=open_ctx(root,1);code,ch=open_file(c,endpoint);self.assertEqual(code,0);self.assertEqual(fetch(c,ch)[0],10);self.assertFalse(list(store_dir(root,'archives').glob('*.pkg')));self.assertEqual((root/'.apkg/state').read_bytes(),before);lib.apkg_channel_free(ch);lib.apkg_close(c)

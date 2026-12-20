@@ -16,6 +16,7 @@
  * before, so a transaction committed under one of them can still be rolled
  * back (ak_lineage_read). */
 #define _POSIX_C_SOURCE 200809L
+#include <unistd.h>
 #include "apkg_client.h"
 #include "internal.h"
 #include "pkg_fs.h"
@@ -146,15 +147,16 @@ apkg_status ak_lineage_read(apkg_ctx *c, const apkg_snapshot *s,
     ak_tohex(s->view.root_id.bytes, 16, current);
     if (lineage_add(out, current))
         return APKG_NOMEM;
-    if (ak_parent(c->root, parent))
-        return APKG_OK;
-    const char *leaf = strrchr(c->root, '/');
-    if (!leaf)
-        leaf = strrchr(c->root, ':');
-    leaf = leaf ? leaf + 1 : c->root;
-    if (snprintf(prefix, sizeof prefix, "%s.apkg-history.", leaf) >=
-        (int)sizeof prefix)
-        return APKG_LIMIT;
+    {
+        ak_layout L;
+        apkg_status lc = ak_layout_resolve(c->root, &L);
+        if (lc == APKG_NOMEM || lc == APKG_IO) {
+            ak_lineage_free(out);
+            return lc;
+        }
+        if (lc || ak_layout_history(&L, parent, prefix))
+            return APKG_OK;
+    }
     size_t length = strlen(prefix),
            max = ak_object_limit(c);
     DIR *directory = opendir(parent);
@@ -279,9 +281,7 @@ apkg_status apkg_plan_root_renew(apkg_ctx *c, const apkg_snapshot *s,
 #define MARKER_MAX 256u
 
 static int marker_path(const apkg_ctx *c, char out[AK_PATH]) {
-    return snprintf(out, AK_PATH, "%s.apkg-identity", c->root) >= AK_PATH
-               ? -1
-               : 0;
+    return ak_root_data_path(c->root, "identity", out, 0);
 }
 static int marker_text(const apkg_ctx *c, const char *id, char *out,
                        size_t n) {
@@ -311,8 +311,8 @@ static int marker_matches(const apkg_ctx *c, const char *id) {
 static int marker_write(const apkg_ctx *c, const char *id) {
     char path[AK_PATH], parent[AK_PATH], text[MARKER_MAX];
     int length = marker_text(c, id, text, sizeof text);
-    if (length < 0 || marker_path(c, path) || ak_parent(c->root, parent) ||
-        pkg_fs_path_is_link(path) > 0)
+    if (length < 0 || ak_root_data_path(c->root, "identity", path, 1) ||
+        ak_parent(path, parent) || pkg_fs_path_is_link(path) > 0)
         return -1;
     return pkg_fs_write_atomic(path, text, (size_t)length) ||
                    ak_sync_dir(parent)
@@ -418,12 +418,14 @@ static void work_close(stage_work *w) {
 
 apkg_status ak_root_renew_command(int argc, char **argv) {
     const char *root = NULL, *work = NULL, *confirmation = NULL;
-    int if_copied = 0, yes = 0;
+    int if_copied = 0, yes = 0, forget = 0;
     for (int i = 2; i < argc; i++) {
         if (!root && i == 2)
             root = argv[i];
         else if (!strcmp(argv[i], "--if-copied") && !if_copied)
             if_copied = 1;
+        else if (!strcmp(argv[i], "--forget") && !forget)
+            forget = 1;
         else if (!strcmp(argv[i], "--stage-work") && !work && i + 1 < argc)
             work = argv[++i];
         else if (!strcmp(argv[i], "--yes") && !yes && !confirmation)
@@ -436,9 +438,32 @@ apkg_status ak_root_renew_command(int argc, char **argv) {
     }
     if (!root || !*root) {
         fputs("Usage: apkg root-renew ROOT [--if-copied] [--stage-work WORK] "
-              "[--yes | --confirm DIGEST]\n",
+              "[--yes | --confirm DIGEST]\n"
+              "       apkg root-renew ROOT --forget\n",
               stderr);
         return APKG_INVALID;
+    }
+    if (forget) {
+        /* Before a disk image is made (S:apkg-prepare-copy): the record of
+         * the last renewal goes, so every copy renews at its first start
+         * (--if-copied). Nothing else changes. */
+        char path[AK_PATH], parent[AK_PATH];
+        int gone;
+        if (work || if_copied || yes || confirmation ||
+            ak_root_data_path(root, "identity", path, 0)) {
+            printf("status=%d outcome=%d\n", APKG_INVALID, APKG_UNCHANGED);
+            return APKG_INVALID;
+        }
+        gone = unlink(path) == 0;
+        if (!gone && errno != ENOENT) {
+            fprintf(stderr, "the identity record cannot be removed: %s\n", path);
+            printf("status=%d outcome=%d\n", APKG_IO, APKG_UNCHANGED);
+            return APKG_IO;
+        }
+        if (gone && !ak_parent(path, parent))
+            ak_sync_dir(parent);
+        printf("status=0 outcome=%d\n", gone ? APKG_COMMITTED : APKG_UNCHANGED);
+        return APKG_OK;
     }
     apkg_open_options o = {0};
     apkg_ctx *c = NULL;
@@ -481,6 +506,19 @@ apkg_status ak_root_renew_command(int argc, char **argv) {
     }
     if (work && (code = work_open(&w, work, old, c, s, &e)) != APKG_OK)
         goto done;
+    if (yes || confirmation) {
+        /* A copy of another root on this volume gets a data drawer of its
+         * own before its renewal is planned (docs/fusion/layout.md); a
+         * preview changes nothing. */
+        ak_layout L;
+        code = ak_layout_resolve(c->root, &L);
+        if (!code)
+            code = ak_layout_fork(&L);
+        if (code) {
+            ak_fail(&e, code, "the copy's own data drawer cannot be made", root);
+            goto done;
+        }
+    }
     code = apkg_plan_root_renew(c, s, &p, &e);
     if (!code)
         code = apkg_plan_format(p, &text);

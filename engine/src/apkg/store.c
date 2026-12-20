@@ -160,7 +160,7 @@ static apkg_status prune_directory(apkg_ctx *c, const char *kind,
     DIR *d;
     apkg_status code = APKG_OK;
     if (ak_store_path(c, kind, dir))
-        return APKG_LIMIT;
+        return ak_layout_errno_status(APKG_LIMIT);
     if (lstat(dir, &st))
         return errno == ENOENT ? APKG_OK : APKG_IO;
     if (!S_ISDIR(st.st_mode) || pkg_fs_path_is_link(dir) != 0)

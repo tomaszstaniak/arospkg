@@ -3,6 +3,7 @@
 #include "apkg_release.h"
 #include "apkg_client.h"
 #include "internal.h"
+#include "pkg_fs.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -318,6 +319,7 @@ static int apkg_main(int argc, char **argv) {
             "  source-search ROOT TEXT [--json]\n"
             "  setup [ROOT] [--target TARGET] [--policy FILE] [--address URL] [--yes]\n"
             "  root-status ROOT [--json]\n"
+            "  root-data ROOT\n"
             "  source-discover ROOT ADDRESS [--json]\n"
             "  source-add ROOT ADDRESS [--yes | --confirm DIGEST]\n"
             "  source-add ROOT NAME ENDPOINT CHANNEL-ID [--yes | --confirm DIGEST]\n"
@@ -359,7 +361,7 @@ static int apkg_main(int argc, char **argv) {
             "Setting up a drawer:\n"
             "  init ROOT TARGET POLICY [--yes]\n"
             "  policy ROOT POLICY-FILE [--confirm DIGEST]\n"
-            "  root-renew ROOT [--if-copied] [--stage-work WORK] [--yes | --confirm DIGEST]\n"
+            "  root-renew ROOT [--if-copied] [--stage-work WORK] [--yes | --confirm DIGEST]\n"            "  root-renew ROOT --forget\n"
             "\n"
             "Local packages and adoption:\n"
             "  install ROOT PACKAGE-DIRECTORY [--takeover] [--confirm DIGEST]\n"
@@ -519,6 +521,26 @@ static int apkg_main(int argc, char **argv) {
             printf(json ? "%s\n" : "%s", list);
         apkg_client_text_free(list);
         goto done;
+    }
+    if (!strcmp(argv[1], "root-data")) {
+        /* root-data ROOT: the drawer where apkg keeps this root's journal,
+         * history, sources and stores (docs/fusion/layout.md), on one line
+         * and nothing else, for scripts: Set data `apkg root-data SYS:` */
+        ak_layout L;
+        char canonical[AK_PATH];
+        if (argc != 3)
+            return APKG_INVALID;
+        if (pkg_fs_canonical_dir(argv[2], canonical, sizeof canonical))
+            snprintf(canonical, sizeof canonical, "%s", argv[2]);
+        if (ak_layout_resolve(canonical, &L) || L.version != 2 || !*L.data) {
+            fprintf(stderr, "%s: %s\n",
+                    L.version == 1 ? "this root keeps its data beside it (the earlier layout)"
+                                   : "this root has no data drawer yet",
+                    argv[2]);
+            return APKG_NOT_FOUND;
+        }
+        puts(*L.adopt ? L.adopt : L.data);
+        return APKG_OK;
     }
     if (!strcmp(argv[1], "root-status") || !strcmp(argv[1], "source-discover")) {
         /* root-status ROOT | source-discover ROOT ADDRESS; each [--json]. */

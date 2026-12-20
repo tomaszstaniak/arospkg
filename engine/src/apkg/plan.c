@@ -157,6 +157,7 @@ apkg_status apkg_plan_initialize(apkg_ctx *c, const apkg_snapshot *s,
     char *record;
     size_t cap;
     apkg_status r;
+    int layout2;
     if (e)
         *e = NULL;
     if (!out)
@@ -202,15 +203,21 @@ apkg_status apkg_plan_initialize(apkg_ctx *c, const apkg_snapshot *s,
         ak_json_free(&j);
         return APKG_NOMEM;
     }
+    {
+        /* A new root keeps its data in its home (docs/fusion/layout.md),
+         * unless data of the earlier layout already stand beside it. */
+        ak_layout L;
+        layout2 = ak_layout_resolve(c->root, &L) == APKG_OK && L.version == 2;
+    }
     snprintf(record, cap,
              "{\"body\":{\"channel_heads\":[],\"generation\":\"1\","
-             "\"installed\":[],\"package_generation\":\"1\",\"policy\":%s,"
+             "\"installed\":[],%s\"package_generation\":\"1\",\"policy\":%s,"
              "\"qualification_records\":[],"
              "\"root_id\":\"%s\","
              "\"target\":\"%s\"},\"format\":\"apkg-json-1\",\"requires\":[],"
              "\"schema\":\"1\","
              "\"type\":\"root\"}",
-             j.text, id, t);
+             layout2 ? "\"layout\":\"2\"," : "", j.text, id, t);
     r = ak_make_plan(c, s, record, id, NULL, "", out, e);
     free(record);
     ak_json_free(&j);
@@ -392,14 +399,15 @@ apkg_status apkg_plan_install(apkg_ctx *c, const apkg_snapshot *s,
     }
     snprintf(record, cap,
              "{\"body\":{\"channel_heads\":%s,\"generation\":\"%" PRIu64
-             "\",\"installed\":[%s%s{\"descriptor\":%s,\"signature\":%s}],"
+             "\",\"installed\":[%s%s{\"descriptor\":%s,\"signature\":%s}],%s"
              "\"package_generation\":\"%" PRIu64
              "\",\"policy\":%s,\"qualification_records\":%s,\"root_"
              "id\":\"%s\"%s,\"target\":\"%s\"},\"format\":\"apkg-json-1\","
              "\"requires\":[],\"schema\":"
              "\"1\",\"type\":\"root\"}",
              s->channel_heads, gen + 1, entries, entries_size ? "," : "",
-             p->raw, p->signature, s->package_generation + 1, s->policy,
+             p->raw, p->signature, s->layout == 2 ? "\"layout\":\"2\"," : "",
+             s->package_generation + 1, s->policy,
              s->qualification_records, id, s->sources_field, s->target);
     r = ak_make_plan(c, s, record, id, p->raw, p->name, out, e);
     if (!r) {

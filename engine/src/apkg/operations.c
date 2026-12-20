@@ -600,13 +600,14 @@ apkg_status ak_plan_state(apkg_ctx *c, const apkg_snapshot *s,
         ak_tohex(s->view.root_id.bytes, 16, id);
     ak_buf_add(&state,
                "{\"body\":{\"channel_heads\":%s,\"generation\":\"%" PRIu64
-               "\",\"installed\":%s,\"package_generation\":\"%" PRIu64
+               "\",\"installed\":%s,%s\"package_generation\":\"%" PRIu64
                "\",\"policy\":%s,\"qualification_records\":%s,\"root_id\":\"%"
                "s\"%s,\"target\":"
                "\"%s\"},\"format\":\"apkg-json-1\",\"requires\":[],\"schema\":"
                "\"1\",\"type\":\"root\"}",
                heads, s->view.generation.value + 1,
                placed_installed ? placed_installed : entries,
+               s->layout == 2 ? "\"layout\":\"2\"," : "",
                s->package_generation + !state_only, policy, qualifications,
                id, sources_field ? sources_field : s->sources_field, s->target);
     ak_buf_add(&changes, "[");
@@ -1023,9 +1024,9 @@ static apkg_status rollback_applicable(const apkg_snapshot *s,
             (const char *const[]){"generation", "installed", "policy",
                                   "root_id", "target"},
             5,
-            (const char *const[]){"channel_heads", "package_generation",
+            (const char *const[]){"channel_heads", "layout", "package_generation",
                                   "qualification_records", "sources"},
-            4) ||
+            5) ||
         !ak_sources_valid(&j, ak_member(&j, b, "sources")) ||
         ak_u64(&j, ak_member(&j, b, "generation"), &generation) ||
         !generation || generation > s->view.generation.value ||
@@ -1105,9 +1106,16 @@ apkg_status apkg_plan_rollback(apkg_ctx *c, const apkg_snapshot *s,
             return errno == ENOMEM ? APKG_NOMEM : APKG_INVALID;
         strcpy(path, canonical);
     }
-    if (snprintf(prefix, sizeof prefix, "%s.apkg-history.", c->root) >=
-        (int)sizeof prefix)
-        return APKG_LIMIT;
+    {
+        /* A retained transaction of this root (layout.c): ROOT.apkg-history.<id>
+         * in the earlier layout, else <its drawer>/history/<id>. */
+        ak_layout L;
+        apkg_status lc = ak_layout_resolve(c->root, &L);
+        if (lc)
+            return lc;
+        if (ak_layout_history_prefix(&L, prefix))
+            return ak_layout_errno_status(APKG_INVALID);
+    }
     if (strncmp(path, prefix, strlen(prefix)) ||
         strlen(path) != strlen(prefix) + 32 ||
         ak_hex(path + strlen(prefix), h.bytes, 16) ||
@@ -1346,14 +1354,16 @@ apkg_status apkg_plan_rollback_last(apkg_ctx *c, const apkg_snapshot *s,
     if (!ak_same_snapshot(c, s)) return APKG_STALE;
     char parent[AK_PATH], prefix[AK_PATH], path[AK_PATH], file[AK_PATH],
          selected[AK_PATH] = "";
-    if (ak_parent(c->root, parent)) return APKG_UNSUPPORTED;
-    const char *leaf = strrchr(c->root, '/');
-    if (!leaf) leaf = strrchr(c->root, ':');
-    leaf = leaf ? leaf + 1 : c->root;
-    if (snprintf(prefix, sizeof prefix, "%s.apkg-history.", leaf) >= (int)sizeof prefix)
-        return APKG_LIMIT;
+    {
+        ak_layout L;
+        apkg_status lc = ak_layout_resolve(c->root, &L);
+        if (lc)
+            return lc;
+        if (ak_layout_history(&L, parent, prefix))
+            return APKG_UNSUPPORTED;
+    }
     DIR *directory = opendir(parent);
-    if (!directory) return APKG_IO;
+    if (!directory) return errno == ENOENT ? APKG_NOT_FOUND : APKG_IO;
     size_t max = ak_object_limit(c);
     size_t seen = 0, candidates = 0, applicable = 0;
     int selected_matches = 0;

@@ -64,7 +64,7 @@ def upgrade(c):
 
 
 def archives(root):
-    return sorted(root.parent.glob(root.name + '.apkg-history.*'))
+    return sorted(histories(root))
 
 
 def siblings(root):
@@ -135,7 +135,7 @@ class InUse(unittest.TestCase):
                 self.assertEqual((code, outcome), (BUSY, RESTORED))
                 self.assertEqual(subject, str(root.resolve() / 'demo'))
                 self.assertFalse(
-                    Path(str(root) + '.apkg-transaction').exists())
+                    journal(root).exists())
                 # The refused attempt is archived like any restored one.
                 self.assertEqual(len(archives(root)), before + 1)
                 self.assertEqual((root / '.apkg/state').read_bytes(), state)
@@ -187,7 +187,7 @@ class InUse(unittest.TestCase):
             self.assertEqual((root / 'a/hello').read_bytes(), b'hello\n')
             self.assertEqual((root / 'b/hello').read_bytes(), b'hello\n')
             self.assertEqual((root / '.apkg/state').read_bytes(), state)
-            self.assertFalse(Path(str(root) + '.apkg-transaction').exists())
+            self.assertFalse(journal(root).exists())
             self.assertEqual(recover(c), (0, UNCHANGED))
             lib.apkg_plan_free(p)
             lib.apkg_close(c)

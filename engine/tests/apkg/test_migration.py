@@ -246,7 +246,7 @@ class MigrationCopies(unittest.TestCase):
             if pid==0:
                 result=C.c_void_p();lib.apkg_client_apply(0,os.fsencode(destination),os.fsencode(other),None,confirm,None,None,C.byref(result),None);os._exit(98)
             _,status=os.waitpid(pid,0);self.assertEqual(os.waitstatus_to_exitcode(status),99)
-            state=(destination/'.apkg/state').read_bytes();txn=Path(str(destination)+'.apkg-transaction');before=migration.inventory(txn)
+            state=(destination/'.apkg/state').read_bytes();txn=journal(destination);before=migration.inventory(txn)
             result=self.helper('commit',destination,'--confirm',prepared['approval']);self.assertNotEqual(result.returncode,0);self.assertIn('another plan',result.stderr)
             self.assertEqual((destination/'.apkg/state').read_bytes(),state);self.assertEqual(migration.inventory(txn),before)
 
