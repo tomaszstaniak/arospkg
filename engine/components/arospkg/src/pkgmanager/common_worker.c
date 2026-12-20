@@ -40,6 +40,14 @@ static int ask(void *user, const apkg_plan *plan, const char *text) {
         Delay(1);
     return j->common_decision == 1 && !j->cancel;
 }
+/* JOB_COMMON_SETUP: the user chose "Set up AROS Packages" in a requester
+ * that says what it does; that is the consent, as Install's --yes is. */
+static int agreed(void *user, const apkg_plan *plan, const char *text) {
+    (void)user;
+    (void)plan;
+    (void)text;
+    return 1;
+}
 static apkg_event_action progress(void *user, const apkg_event *event) {
     job *j = user;
     pm_msg *m = AllocVec(sizeof *m, MEMF_PUBLIC | MEMF_CLEAR);
@@ -395,9 +403,34 @@ pkg_status pm_common_install(job *j, pkg_err *error) {
     } else if (j->kind == JOB_COMMON_UPGRADE_ALL) {
         status = upgrade_all(j, &observer, &result, &detail);
     } else if (j->kind == JOB_COMMON_SOURCE_ADD) {
-        status = apkg_client_source_add(j->root, j->id, j->common_package,
-                                       j->common_pool, ask, j, &observer,
-                                       &result, &detail);
+        /* No channel id: common_package is a repository address, and the
+         * repository names itself and its channel (channels.json). */
+        status = *j->common_pool
+                     ? apkg_client_source_add(j->root, j->id, j->common_package,
+                                              j->common_pool, ask, j, &observer,
+                                              &result, &detail)
+                     : apkg_client_source_add_address(j->root, j->common_package, ask,
+                                                      j, &observer, &result, &detail);
+    } else if (j->kind == JOB_COMMON_SETUP) {
+        /* common_executable: the trust policy that came with PkgManager. */
+        status = apkg_client_packages_setup(j->root, NULL, j->common_executable, NULL,
+                                            agreed, j, &observer, &result, &detail);
+    } else if (j->kind == JOB_COMMON_SOURCE_DISCOVER || j->kind == JOB_COMMON_SYSTEM_CHECK) {
+        /* DISCOVER: common_package is the address. SYSTEM_CHECK: root is the
+         * system root, common_package/common_pool its update source. The
+         * answer (JSON) becomes the window's record. */
+        char *text = NULL;
+        status = j->kind == JOB_COMMON_SOURCE_DISCOVER
+                     ? apkg_client_source_discover(j->root, j->common_package, 1, &text, &detail)
+                     : apkg_client_channel_updates(j->root, j->common_package, j->common_pool, 0,
+                                                   &observer, &text, &detail);
+        if (text) {
+            size_t size = strlen(text) + 1;
+            j->done->common_record = AllocVec(size, MEMF_PUBLIC);
+            if (j->done->common_record) memcpy(j->done->common_record, text, size);
+            else if (!status) status = APKG_NOMEM;
+        }
+        apkg_client_text_free(text);
     } else if (j->kind == JOB_COMMON_SOURCE_REMOVE) {
         status = apkg_client_source_remove(j->root, j->id, ask, j, &observer,
                                           &result, &detail);

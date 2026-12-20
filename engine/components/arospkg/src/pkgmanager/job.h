@@ -24,7 +24,10 @@ typedef enum { JOB_NONE, JOB_INSTALL, JOB_REMOVE, JOB_UPDATE,
                /* PkgManager 0.9: every enabled Software Source at once */
                JOB_COMMON_SOURCES_REFRESH, JOB_COMMON_UPGRADE_ALL,
                /* The catalogue's pictures and dates (pm_media.c): no engine */
-               JOB_PRESENT_FETCH, JOB_PRESENT_GALLERY } job_kind;
+               JOB_PRESENT_FETCH, JOB_PRESENT_GALLERY,
+               /* PkgManager 1.0: a source by its address, the setup of the
+                  applications drawer, and the system's update check */
+               JOB_COMMON_SOURCE_DISCOVER, JOB_COMMON_SETUP, JOB_COMMON_SYSTEM_CHECK } job_kind;
 #ifdef APKG_FUSION
 /* ARexx mutations still use the window's common-plan approval flow. */
 static inline job_kind job_for_common_rexx(rx_cmd command) {
@@ -48,6 +51,7 @@ static inline int job_uses_common_engine(job_kind kind) {
     case JOB_COMMON_SOURCE_INSTALL: case JOB_COMMON_SOURCE_ADD:
     case JOB_COMMON_SOURCE_REMOVE: case JOB_COMMON_SOURCE_LIST:
     case JOB_COMMON_SOURCES_REFRESH: case JOB_COMMON_UPGRADE_ALL:
+    case JOB_COMMON_SOURCE_DISCOVER: case JOB_COMMON_SETUP: case JOB_COMMON_SYSTEM_CHECK:
         return 1;
     default: return 0;
     }

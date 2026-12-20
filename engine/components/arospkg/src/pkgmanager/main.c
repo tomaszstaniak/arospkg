@@ -63,7 +63,8 @@ enum { ID_SEARCH = 1, ID_INSTALL, ID_REMOVE, ID_UPDATE, ID_CANCEL, ID_SELECT, ID
        ID_UPGRADE, ID_ROLLBACK, ID_PROCEED, ID_DECLINE, ID_ABOUT, ID_ABOUT_CLOSE, ID_OPEN, ID_RUN, ID_VERIFY,
        ID_SYSUPDATES, ID_MAIN, ID_DETAILS, ID_BACK, ID_QUIT, ID_ROWCLICK, ID_ROWDOUBLE, ID_ONLYINST,
        ID_UPGRADEALL, ID_PREFS, ID_PREFS_CLOSE, ID_SRC_SELECT, ID_SRC_CLICK, ID_SRC_DOUBLE, ID_SRC_ADD,
-       ID_SRC_REMOVE, ID_SRC_TOGGLE, ID_SRC_REFRESH, ID_SYS_SET, ID_ADD_OK, ID_ADD_CANCEL, ID_TECH,
+       ID_SRC_REMOVE, ID_SRC_TOGGLE, ID_SRC_REFRESH, ID_SYS_CHECK, ID_SYS_DETAILS, ID_ADD_OK, ID_ADD_CANCEL,
+       ID_ADD_ADVANCED, ID_SETUP, ID_TECH,
        ID_PREV, ID_NEXT };
 
 static Object *app, *win, *menus, *str_search, *lst_side, *lst_sidelist, *txt_view, *lst, *lst_list,
@@ -77,15 +78,25 @@ static Object *app, *win, *menus, *str_search, *lst_side, *lst_sidelist, *txt_vi
               *pg_main, *reg_page, *txt_name, *txt_name2, *txt_facts, *txt_sum2, *txt_facts2,
               /* Preferences: Software Sources and System Updates */
               *win_prefs, *reg_prefs, *lst_src, *lst_srclist, *btn_src_add, *btn_src_remove, *btn_src_toggle,
-              *btn_src_refresh, *btn_prefs_close, *txt_sys, *cyc_sys, *btn_sys_set,
-              /* Add a source */
-              *win_add, *str_add_name, *str_add_url, *str_add_id, *btn_add_ok, *btn_add_cancel;
+              *btn_src_refresh, *btn_prefs_close, *txt_sys, *btn_sys_check, *btn_sys_details,
+              /* Add a source: one address, or name, address and channel id (Advanced) */
+              *win_add, *str_add_name, *str_add_url, *str_add_id, *btn_add_ok, *btn_add_cancel,
+              *grp_add_adv, *btn_add_adv;
 static int auto_yes;              /* --yes: confirm without asking; for tests */
 static int no_auto;               /* --no-auto: nothing is fetched at the start; for tests */
 static int no_view;               /* --no-text-view: the plain fallback; for tests */
 static job cur;
 static struct MsgPort *port;      /* the worker's messages arrive here */
 static char root[PKG_MAXPATH] = "SYS:Packages";
+/* The system's own root: where its update source is recorded (SYS:.apkg-sources)
+   and S/Release says what the system is. Never the applications drawer. */
+static char sys_root[PKG_MAXPATH] = "SYS:";
+/* apkg_client_root_status of each: absent, legacy, ready, pending, invalid */
+static char apps_state[16], sys_state[16], apps_diag[200];
+/* SYS:S/Release of a system made with the Distribution Kit */
+static struct { char distribution[64], version[64], snapshot[96], commit[64], updates_from[256]; int read; } rel;
+static char sys_check[400];       /* what the last update check found */
+static int add_by_address = 1;    /* the add window shows the address only */
 static int quit_pending;          /* close asked for while a job ran */
 static char last_phase[16]; static int last_can_cancel;
 static int confirming;            /* a plan is shown and the window waits for the user */
@@ -452,16 +463,62 @@ static long long now_utc(void)
     return (long long)time(NULL);
 }
 
+static void root_state_read(const char *r, char *state, size_t n, char *diag, size_t dn)
+{
+    char *text = NULL, *t, *u;
+    apkg_error *e = NULL;
+    snprintf(state, n, "unreadable");
+    if (diag) diag[0] = 0;
+    if (apkg_client_root_status(r, 0, &text, &e) == APKG_OK && text) {
+        text[strcspn(text, "\n")] = 0;
+        if ((t = strchr(text, '\t'))) {
+            *t++ = 0;
+            if ((u = strchr(t, '\t')) && diag && strcmp(u + 1, "-")) snprintf(diag, dn, "%s", u + 1);
+        }
+        snprintf(state, n, "%s", text);
+    }
+    apkg_client_text_free(text); apkg_error_free(e);
+}
+
+/* SYS:S/Release, "Key: value" lines, as the Distribution Kit writes it. */
+static void release_read(void)
+{
+    char path[PKG_MAXPATH], line[400];
+    FILE *f;
+    memset(&rel, 0, sizeof rel);
+    snprintf(path, sizeof path, "%s", sys_root);
+    if (!AddPart((STRPTR)path, (STRPTR)"S/Release", sizeof path) || !(f = fopen(path, "r"))) return;
+    while (fgets(line, sizeof line, f)) {
+        char *v = strstr(line, ": ");
+        if (!v) continue;
+        *v = 0; v += 2;
+        v[strcspn(v, "\r\n")] = 0;
+        if (!strcmp(line, "Distribution")) snprintf(rel.distribution, sizeof rel.distribution, "%s", v);
+        else if (!strcmp(line, "Version")) snprintf(rel.version, sizeof rel.version, "%s", v);
+        else if (!strcmp(line, "Base snapshot")) snprintf(rel.snapshot, sizeof rel.snapshot, "%s", v);
+        else if (!strcmp(line, "AROS commit")) snprintf(rel.commit, sizeof rel.commit, "%s", v);
+        else if (!strcmp(line, "System updates from")) snprintf(rel.updates_from, sizeof rel.updates_from, "%s", v);
+    }
+    fclose(f);
+    rel.read = rel.distribution[0] != 0;
+}
+
 static void sources_read(void)
 {
     char *text = NULL;
     apkg_error *e = NULL;
     memset(&srcs, 0, sizeof srcs);
+    root_state_read(root, apps_state, sizeof apps_state, apps_diag, sizeof apps_diag);
+    root_state_read(sys_root, sys_state, sizeof sys_state, NULL, 0);
+    release_read();
     if (apkg_client_source_list_format(root, 0, &text, &e) == APKG_OK && pm_sources_parse(text, &srcs) != 0)
         logline("source list: unexpected line");
     apkg_client_text_free(text); apkg_error_free(e);
     text = NULL; e = NULL;
-    if (apkg_client_system_source_get(root, 0, &text, &e) != APKG_OK || pm_system_parse(text, &sys_src) != 0)
+    /* Only the system root names the source of system updates; the
+       applications drawer's sources never become candidates for it. */
+    if (strcmp(sys_state, "ready") || apkg_client_system_source_get(sys_root, 0, &text, &e) != APKG_OK ||
+        pm_system_parse(text, &sys_src) != 0)
         memset(&sys_src, 0, sizeof sys_src);
     apkg_client_text_free(text); apkg_error_free(e);
 }
@@ -548,8 +605,19 @@ static void catalogue_read(void)
         pm_apps_build(NULL, inst, &apps);
     }
     present_apply();
-    if (!srcs.n)
-        snprintf(cat_line, sizeof cat_line, "\33bNo Software Sources.\33n Add one in Settings > Preferences.");
+    if (!strcmp(apps_state, "absent"))
+        snprintf(cat_line, sizeof cat_line, "\33bapkg is not set up for applications yet.\33n Choose Settings > Set up AROS Packages.");
+    else if (!strcmp(apps_state, "legacy"))
+        snprintf(cat_line, sizeof cat_line, "\33b%s belongs to arospkg 0.8.\33n This PkgManager does not change it.", root);
+    else if (!strcmp(apps_state, "pending"))
+        snprintf(cat_line, sizeof cat_line, "\33bAn operation on %s did not finish.\33n In a Shell, run: apkg recover %s", root, root);
+    else if (!strcmp(apps_state, "invalid"))
+        snprintf(cat_line, sizeof cat_line, "\33bThe apkg records of %s are damaged%s%s.\33n Nothing is set up over them; apkg inspect %s shows more.",
+                 root, apps_diag[0] ? ": " : "", apps_diag, root);
+    else if (strcmp(apps_state, "ready"))
+        snprintf(cat_line, sizeof cat_line, "\33b%s cannot be read.\33n", root);
+    else if (!srcs.n)
+        snprintf(cat_line, sizeof cat_line, "\33bNo software sources configured.\33n Add AROS Packages in Settings > Preferences.");
     else if (!enabled)
         snprintf(cat_line, sizeof cat_line, "\33bAll Software Sources are disabled.\33n Enable one in Settings > Preferences.");
     else if (sc != APKG_OK) {
@@ -571,7 +639,7 @@ static void catalogue_read(void)
             snprintf(cat_line + k, sizeof cat_line - k, " \33b%d system update%s\33n need%s a restart.", apps.restarts,
                      apps.restarts == 1 ? "" : "s", apps.restarts == 1 ? "s" : "");
     }
-    if (ic != APKG_OK && ic != APKG_NOT_FOUND) {
+    if (ic != APKG_OK && ic != APKG_NOT_FOUND && !strcmp(apps_state, "ready")) {
         size_t k = strlen(cat_line);
         snprintf(cat_line + k, sizeof cat_line - k, " Could not read the installed packages (status %d).", (int)ic);
     }
@@ -986,6 +1054,9 @@ static const char *opname(job_kind k)
     case JOB_COMMON_SOURCES_REFRESH: return "update";
     case JOB_COMMON_UPGRADE_ALL: return "upgrade-all";
     case JOB_COMMON_SOURCE_ADD: return "source-add";
+    case JOB_COMMON_SOURCE_DISCOVER: return "source-discover";
+    case JOB_COMMON_SETUP: return "setup";
+    case JOB_COMMON_SYSTEM_CHECK: return "system-check";
     case JOB_COMMON_SOURCE_REMOVE: return "source-remove";
     case JOB_PRESENT_FETCH: return "pictures";
     case JOB_PRESENT_GALLERY: return "screenshots";
@@ -1056,6 +1127,21 @@ static int start(job_kind kind, const job_args *ja)
             cur.common_action = kind == JOB_CHECK_RELEASE;
         }
         break;
+    case JOB_COMMON_SOURCE_DISCOVER:
+        if (!ja || !ja->endpoint) return -1;
+        snprintf(cur.common_package, sizeof cur.common_package, "%s", ja->endpoint);
+        break;
+    case JOB_COMMON_SETUP:
+        if (!ja || !ja->endpoint) return -1;
+        snprintf(cur.common_executable, sizeof cur.common_executable, "%s", ja->endpoint);
+        break;
+    case JOB_COMMON_SYSTEM_CHECK:
+        /* The system root's own update source, never the applications'. */
+        if (!ja || !ja->endpoint || !ja->channel) return -1;
+        snprintf(cur.root, sizeof cur.root, "%s", sys_root);
+        snprintf(cur.common_package, sizeof cur.common_package, "%s", ja->endpoint);
+        snprintf(cur.common_pool, sizeof cur.common_pool, "%s", ja->channel);
+        break;
     case JOB_COMMON_UPGRADE_ALL: cur.common_names = upall_names; break;
     case JOB_PRESENT_FETCH: case JOB_PRESENT_GALLERY:
         /* Not the engine's: the catalogue's pictures and dates. */
@@ -1078,6 +1164,9 @@ static int start(job_kind kind, const job_args *ja)
            kind == JOB_VERIFY ? "Checking the installed files..." :
            kind == JOB_RUN ? "Starting..." :
            kind == JOB_COMMON_SOURCE_ADD ? "Reading the new source..." :
+           kind == JOB_COMMON_SOURCE_DISCOVER ? "Reading the repository..." :
+           kind == JOB_COMMON_SETUP ? "Setting up apkg..." :
+           kind == JOB_COMMON_SYSTEM_CHECK ? "Checking for system updates..." :
            kind == JOB_CHECK_RELEASE ? "Checking for a newer apkg..." :
            kind == JOB_COMMON_SELF_UPDATE ? "Checking for a newer apkg..." : "Working...");
     if (job_start(&cur) != 0) {
@@ -1296,9 +1385,7 @@ static void about_text(const char *raw)
 static APTR src_on, src_off;
 static time_t box_clicked;     /* the last click on a source's box */
 static Object *src_onobj, *src_offobj;
-static STRPTR sys_entries[PM_SOURCES_MAX + 1];
-static char sys_names[PM_SOURCES_MAX][PM_SOURCE_NAME];
-static char sys_line[700];
+static char sys_line[1200];
 
 AROS_UFH3S(void, src_display_func,
     AROS_UFHA(struct Hook *, hook,  A0),
@@ -1339,7 +1426,7 @@ static void src_show(void)
     static char text[1200];
     pm_source *s = src_selected();
     int off = busy_now();
-    if (!s) lk_show1(LK_PREFS, srcs.n ? "Select a source." : "No Software Sources yet. Add one with its address and channel id, as its publisher gives them.");
+    if (!s) lk_show1(LK_PREFS, srcs.n ? "Select a source." : "No software sources yet. Add... adds one by its address.");
     else {
         snprintf(text, sizeof text, "\33b%s\33n (%s)\naddress %s\nchannel %s\nindex: %s%s%s%s%s",
                  s->name, s->enabled ? "enabled" : "disabled", s->endpoint, s->channel,
@@ -1353,27 +1440,99 @@ static void src_show(void)
     SetAttrs(btn_src_add,     MUIA_Disabled, off, TAG_DONE);
 }
 
+/* Where the update source is described in words: its name, else the host
+   of its address. */
+static void source_words(char *out, size_t n)
+{
+    const char *h;
+    if (sys_src.name[0] && strcmp(sys_src.name, "-")) { snprintf(out, n, "%s", sys_src.name); return; }
+    h = strstr(sys_src.endpoint, "://");
+    snprintf(out, n, "%s", h ? h + 3 : sys_src.endpoint);
+    if (strchr(out, '/')) *strchr(out, '/') = 0;
+}
+
 static void sys_show(void)
 {
-    int i, at = pm_system_index(&srcs, &sys_src);
-    for (i = 0; i < srcs.n && i < PM_SOURCES_MAX; i++) {
-        snprintf(sys_names[i], sizeof sys_names[i], "%s", srcs.v[i].name);
-        sys_entries[i] = (STRPTR)sys_names[i];
+    int managed = !strcmp(sys_state, "ready");
+    char from[160];
+    size_t k = 0;
+    if (!managed && !strcmp(sys_state, "absent"))
+        snprintf(sys_line, sizeof sys_line, "This installation uses apkg for applications only.\n"
+                 "System updates are managed separately.");
+    else if (!managed)
+        snprintf(sys_line, sizeof sys_line, "The system root %s cannot be read as an apkg root (%s).\n"
+                 "System updates cannot be checked here.", sys_root, sys_state);
+    else {
+        source_words(from, sizeof from);
+        if (rel.read)
+            k = (size_t)snprintf(sys_line, sizeof sys_line, "\33bDistribution:\33n %s\n\33bVersion:\33n %s\n\33bAROS build:\33n %s\n",
+                                 rel.distribution, rel.version, rel.snapshot[0] && strncmp(rel.snapshot, "not recorded", 12)
+                                 ? rel.snapshot : rel.commit[0] ? rel.commit : "not recorded");
+        else
+            k = (size_t)snprintf(sys_line, sizeof sys_line, "\33bSystem:\33n AROS, managed by apkg\n");
+        if (k < sizeof sys_line)
+            k += (size_t)snprintf(sys_line + k, sizeof sys_line - k, "\33bUpdate source:\33n %s\n\n%s",
+                                  sys_src.set ? from : "none recorded",
+                                  sys_src.set ? "A newer system is installed from the newer boot ISO: start AROS from it with "
+                                                "this disk attached and run S:apkg-update-system (Details... names the command)."
+                                              : "No update source is recorded for this system, so it cannot be checked.");
+        if (sys_check[0] && k < sizeof sys_line)
+            snprintf(sys_line + k, sizeof sys_line - k, "\n\n%s", sys_check);
     }
-    sys_entries[i] = NULL;
-    if (!srcs.n) snprintf(sys_line, sizeof sys_line, "No Software Sources are configured, so none can supply the system package.");
-    else if (!sys_src.set) snprintf(sys_line, sizeof sys_line, "No source supplies the system package yet. Choose one of the configured sources.");
-    else if (at < 0)
-        snprintf(sys_line, sizeof sys_line, "The system package comes from %s (channel %s), which is not one of the configured sources.",
-                 sys_src.endpoint, sys_src.channel);
-    else snprintf(sys_line, sizeof sys_line, "The system package (%s) comes from %s.", sys_src.package[0] ? sys_src.package : "aros-base",
-                  srcs.v[at].name);
     SetAttrs(txt_sys, MUIA_Text_Contents, (IPTR)sys_line, TAG_DONE);
-    /* A cycle cannot be empty: it keeps a dash when there is nothing. */
-    if (!srcs.n) { static char none[] = "-"; sys_entries[0] = (STRPTR)none; sys_entries[1] = NULL; }
-    SetAttrs(cyc_sys, MUIA_NoNotify, TRUE, MUIA_Cycle_Entries, (IPTR)sys_entries,
-             MUIA_Cycle_Active, at >= 0 ? at : 0, MUIA_Disabled, busy_now() || !srcs.n, TAG_DONE);
-    SetAttrs(btn_sys_set, MUIA_Disabled, busy_now() || !srcs.n, TAG_DONE);
+    SetAttrs(btn_sys_check, MUIA_ShowMe, managed, MUIA_Disabled, busy_now() || !sys_src.set, TAG_DONE);
+    SetAttrs(btn_sys_details, MUIA_ShowMe, managed, MUIA_Disabled, FALSE, TAG_DONE);
+}
+
+static void sys_details(void)
+{
+    char text[1600];
+    snprintf(text, sizeof text,
+             "System root: %s\nUpdate source: %s\nAddress: %s\nChannel id: %s\nSystem package: %s\n%s%s%s%s%s%s"
+             "\nTo update: start AROS from the newer boot ISO with this disk attached\n(here DH0:) and type in a Shell:\n"
+             "  Execute S:apkg-update-system DH0:\n\nIn a Shell on this system: apkg system-source %s",
+             sys_root, sys_src.set ? sys_src.name : "none", sys_src.set ? sys_src.endpoint : "-",
+             sys_src.set ? sys_src.channel : "-", sys_src.package[0] ? sys_src.package : "aros-base",
+             rel.read ? "Distribution: " : "", rel.read ? rel.distribution : "", rel.read ? "\nAROS commit: " : "",
+             rel.read ? rel.commit : "", rel.read ? "\nBase snapshot: " : "", rel.read ? rel.snapshot : "", sys_root);
+    MUI_Request(app, win_prefs, 0, (STRPTR)"System Updates: details", (STRPTR)"OK", (STRPTR)"%s", (IPTR)text);
+}
+
+static void sys_check_start(void)
+{
+    job_args ja;
+    if (busy_now() || !sys_src.set) return;
+    memset(&ja, 0, sizeof ja);
+    ja.endpoint = sys_src.endpoint; ja.channel = sys_src.channel;
+    begin_args(JOB_COMMON_SYSTEM_CHECK, &ja, "window");
+}
+
+/* The update check's answer (channel-updates JSON): the entry of the
+   system package and how the published build compares. */
+static void sys_check_read(const char *json, int code, const char *why)
+{
+    const char *want = sys_src.package[0] ? sys_src.package : "aros-base";
+    char key[96], cmp[32] = "", ver[64] = "", have[64] = "";
+    const char *at, *p;
+    if (code != APKG_OK || !json) {
+        snprintf(sys_check, sizeof sys_check, "\33bCould not check for updates:\33n %s", why);
+        return;
+    }
+    snprintf(key, sizeof key, "\"name\":\"%s\"", want);
+    at = strstr(json, key);
+    if (!at) { snprintf(sys_check, sizeof sys_check, "The update source does not offer %s.", want); return; }
+    /* The fields of one entry sit between its braces. */
+    while (at > json && *at != '{') at--;
+    if ((p = strstr(at, "\"comparison\":\""))) sscanf(p + 14, "%31[^\"]", cmp);
+    if ((p = strstr(at, "\"installed_version\":\""))) sscanf(p + 21, "%63[^\"]", have);
+    if ((p = strstr(at, ",\"version\":\""))) sscanf(p + 12, "%63[^\"]", ver);
+    if (!strcmp(cmp, "newer"))
+        snprintf(sys_check, sizeof sys_check, "\33bA newer system is available:\33n %s %s (installed: %s). "
+                 "Install it from the newer boot ISO (Details...).", want, ver, have[0] ? have : "unknown");
+    else if (!strcmp(cmp, "current"))
+        snprintf(sys_check, sizeof sys_check, "The system is up to date (%s %s).", want, ver);
+    else
+        snprintf(sys_check, sizeof sys_check, "The update source offers %s %s (%s).", want, ver, cmp[0] ? cmp : "not compared");
 }
 
 static int prefs_open(void)
@@ -1443,20 +1602,11 @@ static void src_toggle(void)
     status(line);
 }
 
-static void sys_set(void)
+static void add_show_mode(void)
 {
-    IPTR at = 0;
-    char line[400];
-    apkg_error *e = NULL;
-    apkg_status code;
-    GetAttr(MUIA_Cycle_Active, cyc_sys, &at);
-    if (busy_now() || (int)at >= srcs.n) return;
-    code = apkg_client_system_source_set(root, srcs.v[at].name, NULL, NULL, &e);
-    if (code == APKG_OK) snprintf(line, sizeof line, "system updates now come from %s", srcs.v[at].name);
-    else err_line("cannot choose the source of system updates", e, code, line, sizeof line);
-    apkg_error_free(e);
-    sources_changed(srcs.v[at].name, "system source");
-    status(line);
+    SetAttrs(grp_add_adv, MUIA_ShowMe, !add_by_address, TAG_DONE);
+    SetAttrs(btn_add_adv, MUIA_Text_Contents, (IPTR)(add_by_address ? "Advanced..." : "Address only"), TAG_DONE);
+    SetAttrs(btn_add_ok, MUIA_Text_Contents, (IPTR)(add_by_address ? "Continue" : "Add"), TAG_DONE);
 }
 
 static void add_open(void)
@@ -1465,8 +1615,19 @@ static void add_open(void)
     SetAttrs(str_add_name, MUIA_String_Contents, (IPTR)"", TAG_DONE);
     SetAttrs(str_add_url,  MUIA_String_Contents, (IPTR)"", TAG_DONE);
     SetAttrs(str_add_id,   MUIA_String_Contents, (IPTR)"", TAG_DONE);
+    add_by_address = 1;
+    add_show_mode();
     SetAttrs(win_add, MUIA_Window_Open, TRUE, MUIA_Window_Activate, TRUE, TAG_DONE);
-    SetAttrs(win_add, MUIA_Window_ActiveObject, (IPTR)str_add_name, TAG_DONE);
+    SetAttrs(win_add, MUIA_Window_ActiveObject, (IPTR)str_add_url, TAG_DONE);
+}
+
+/* Add a repository by its address: what it says about itself first. */
+static void add_address(const char *address)
+{
+    job_args ja;
+    memset(&ja, 0, sizeof ja);
+    ja.endpoint = address; ja.channel = "";
+    begin_args(JOB_COMMON_SOURCE_DISCOVER, &ja, "window");
 }
 
 static void add_ok(void)
@@ -1477,8 +1638,20 @@ static void add_ok(void)
     GetAttr(MUIA_String_Contents, str_add_name, &n);
     GetAttr(MUIA_String_Contents, str_add_url, &u);
     GetAttr(MUIA_String_Contents, str_add_id, &c);
+    if (add_by_address) {
+        if (!u || (strncmp((const char *)u, "https://", 8) && strncmp((const char *)u, "http://", 7)) ||
+            strlen((const char *)u) >= sizeof url) {
+            MUI_Request(app, win_add, 0, (STRPTR)"Add Software Source", (STRPTR)"OK", (STRPTR)"%s",
+                        (IPTR)"Type the repository's address, as its publisher gives it: https://...");
+            return;
+        }
+        snprintf(url, sizeof url, "%s", (const char *)u);
+        SetAttrs(win_add, MUIA_Window_Open, FALSE, TAG_DONE);
+        add_address(url);
+        return;
+    }
     if (pm_source_check_add(&srcs, (const char *)n, (const char *)u, (const char *)c, id, why, sizeof why) != 0) {
-        MUI_Request(app, win_add, 0, (STRPTR)"Add a Software Source", (STRPTR)"OK", (STRPTR)"%s", (IPTR)why);
+        MUI_Request(app, win_add, 0, (STRPTR)"Add Software Source", (STRPTR)"OK", (STRPTR)"%s", (IPTR)why);
         return;
     }
     snprintf(name, sizeof name, "%s", (const char *)n);
@@ -1487,6 +1660,114 @@ static void add_ok(void)
     memset(&ja, 0, sizeof ja);
     ja.id = name; ja.endpoint = url; ja.channel = id;
     begin_args(JOB_COMMON_SOURCE_ADD, &ja, "window");
+}
+
+/* A JSON string member of the discovery answer; "" when absent or null. */
+static void json_member(const char *json, const char *key, char *out, size_t n)
+{
+    char k[48];
+    const char *p;
+    out[0] = 0;
+    snprintf(k, sizeof k, "\"%s\":\"", key);
+    if (!(p = strstr(json, k))) return;
+    p += strlen(k);
+    {
+        size_t i = 0;
+        while (*p && *p != '"' && i + 1 < n) {
+            if (*p == '\\' && p[1]) p++;
+            out[i++] = *p++;
+        }
+        out[i] = 0;
+    }
+}
+
+/* What the repository said about itself, and the choice to add it. */
+static void add_discovered(const char *json, int code, const char *why)
+{
+    char name[64], pub[128], target[64], endpoint[PM_SOURCE_URL], channel[40], listed[64], text[1400];
+    job_args ja;
+    if (code != APKG_OK || !json) {
+        MUI_Request(app, win, 0, (STRPTR)"Add Software Source", (STRPTR)"OK",
+                    (STRPTR)"\33bThis address cannot be added.\33n\n\n%s", (IPTR)why);
+        return;
+    }
+    json_member(json, "name", name, sizeof name);
+    json_member(json, "publisher", pub, sizeof pub);
+    json_member(json, "target", target, sizeof target);
+    json_member(json, "endpoint", endpoint, sizeof endpoint);
+    json_member(json, "channel", channel, sizeof channel);
+    json_member(json, "listed", listed, sizeof listed);
+    if (listed[0]) {
+        MUI_Request(app, win, 0, (STRPTR)"Add Software Source", (STRPTR)"OK",
+                    (STRPTR)"%s is already a software source (listed as %s).", (IPTR)name, (IPTR)listed);
+        return;
+    }
+    snprintf(text, sizeof text, "\33b%s\33n\n\nPublisher:  %s\nPlatform:  %s\nAddress:  %s\nChannel:  %s\n\n"
+             "PkgManager adds it only if this system already trusts its publisher's key.\n"
+             "Its applications are listed after the first refresh.",
+             name, pub[0] ? pub : "not given", target, endpoint, channel);
+    if (MUI_Request(app, win, 0, (STRPTR)"Add Software Source", (STRPTR)"_Add Source|_Cancel", (STRPTR)"%s", (IPTR)text) != 1)
+        return;
+    memset(&ja, 0, sizeof ja);
+    ja.id = name; ja.endpoint = endpoint; ja.channel = "";
+    /* By the address again: the engine reads the repository's own words. */
+    {
+        static char address[PM_SOURCE_URL];
+        snprintf(address, sizeof address, "%s", endpoint);
+        ja.endpoint = address;
+    }
+    begin_args(JOB_COMMON_SOURCE_ADD, &ja, "window");
+}
+
+/* The policy that came with PkgManager (Install puts it beside it). */
+static int setup_policy(char *out, size_t n)
+{
+    BPTR l;
+    snprintf(out, n, "PROGDIR:policy-apps.json");
+    if (!(l = Lock((STRPTR)out, ACCESS_READ))) return 0;
+    UnLock(l);
+    return 1;
+}
+
+static void setup_start(void)
+{
+    char policy[PKG_MAXPATH];
+    job_args ja;
+    if (busy_now()) return;
+    if (!setup_policy(policy, sizeof policy)) {
+        MUI_Request(app, win, 0, (STRPTR)"Set up apkg", (STRPTR)"OK", (STRPTR)"%s",
+                    (IPTR)"PkgManager cannot set up apkg here: the trust policy of AROS Packages\n"
+                          "(policy-apps.json) is not beside PkgManager.\n\n"
+                          "Run Install from the apkg archive again.");
+        return;
+    }
+    if (MUI_Request(app, win, 0, (STRPTR)"Set up apkg", (STRPTR)"_Set up AROS Packages|_Cancel", (STRPTR)"%s%s%s",
+                    (IPTR)"\33bSet up apkg\33n\n\nInstall and update applications from AROS Packages.\n\n"
+                          "PkgManager sets up ", (IPTR)root,
+                    (IPTR)" for applications and adds AROS Packages,\ntrusting the key that came with PkgManager. "
+                          "System files are not changed.") != 1)
+        return;
+    memset(&ja, 0, sizeof ja);
+    ja.endpoint = policy; ja.channel = "";
+    begin_args(JOB_COMMON_SETUP, &ja, "window");
+}
+
+/* At the start, in a drawer that is not ready to use: what to do now. */
+static void first_run_offer(void)
+{
+    if (auto_yes || no_auto || busy_now()) return;
+    if (!strcmp(apps_state, "absent")) { setup_start(); return; }
+    if (!strcmp(apps_state, "ready") && !srcs.n) {
+        LONG r = MUI_Request(app, win, 0, (STRPTR)"Software Sources", (STRPTR)"Add _AROS Packages|Add _another source...|_Cancel",
+                             (STRPTR)"%s", (IPTR)"\33bNo software sources configured.\33n\n\n"
+                             "A software source lists the applications you can install.");
+        if (r == 1) add_address(apkg_client_packages_address());
+        else if (r == 2) {
+            SetAttrs(win_prefs, MUIA_Window_Open, TRUE, TAG_DONE);
+            prefs_fill(NULL);
+            add_open();
+        }
+    }
 }
 
 static void src_remove(void)
@@ -1527,6 +1808,34 @@ static void progress_show(void)
 }
 
 /* Returns 1 when the window should now quit. */
+/* What a refresh report (NAME RESULT FETCHED PUBLISHED SEQUENCE DETAIL)
+   says beyond "refreshed": sources that were offline or refused. */
+static void refresh_words(const char *report, char *line, size_t n)
+{
+    char offline[200] = "", refused[200] = "", row[600];
+    const char *p = report;
+    size_t k = strlen(line);
+    while (p && *p) {
+        const char *e = strchr(p, '\n');
+        size_t len = e ? (size_t)(e - p) : strlen(p);
+        char *t;
+        if (len >= sizeof row) len = sizeof row - 1;
+        memcpy(row, p, len); row[len] = 0;
+        p = e ? e + 1 : NULL;
+        if (!(t = strchr(row, '\t'))) continue;
+        *t++ = 0;
+        t[strcspn(t, "\t")] = 0;
+        if (!strcmp(t, "offline") && strlen(offline) + strlen(row) + 3 < sizeof offline)
+            snprintf(offline + strlen(offline), sizeof offline - strlen(offline), "%s%s", offline[0] ? ", " : "", row);
+        if (!strcmp(t, "refused") && strlen(refused) + strlen(row) + 3 < sizeof refused)
+            snprintf(refused + strlen(refused), sizeof refused - strlen(refused), "%s%s", refused[0] ? ", " : "", row);
+    }
+    if (offline[0] && k < n)
+        k += (size_t)snprintf(line + k, n - k, " No network connection to %s: its last downloaded catalogue is used.", offline);
+    if (refused[0] && k < n)
+        snprintf(line + k, n - k, " %s refused: its signature or key does not match this system's trust policy.", refused);
+}
+
 static int on_message(pm_msg *m)
 {
     if (!in_flight || m->seq != cur.seq) {
@@ -1610,9 +1919,22 @@ static int on_message(pm_msg *m)
             else snprintf(line, sizeof line, "Could not download the %s (%s). The list works without them.",
                           kind == JOB_PRESENT_FETCH ? "catalogue's pictures and dates" : "screenshots", why);
             todo[0] = 0;
+        } else if (kind == JOB_COMMON_SOURCE_DISCOVER) {
+            snprintf(line, sizeof line, "%s", ok ? "Read the repository." : "Could not read the repository.");
+            todo[0] = 0;
+        } else if (kind == JOB_COMMON_SYSTEM_CHECK) {
+            sys_check_read(m->common_record, code, why);
+            snprintf(line, sizeof line, "%s", ok ? "Checked for system updates. See Preferences > System Updates."
+                                                 : "Could not check for system updates.");
+            todo[0] = 0;
+        } else if (kind == JOB_COMMON_SETUP) {
+            if (ok) snprintf(line, sizeof line, "apkg is set up: AROS Packages is a software source.");
+            else if (code == APKG_CANCELLED) snprintf(line, sizeof line, "Nothing was changed.");
+            else snprintf(line, sizeof line, "Could not set up apkg: %s", why);
         } else if (kind == JOB_COMMON_SOURCES_REFRESH) {
             if (ok) snprintf(line, sizeof line, "Refreshed %s.", *name ? name : "the Software Sources");
             else snprintf(line, sizeof line, "Could not refresh: %s", why);
+            refresh_words(m->common_record, line, sizeof line);
             logline("refresh report: %s", m->common_record ? m->common_record : "-");
         } else if (kind == JOB_COMMON_UPGRADE_ALL) {
             size_t k;
@@ -1655,6 +1977,12 @@ static int on_message(pm_msg *m)
             else if (code == APKG_CANCELLED) snprintf(line, sizeof line, "%s", cur.common_decision < 0 ? "Nothing was changed." : "Cancelled. Nothing was changed.");
             else snprintf(line, sizeof line, "Could not %s %s: %s", verb, name, why);
         }
+        if (kind == JOB_COMMON_SOURCE_ADD && (code == APKG_TRUST || code == APKG_SIGNATURE)) {
+            snprintf(line, sizeof line, "%s was not added: this system does not trust its publisher's key.", name);
+            snprintf(todo, sizeof todo, "Nothing was changed. PkgManager does not add a new publisher's key on its own.\n"
+                     "The repository's instructions say how to add its trust policy (apkg policy), or\n"
+                     "ask the distribution that made this system.");
+        }
         if (m->common_outcome == APKG_NEEDS_RECOVERY) {
             snprintf(line, sizeof line, "The operation was interrupted. It must be recovered before anything else can be changed.");
             restart = PM_RESTART_RECOVER;
@@ -1668,10 +1996,20 @@ static int on_message(pm_msg *m)
             finish(j, st, ok ? "" : code == APKG_CONFLICT ? "CONFLICT" : code == APKG_NETWORK ? "NETWORK" :
                    code == APKG_NOT_FOUND ? "NOTFOUND" : code == APKG_CANCELLED ? "" : "FAILED", line);
         }
-        FreeVec(m->common_record); m->common_record = NULL;
-        FreeVec(m->common_catalogue); m->common_catalogue = NULL;
-        if (quit_pending) return 1;
-        busy(0);
+        {
+            char *record = m->common_record; m->common_record = NULL;
+            FreeVec(m->common_catalogue); m->common_catalogue = NULL;
+            if (quit_pending) { FreeVec(record); return 1; }
+            busy(0);
+            if (kind == JOB_COMMON_SOURCE_DISCOVER) {
+                status(line);
+                add_discovered(record, code, why);
+                FreeVec(record);
+                return 0;
+            }
+            FreeVec(record);
+        }
+        if (kind == JOB_COMMON_SYSTEM_CHECK) { prefs_fill(NULL); status(line); return 0; }
         if (kind == JOB_VERIFY || kind == JOB_RUN || kind == JOB_CHECK_RELEASE) show_detail();
         else if (kind == JOB_PRESENT_FETCH) {
             present_load();
@@ -1679,6 +2017,13 @@ static int on_message(pm_msg *m)
         } else if (kind == JOB_PRESENT_GALLERY) {
             pm_app *a = selected();
             if (a && !strcmp(a->name, name)) show_media(a);
+        } else if (kind == JOB_COMMON_SETUP) {
+            sources_changed(NULL, "setup");
+            if (ok && !no_auto && srcs.n) {
+                status(line);
+                begin(JOB_COMMON_SOURCES_REFRESH, NULL, "window");
+                return 0;
+            }
         } else if (kind == JOB_COMMON_SOURCE_ADD || kind == JOB_COMMON_SOURCE_REMOVE || kind == JOB_COMMON_SOURCES_REFRESH) {
             sources_changed(name, "sources");
             /* A new source has no index yet: it is fetched at once. */
@@ -2076,6 +2421,7 @@ static int real_main(int argc, char **argv)
             logf = fopen(log_path, "w");
         }
         else if (!strcmp(argv[i], "--root") && i + 1 < argc) snprintf(root, sizeof root, "%s", argv[++i]);
+        else if (!strcmp(argv[i], "--system-root") && i + 1 < argc) snprintf(sys_root, sizeof sys_root, "%s", argv[++i]);
         else if (!strcmp(argv[i], "--slow") && i + 1 < argc) job_set_slow(atoi(argv[++i]));
         else if (!strcmp(argv[i], "--yes")) auto_yes = 1;
         else if (!strcmp(argv[i], "--no-text-view")) no_view = 1;
@@ -2147,6 +2493,9 @@ static int real_main(int argc, char **argv)
             { NM_ITEM,  (STRPTR)"Remove",         NULL, 0, 0, (APTR)ID_REMOVE },
             { NM_TITLE, (STRPTR)"Settings",       NULL, 0, 0, NULL },
             { NM_ITEM,  (STRPTR)"Preferences...", (STRPTR)"P", 0, 0, (APTR)ID_PREFS },
+            { NM_ITEM,  (STRPTR)"System Updates...", NULL, 0, 0, (APTR)ID_SYSUPDATES },
+            { NM_ITEM,  NM_BARLABEL,              NULL, 0, 0, NULL },
+            { NM_ITEM,  (STRPTR)"Set up AROS Packages...", NULL, 0, 0, (APTR)ID_SETUP },
             { NM_END,   NULL,                     NULL, 0, 0, NULL }
         };
         menus = MUI_MakeObject(MUIO_MenustripNM, (IPTR)nm, 0);
@@ -2361,7 +2710,7 @@ static int real_main(int argc, char **argv)
                         End),
                         Child, lk_view(LK_PREFS, 4, LK_V_FRAME, 64),
                         Child, (HGroup,
-                            Child, (btn_src_add     = help_button("Add...", "Add a source by its name, address and channel id.")),
+                            Child, (btn_src_add     = help_button("Add...", "Add a source by its address, such as https://apkg.cc/packages.")),
                             Child, (btn_src_remove  = help_button("Remove...", "Remove the selected source from the list. Installed applications are kept.")),
                             Child, (btn_src_toggle  = help_button("Enable/Disable", "Leave the selected source out of the catalogue, or include it again. You can also double-click it or click its box.")),
                             Child, (btn_src_refresh = help_button("Refresh", "Download the selected source's index now.")),
@@ -2372,16 +2721,14 @@ static int real_main(int argc, char **argv)
                             MUIA_Text_Contents, (IPTR)"",
                             MUIA_Text_SetMin, FALSE,
                         End),
-                        Child, (HGroup,
-                            Child, Label1("Source:"),
-                            Child, (cyc_sys = CycleObject,
-                                MUIA_Cycle_Entries, (IPTR)prefs_pages,
-                                MUIA_CycleChain, 1,
-                            End),
-                            Child, (btn_sys_set = help_button("Use for system updates",
-                                "Get system updates from the chosen source. This does not change what the system allows to be installed.")),
-                        End),
                         Child, VSpace(0),
+                        Child, (HGroup,
+                            Child, (btn_sys_check = help_button("Check for updates",
+                                "Ask this system's update source whether a newer system is published. Nothing is installed.")),
+                            Child, (btn_sys_details = help_button("Details...",
+                                "The update source's address and channel id, and the command that installs an update.")),
+                            Child, HSpace(0),
+                        End),
                     End),
                 End),
                 Child, (HGroup,
@@ -2391,24 +2738,29 @@ static int real_main(int argc, char **argv)
             End),
         End),
         SubWindow, (win_add = WindowObject,
-            MUIA_Window_Title, (IPTR)"Add a Software Source",
+            MUIA_Window_Title, (IPTR)"Add Software Source",
             MUIA_Window_ID,    MAKE_ID('P','K','G','N'),
             MUIA_Window_Width, 460,
             WindowContents, (VGroup,
                 Child, (ColGroup(2),
+                    Child, Label2("Address:"),
+                    Child, (str_add_url = StringObject, MUIA_Frame, MUIV_Frame_String, MUIA_CycleChain, 1,
+                        MUIA_String_MaxLen, PM_SOURCE_URL, MUIA_ShortHelp,
+                        (IPTR)"The repository's address, as its publisher gives it, such as https://apkg.cc/packages.", End),
+                End),
+                Child, (grp_add_adv = ColGroup(2),
+                    MUIA_ShowMe, FALSE,
                     Child, Label2("Name:"),
                     Child, (str_add_name = StringObject, MUIA_Frame, MUIV_Frame_String, MUIA_CycleChain, 1,
                         MUIA_String_MaxLen, PM_SOURCE_NAME, MUIA_ShortHelp, (IPTR)"A short name of your choice, such as aros-archives.", End),
-                    Child, Label2("Address:"),
-                    Child, (str_add_url = StringObject, MUIA_Frame, MUIV_Frame_String, MUIA_CycleChain, 1,
-                        MUIA_String_MaxLen, PM_SOURCE_URL, MUIA_ShortHelp, (IPTR)"https://... or a drawer, as the publisher gives it.", End),
                     Child, Label2("Channel id:"),
                     Child, (str_add_id = StringObject, MUIA_Frame, MUIV_Frame_String, MUIA_CycleChain, 1,
                         MUIA_String_MaxLen, 33, MUIA_ShortHelp, (IPTR)"32 hexadecimal digits, published with the source.", End),
                 End),
                 Child, (HGroup,
-                    Child, (btn_add_ok = SimpleButton("Add")),
+                    Child, (btn_add_adv = SimpleButton("Advanced...")),
                     Child, HSpace(0),
+                    Child, (btn_add_ok = SimpleButton("Continue")),
                     Child, (btn_add_cancel = SimpleButton("Cancel")),
                 End),
             End),
@@ -2470,14 +2822,16 @@ static int real_main(int argc, char **argv)
     NOTIFY_PRESS(btn_src_remove, ID_SRC_REMOVE);
     NOTIFY_PRESS(btn_src_toggle, ID_SRC_TOGGLE);
     NOTIFY_PRESS(btn_src_refresh, ID_SRC_REFRESH);
-    NOTIFY_PRESS(btn_sys_set, ID_SYS_SET);
+    NOTIFY_PRESS(btn_sys_check, ID_SYS_CHECK);
+    NOTIFY_PRESS(btn_sys_details, ID_SYS_DETAILS);
+    NOTIFY_PRESS(btn_add_adv, ID_ADD_ADVANCED);
     /* Add: Return moves to the next field and adds from the last; Esc or
        Cancel leaves without a change. */
     NOTIFY_PRESS(btn_add_ok, ID_ADD_OK);
     NOTIFY_PRESS(btn_add_cancel, ID_ADD_CANCEL);
     DoMethod(win_add, MUIM_Notify, MUIA_Window_CloseRequest, TRUE, (IPTR)app, 2, MUIM_Application_ReturnID, ID_ADD_CANCEL);
-    DoMethod(str_add_name, MUIM_Notify, MUIA_String_Acknowledge, MUIV_EveryTime, (IPTR)win_add, 3, MUIM_Set, MUIA_Window_ActiveObject, (IPTR)str_add_url);
-    DoMethod(str_add_url, MUIM_Notify, MUIA_String_Acknowledge, MUIV_EveryTime, (IPTR)win_add, 3, MUIM_Set, MUIA_Window_ActiveObject, (IPTR)str_add_id);
+    DoMethod(str_add_url, MUIM_Notify, MUIA_String_Acknowledge, MUIV_EveryTime, (IPTR)app, 2, MUIM_Application_ReturnID, ID_ADD_OK);
+    DoMethod(str_add_name, MUIM_Notify, MUIA_String_Acknowledge, MUIV_EveryTime, (IPTR)win_add, 3, MUIM_Set, MUIA_Window_ActiveObject, (IPTR)str_add_id);
     DoMethod(str_add_id, MUIM_Notify, MUIA_String_Acknowledge, MUIV_EveryTime, (IPTR)app, 2, MUIM_Application_ReturnID, ID_ADD_OK);
 #undef NOTIFY_PRESS
 
@@ -2490,7 +2844,8 @@ static int real_main(int argc, char **argv)
        than two weeks, are fetched, and the catalogue's pictures and dates
        after them; else those alone when there are none or they are a week
        old. Not under --yes or --no-auto. */
-    if (!auto_yes && !no_auto && !busy_now() && pm_sources_stale(&srcs, now_utc())) {
+    first_run_offer();
+    if (!auto_yes && !no_auto && !busy_now() && !strcmp(apps_state, "ready") && pm_sources_stale(&srcs, now_utc())) {
         logline("sources stale or not fetched: refreshing at start");
         begin(JOB_COMMON_SOURCES_REFRESH, NULL, "start");
     } else if (!auto_yes && !no_auto && !busy_now() && srcs.n) {
@@ -2535,7 +2890,10 @@ static int real_main(int argc, char **argv)
         case ID_SRC_ADD: add_open(); break;
         case ID_SRC_REMOVE: src_remove(); break;
         case ID_SRC_REFRESH: { pm_source *s = src_selected(); if (s && !busy_now()) begin(JOB_COMMON_SOURCES_REFRESH, s->name, "window"); } break;
-        case ID_SYS_SET: sys_set(); break;
+        case ID_SYS_CHECK: sys_check_start(); break;
+        case ID_SYS_DETAILS: sys_details(); break;
+        case ID_ADD_ADVANCED: add_by_address = !add_by_address; add_show_mode(); break;
+        case ID_SETUP: setup_start(); break;
         case ID_ADD_OK: add_ok(); break;
         case ID_ADD_CANCEL: SetAttrs(win_add, MUIA_Window_Open, FALSE, TAG_DONE); break;
         case ID_SEARCH: search_acknowledged(); break;

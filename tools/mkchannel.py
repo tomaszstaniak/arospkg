@@ -40,7 +40,10 @@ x86_64-aros-v11-native, i386-aros-v0-native), each a directory of OUT:
                                          (AROS Packages' is at
                                          https://apkg.cc/packages/policy-apps.json),
                                          for `apkg policy SYS:Packages FILE`
-  OUT/channels.json                      targets, channel ids, display name
+  OUT/channels.json                      the repository's name (--name), publisher
+                                         (--publisher), and its channel id per target:
+                                         what `apkg source-add ROOT ADDRESS` and
+                                         PkgManager's Add read at the address
 
 The PKG/1 archives are not published. PKG/1 as apkg-build writes it is
 one byte sequence for one content (descriptor.json, signature.json, then
@@ -881,6 +884,9 @@ def main():
     ap.add_argument("--also-trust", action="append", default=[], type=Path, metavar="POLICY.json",
                     help="also write OUT/policy-combined.json, trusting this policy's channels and authors "
                          "too (repeat for more)")
+    ap.add_argument("--name", default=NAME,
+                    help="the repository's name in channels.json, which users see (default: %(default)s)")
+    ap.add_argument("--publisher", help="who publishes it, in channels.json (optional)")
     ap.add_argument("--published-on", help="UTC day YYYY-MM-DD (default: today)")
     ap.add_argument("--report", type=Path, help="write what happened here as JSON")
     ap.add_argument("--restore", action="append", default=[], metavar="TARGET=SNAPSHOT",
@@ -891,6 +897,11 @@ def main():
     ap.add_argument("--retry-waits", help=argparse.SUPPRESS)        # tests: seconds, comma separated
     ap.add_argument("--rewrite-url", metavar="FROM=TO", help=argparse.SUPPRESS)   # tests: a local server
     a = ap.parse_args()
+    # The name becomes the source's name in apkg: the same rule as source-add.
+    if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9._-]| (?! ))*", a.name) or len(a.name) > 63 \
+            or not a.name[-1].isalnum():
+        sys.exit("--name: letters, digits, \"._-\" and single spaces, starting and ending with a "
+                 "letter or digit, at most 63 characters")
     url_from, _, url_to = (a.rewrite_url or "").partition("=")
     waits = tuple(float(w) for w in a.retry_waits.split(",")) if a.retry_waits else RETRY_WAITS
     engine = a.engine_source / "build/apkg"
@@ -1181,10 +1192,11 @@ def main():
     if a.also_trust:
         (out / "policy-combined.json").write_text(combined_policy(
             policy(engine, keys, ids, with_system=False), a.also_trust))
-    (out / "channels.json").write_text(json.dumps({
-        "name": NAME, "channels": {t: ids["channels"][t] for t in sorted(ids["channels"])},
-        "authorities": {"apps": ids["apps_authority"], "system": ids["system_authority"]}},
-        indent=1, sort_keys=True) + "\n")
+    document = {"name": a.name, "channels": {t: ids["channels"][t] for t in sorted(ids["channels"])},
+                "authorities": {"apps": ids["apps_authority"], "system": ids["system_authority"]}}
+    if a.publisher:
+        document["publisher"] = a.publisher
+    (out / "channels.json").write_text(json.dumps(document, indent=1, sort_keys=True) + "\n")
     damaged = [] if regressions else verify_channels(tool, out, engine, channel_public)
     for i in issues:
         print(f"{i['class']}: " + (f"{i['target']}: " if i["target"] and i["target"] not in i["message"] else "")

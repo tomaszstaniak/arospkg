@@ -20,6 +20,14 @@ static int confirm(void *user, const apkg_plan *plan, const char *text) {
             digest);
     return 0;
 }
+/* setup without --yes: the plans it would apply, and nothing else. */
+static int setup_preview(void *user, const apkg_plan *plan, const char *text) {
+    (void)user;
+    (void)plan;
+    puts(text);
+    fprintf(stderr, "Nothing was changed. To make these changes, repeat the command with --yes.\n");
+    return 0;
+}
 static int json_preview(void *user, const apkg_plan *plan,
                         const char *presentation) {
     (void)user;
@@ -308,6 +316,10 @@ static int apkg_main(int argc, char **argv) {
             "  source-enable|source-disable ROOT NAME\n"
             "  source-refresh ROOT [NAME] [--json]\n"
             "  source-search ROOT TEXT [--json]\n"
+            "  setup [ROOT] [--target TARGET] [--policy FILE] [--address URL] [--yes]\n"
+            "  root-status ROOT [--json]\n"
+            "  source-discover ROOT ADDRESS [--json]\n"
+            "  source-add ROOT ADDRESS [--yes | --confirm DIGEST]\n"
             "  source-add ROOT NAME ENDPOINT CHANNEL-ID [--yes | --confirm DIGEST]\n"
             "  source-remove ROOT NAME [--yes | --confirm DIGEST]\n"
             "  source-install ROOT NAME [--recommends] [--takeover]\n"
@@ -508,6 +520,53 @@ static int apkg_main(int argc, char **argv) {
         apkg_client_text_free(list);
         goto done;
     }
+    if (!strcmp(argv[1], "root-status") || !strcmp(argv[1], "source-discover")) {
+        /* root-status ROOT | source-discover ROOT ADDRESS; each [--json]. */
+        char *list = NULL;
+        int json = argc > 3 && !strcmp(argv[argc - 1], "--json");
+        int discover = !strcmp(argv[1], "source-discover");
+        if (argc - json != 3 + discover)
+            return APKG_INVALID;
+        code = discover ? apkg_client_source_discover(argv[2], argv[3], json, &list, &e)
+                        : apkg_client_root_status(argv[2], json, &list, &e);
+        if (list)
+            printf("%s", list);
+        apkg_client_text_free(list);
+        goto done;
+    }
+    if (!strcmp(argv[1], "setup")) {
+        /* setup [ROOT] [--target TARGET] [--policy FILE] [--yes]: the
+         * applications drawer (default SYS:Packages) set up with the trust
+         * policy that came with PkgManager, and AROS Packages added. */
+        const char *root = "SYS:Packages", *target = NULL, *address = NULL;
+#ifdef __AROS__
+        const char *policy = "SYS:Tools/PackageManager/policy-apps.json";
+#else
+        const char *policy = NULL;
+#endif
+        int yes = 0, i = 2;
+        if (argc > 2 && argv[2][0] != '-')
+            root = argv[i++];
+        for (; i < argc; i++) {
+            if (!strcmp(argv[i], "--yes") && !yes)
+                yes = 1;
+            else if (!strcmp(argv[i], "--target") && i + 1 < argc)
+                target = argv[++i];
+            else if (!strcmp(argv[i], "--policy") && i + 1 < argc)
+                policy = argv[++i];
+            else if (!strcmp(argv[i], "--address") && i + 1 < argc)
+                address = argv[++i];
+            else
+                return APKG_INVALID;
+        }
+        code = apkg_client_packages_setup(root, target, policy, address,
+                                          yes ? approve_all : setup_preview,
+                                          NULL, NULL, &r, &e);
+        if (!code)
+            printf("%s is set up; %s is a software source.\n", root,
+                   address ? address : apkg_client_packages_address());
+        goto done;
+    }
     if (!strcmp(argv[1], "source-enable") ||
         !strcmp(argv[1], "source-disable")) {
         if (argc != 4)
@@ -552,7 +611,10 @@ static int apkg_main(int argc, char **argv) {
         int add = !strcmp(argv[1], "source-add"),
             install = !strcmp(argv[1], "source-install"), recommends = 0,
             takeover = 0, yes = 0;
-        int fixed = add ? 6 : 4;
+        /* source-add ROOT ADDRESS: the repository names itself and its
+         * channel for this root's platform (channels.json). */
+        int by_address = add && argc >= 4 && (argc == 4 || argv[4][0] == '-');
+        int fixed = add ? (by_address ? 4 : 6) : 4;
         if (argc < fixed)
             return APKG_INVALID;
         for (int i = fixed; i < argc; i++) {
@@ -581,7 +643,11 @@ static int apkg_main(int argc, char **argv) {
             q.confirm = approve_all;
             code = apkg_client_request_apply(&q, &r, &e);
         } else
-            code = add ? apkg_client_source_add(argv[2], argv[3], argv[4], argv[5],
+            code = add && by_address
+                       ? apkg_client_source_add_address(argv[2], argv[3], decide,
+                                                        (void *)confirmation, NULL,
+                                                        &r, &e)
+                   : add ? apkg_client_source_add(argv[2], argv[3], argv[4], argv[5],
                                                 decide, (void *)confirmation, NULL,
                                                 &r, &e)
                    : install

@@ -437,6 +437,41 @@ apkg_status apkg_client_system_source_set(const char *root,
     apkg_error **);
 apkg_status apkg_client_system_source_get(const char *root, int json,
                                           char **text, apkg_error **);
+/* root_status: STATE TARGET DIAGNOSTIC, STATE one of absent (not set up),
+ * legacy (arospkg 0.8), ready, pending (an operation needs recovery) or
+ * invalid (damaged records); "-" for an unknown field. JSON {"diagnostic",
+ * "state","target"}. Reads the root only.
+ *
+ * source_discover: what one repository address offers a ready root. The
+ * address is the repository (it publishes channels.json: {"name",
+ * "publisher"?, "channels":{TARGET:CHANNEL-ID}}) or one of its channels,
+ * ADDRESS/TARGET. Text NAME PUBLISHER TARGET ENDPOINT CHANNEL LISTED
+ * (LISTED: the name the root lists it under, or -); JSON {"channel",
+ * "endpoint","listed","name","name_taken","publisher","target"}. Downloads
+ * channels.json only; grants and changes nothing.
+ *
+ * source_add_address: source_discover, then source_add under the
+ * repository's own name. The channel opens and verifies under the root's
+ * policy as with source_add; a repository whose key the policy does not
+ * hold is refused, never trusted on the way.
+ *
+ * packages_setup: the standard applications drawer. An absent root is set
+ * up for `target` (NULL: the platform this apkg runs on) with the trust
+ * policy in policy_file, through the same plan and confirmation as init;
+ * then the repository at `address` (NULL: AROS Packages,
+ * apkg_client_packages_address) is added by address unless listed.
+ * A legacy, pending or damaged root is refused and left as it is. */
+apkg_status apkg_client_root_status(const char *root, int json, char **text,
+                                    apkg_error **);
+apkg_status apkg_client_source_discover(const char *root, const char *address,
+                                        int json, char **text, apkg_error **);
+apkg_status apkg_client_source_add_address(const char *root,
+    const char *address, apkg_confirm_fn, void *, const apkg_observer *,
+    apkg_result **, apkg_error **);
+apkg_status apkg_client_packages_setup(const char *root, const char *target,
+    const char *policy_file, const char *address, apkg_confirm_fn, void *, const apkg_observer *,
+    apkg_result **, apkg_error **);
+const char *apkg_client_packages_address(void);
 /* Hash current declared paths against the installed signed descriptor.
  * Success means the diagnostic report completed; changed/missing/unknown are
  * report facts, never an implicit repair. Signature invalidity, unsupported
