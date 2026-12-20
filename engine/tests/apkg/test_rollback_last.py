@@ -281,3 +281,29 @@ class LatestRollback(unittest.TestCase):
             lib.apkg_snapshot_free(s)
             lib.apkg_close(other)
             lib.apkg_close(ctx)
+
+
+class RefusalReasons(unittest.TestCase):
+    def test_the_refusal_says_why_the_package_cannot_be_rolled_back(self):
+        from test_sources import Sources, cli, confirmed, policy_two
+        with tempfile.TemporaryDirectory() as temporary:
+            t = Path(temporary).resolve()
+            (t / 'work').mkdir()
+            s = Sources(t / 'work')
+            s.offer(s.main, 'aa', '1.0', b'a')
+            s.offer(s.main, 'bb', '1.0', b'b')
+            root = t / 'vol' / 'Packages'
+            (t / 'vol').mkdir()
+            policy = t / 'policy.json'
+            policy.write_bytes(policy_two())
+            self.assertEqual(cli('init', root, 'x86_64-aros-v11-native', policy, '--yes').returncode, 0)
+            confirmed('source-add', root, 'main', s.main, 'cd' * 16)
+            r = cli('rollback-last', root, 'aa')
+            self.assertEqual(r.returncode, 5)
+            self.assertIn('keeps no change that can be rolled back', r.stderr)
+            confirmed('source-install', root, 'aa')
+            confirmed('source-install', root, 'bb')
+            r = cli('rollback-last', root, 'aa')
+            self.assertEqual(r.returncode, 5)
+            self.assertIn('latest change does not include this package', r.stderr)
+            self.assertEqual(cli('rollback-last', root, 'bb').returncode, 16)  # confirmation asked
