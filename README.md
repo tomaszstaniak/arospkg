@@ -167,9 +167,10 @@ Install of a newer apkg archive to update apkg and PkgManager.
 - **An update was interrupted**, for example by a crash or a power cut.
   In a Shell: `apkg recover SYS:Packages`. It finishes the interrupted
   change.
-- **An updated program does not work.** In a Shell,
-  `apkg rollback-last SYS:Packages <name>` shows how to return to the
-  version the last update replaced.
+- **An updated program does not work.** If that update was the last
+  change apkg made to the applications, `apkg rollback-last SYS:Packages
+  <name>` shows how to return to the version it replaced. It undoes only
+  the latest change, so after other changes it says that it cannot.
 - **A system update stops.** It stops before it changes anything, and
   says why. If the system no longer starts, start the ISO and run
   `Execute S:apkg-repair-system DH0:`

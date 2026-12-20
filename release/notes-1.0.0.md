@@ -5,7 +5,7 @@ apkg 1.0.0 installs, updates and removes AROS software, with PkgManager for the 
 - **Find and install programs** from AROS Packages, the shared catalogue of AROS software. PkgManager shows the catalogue, searches it and installs a program with **Install**; every change is shown first and waits for your confirmation.
 - **Update applications.** **Update all...** updates every installed application that has a newer version and then says what was updated and what was not, with the reason. Your own files and changed settings are kept.
 - **Update the system.** On a system that apkg manages, start AROS from the boot ISO of a newer snapshot or distribution release and run `Execute S:apkg-update-system DH0:`. Your files, settings, software sources and applications stay.
-- **Recover.** An update interrupted by a crash or a power cut is finished by `apkg recover SYS:Packages`. `apkg rollback-last SYS:Packages <name>` returns a program to the version before its last update.
+- **Recover.** An update interrupted by a crash or a power cut is finished by `apkg recover SYS:Packages`. `apkg rollback-last SYS:Packages <name>` undoes the latest change apkg made to the applications, such as the update of that program; after a later change to another program it says that it cannot.
 
 ## Changed since arospkg 0.8.8
 
