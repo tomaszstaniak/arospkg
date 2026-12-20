@@ -145,7 +145,7 @@ apkg_status apkg_channel_fetch(apkg_ctx *ctx, const apkg_channel *channel,
     const apkg_channel_entry_view *row = NULL;
     const char *endpoint = NULL;
     int remote = 0, fd = -1, published = 0;
-    char directory[AK_PATH], archive[AK_PATH], temp[AK_PATH] = "", leaf[128],
+    char directory[AK_PATH] = "", archive[AK_PATH], temp[AK_PATH] = "", leaf[128],
                                                source[AK_PATH], sha[65];
     apkg_package *selected = NULL, *actual = NULL, *rechecked = NULL;
     apkg_status code;
@@ -340,12 +340,18 @@ done:;
     apkg_package_free(selected);
     apkg_package_free(actual);
     apkg_package_free(rechecked);
+    /* AROS does not always say ENOSPC for a full volume: ask it. */
+    int full = code == APKG_IO && failure == ENOSPC;
+    if (code == APKG_IO && !full && *directory && row) {
+        unsigned long long left = 0, unit = 0;
+        if (!pkg_fs_free_bytes(directory, &left, &unit))
+            full = left < (unsigned long long)row->archive_bytes + unit + 65536u;
+    }
     if (code && error && !*error)
         ak_fail(error, code, "selected channel archive refused",
-                code == APKG_IO && failure == ENOSPC
-                    ? "too little free space on the volume for the package's "
-                      "archive; nothing was changed"
-                    : "");
+                full ? "too little free space on the volume for the package's "
+                       "archive; nothing was changed"
+                     : "");
     return code;
 }
 
