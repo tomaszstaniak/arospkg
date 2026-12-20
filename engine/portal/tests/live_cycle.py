@@ -16,6 +16,21 @@ import subprocess
 import urllib.error
 import sys
 
+def data_drawer(engine, root):
+    """The root's data drawer: VOL:.apkg/roots/<id> for a layout-2 root
+    (apkg root-data), else the old drawers beside the root."""
+    out = subprocess.run([str(engine), 'root-data', str(root)], capture_output=True, text=True)
+    line = out.stdout.strip().splitlines()[0] if out.returncode == 0 and out.stdout.strip() else ''
+    return Path(line) if line and not line.startswith('status=') else None
+
+def no_transaction(engine, root):
+    data = data_drawer(engine, root)
+    if data:
+        return not (data / 'transaction').exists() and not list(data.glob('prepare.*'))
+    return (not Path(str(root) + '.apkg-transaction').exists()
+            and not list(root.parent.glob(root.name + '.apkg-prepare.*')))
+
+
 ROOT=Path(__file__).resolve().parents[2]
 helpers=runpy.run_path(str(ROOT/'portal/tests/deployment_cycle.py'))
 run,approved,state,history,get,encode=(helpers[name] for name in ('run','approved','state','history','get','encode'))
@@ -120,8 +135,7 @@ def exercise(engine,worker,work,base):
         remaining={path.relative_to(root/'fusion-live-check').as_posix():path.read_bytes() for path in (root/'fusion-live-check').rglob('*') if path.is_file()}
         assert remaining=={'LiveProbe/.hidden':b'personal configuration\n','LiveProbe/Personal.txt':b'personal file\n'}
         assert state(root)['installed']==[]
-        assert not (drawer/'Empty').exists() and not Path(str(root)+'.apkg-transaction').exists()
-        assert not list(root.parent.glob(root.name+'.apkg-prepare.*'))
+        assert not (drawer/'Empty').exists() and no_transaction(engine,root)
     approved(engine,'remove',linked_root,'fusion-live-check');assert state(linked_root)['installed']==[]
     assert not (linked_root/'fusion-live-check').exists()
     assert b'until further notice' in get(base+'/')

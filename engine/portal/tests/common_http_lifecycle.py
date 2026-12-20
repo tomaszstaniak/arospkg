@@ -13,6 +13,21 @@ import sys
 import urllib.error
 import urllib.request
 
+def data_drawer(engine, root):
+    """The root's data drawer: VOL:.apkg/roots/<id> for a layout-2 root
+    (apkg root-data), else the old drawers beside the root."""
+    out = subprocess.run([str(engine), 'root-data', str(root)], capture_output=True, text=True)
+    line = out.stdout.strip().splitlines()[0] if out.returncode == 0 and out.stdout.strip() else ''
+    return Path(line) if line and not line.startswith('status=') else None
+
+def no_transaction(engine, root):
+    data = data_drawer(engine, root)
+    if data:
+        return not (data / 'transaction').exists() and not list(data.glob('prepare.*'))
+    return (not Path(str(root) + '.apkg-transaction').exists()
+            and not list(root.parent.glob(root.name + '.apkg-prepare.*')))
+
+
 
 def run(*args, expected=0):
     result = subprocess.run(list(map(str, args)), capture_output=True, text=True, timeout=60)
@@ -97,8 +112,7 @@ elif phase == 'remove':
                      for p in package.rglob('*') if p.is_file()}
         assert remaining == {'Drawer1/.hidden': b'personal configuration',
                              'Drawer1/Personal.txt': b'personal file'}, remaining
-        assert not Path(str(root) + '.apkg-transaction').exists()
-        assert not list(root.parent.glob(root.name + '.apkg-prepare.*'))
+        assert no_transaction(engine, root)
         assert not (package / 'Drawer1/Empty').exists()
     print('Offline removal passed; exact preserved files, empty registry and no pending preparation/transaction')
 else:

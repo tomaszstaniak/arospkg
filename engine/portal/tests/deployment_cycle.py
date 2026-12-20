@@ -25,6 +25,21 @@ import time
 import urllib.error
 import urllib.request
 
+def data_drawer(engine, root):
+    """The root's data drawer: VOL:.apkg/roots/<id> for a layout-2 root
+    (apkg root-data), else the old drawers beside the root."""
+    out = subprocess.run([str(engine), 'root-data', str(root)], capture_output=True, text=True)
+    line = out.stdout.strip().splitlines()[0] if out.returncode == 0 and out.stdout.strip() else ''
+    return Path(line) if line and not line.startswith('status=') else None
+
+def no_transaction(engine, root):
+    data = data_drawer(engine, root)
+    if data:
+        return not (data / 'transaction').exists() and not list(data.glob('prepare.*'))
+    return (not Path(str(root) + '.apkg-transaction').exists()
+            and not list(root.parent.glob(root.name + '.apkg-prepare.*')))
+
+
 ROOT=Path(__file__).resolve().parents[2]
 
 def encode(value):return json.dumps(value,sort_keys=True,separators=(',',':')).encode()
@@ -43,9 +58,11 @@ def get(url):
     with urllib.request.urlopen(url,timeout=15) as response:return response.read()
 
 def state(root):return json.loads((root/'.apkg/state').read_bytes())['body']
-def history(root):
+def history(engine,root):
     current=(root/'.apkg/state').read_bytes()
-    return next(path for path in root.parent.glob(root.name+'.apkg-history.*') if (path/'decision').exists() and (path/'new-state').read_bytes()==current)
+    data=data_drawer(engine,root)
+    records=(data/'history').glob('*') if data else root.parent.glob(root.name+'.apkg-history.*')
+    return next(path for path in records if (path/'decision').exists() and (path/'new-state').read_bytes()==current)
 
 @contextmanager
 def server(app,data,work,label,process_sink=None):
@@ -176,7 +193,7 @@ def cycle(app,work):
         external.shutdown();external.server_close();thread.join(timeout=5)
         # No portal/external server is running during recovery and uninstall.
         for index,root in enumerate(roots):
-            retained=history(root)
+            retained=history(engine,root)
             if index==0:approved(engine,'rollback',root,retained)
             else:assert 'status=0 outcome=1' in run(worker,root,retained,'1','4')
             drawer=root/'fusion-loop/Demo'
@@ -193,8 +210,7 @@ def cycle(app,work):
             leftovers={path.relative_to(package).as_posix():path.read_bytes() for path in package.rglob('*') if path.is_file()}
             assert leftovers=={'Demo/.hidden':b'personal configuration\n','Demo/Personal.txt':b'personal file\n'},leftovers
             assert not (drawer/'Empty').exists()
-            assert not Path(str(root)+'.apkg-transaction').exists()
-            assert not list(root.parent.glob(root.name+'.apkg-prepare.*'))
+            assert no_transaction(engine,root)
         restored=work/'restored-data'
         run(sys.executable,ROOT/'tools/apkg-portal-data','restore','--data',restored,'--archive',backup,'--stopped')
         with server(app,restored,work,'deployment-restored') as endpoint:
