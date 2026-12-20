@@ -97,6 +97,7 @@ static char apps_state[16], sys_state[16], apps_diag[200];
 static struct { char distribution[64], version[64], snapshot[96], commit[64], updates_from[256]; int read; } rel;
 static char sys_check[400];       /* what the last update check found */
 static int add_by_address = 1;    /* the add window shows the address only */
+static int start_sysupdates;      /* --system-updates: open Preferences > System Updates */
 static int quit_pending;          /* close asked for while a job ran */
 static char last_phase[16]; static int last_can_cancel;
 static int confirming;            /* a plan is shown and the window waits for the user */
@@ -1722,11 +1723,14 @@ static void add_discovered(const char *json, int code, const char *why)
 /* The policy that came with PkgManager (Install puts it beside it). */
 static int setup_policy(char *out, size_t n)
 {
-    BPTR l;
-    snprintf(out, n, "PROGDIR:policy-apps.json");
-    if (!(l = Lock((STRPTR)out, ACCESS_READ))) return 0;
-    UnLock(l);
-    return 1;
+    /* Installed: beside PkgManager. Unpacked archive: its Config drawer. */
+    static const char *const at[] = { "PROGDIR:policy-apps.json", "PROGDIR:Config/policy-apps.json" };
+    size_t i;
+    for (i = 0; i < sizeof at / sizeof at[0]; i++) {
+        BPTR l = Lock((STRPTR)at[i], ACCESS_READ);
+        if (l) { UnLock(l); snprintf(out, n, "%s", at[i]); return 1; }
+    }
+    return 0;
 }
 
 static void setup_start(void)
@@ -2427,6 +2431,7 @@ static int real_main(int argc, char **argv)
         else if (!strcmp(argv[i], "--no-text-view")) no_view = 1;
         else if (!strcmp(argv[i], "--no-auto")) no_auto = 1;
         else if (!strcmp(argv[i], "--updates") || !strcasecmp(argv[i], "UPDATES")) start_updates = 1;
+        else if (!strcmp(argv[i], "--system-updates") || !strcasecmp(argv[i], "SYSTEMUPDATES")) start_sysupdates = 1;
         else if (!strcmp(argv[i], "--rexxlib") && i + 1 < argc) rexxlib = argv[++i];
         else if (!strcmp(argv[i], "--catalogue") && i + 1 < argc) snprintf(catalogue_url, sizeof catalogue_url, "%s", argv[++i]);
         else if (!strcmp(argv[i], "--test-nomem") && i + 1 < argc) {
@@ -2844,7 +2849,12 @@ static int real_main(int argc, char **argv)
        than two weeks, are fetched, and the catalogue's pictures and dates
        after them; else those alone when there are none or they are a week
        old. Not under --yes or --no-auto. */
-    first_run_offer();
+    if (start_sysupdates) {
+        SetAttrs(win_prefs, MUIA_Window_Open, TRUE, MUIA_Window_Activate, TRUE, TAG_DONE);
+        prefs_fill(NULL);
+        SetAttrs(reg_prefs, MUIA_Group_ActivePage, 1, TAG_DONE);
+    } else
+        first_run_offer();
     if (!auto_yes && !no_auto && !busy_now() && !strcmp(apps_state, "ready") && pm_sources_stale(&srcs, now_utc())) {
         logline("sources stale or not fetched: refreshing at start");
         begin(JOB_COMMON_SOURCES_REFRESH, NULL, "start");
