@@ -360,8 +360,15 @@ static apkg_status open_read(const char *root, apkg_ctx **c,
     if (!code)
         code = apkg_snapshot_read(*c, s, e);
     if (!code && (*s)->view.state != APKG_ROOT_READY)
-        code = (*s)->view.state == APKG_ROOT_PENDING ? APKG_RECOVERY_REQUIRED
-                                                     : APKG_POLICY;
+        code = ak_fail(e,
+                       (*s)->view.state == APKG_ROOT_PENDING ? APKG_RECOVERY_REQUIRED
+                                                             : APKG_POLICY,
+                       (*s)->view.state == APKG_ROOT_ABSENT
+                           ? "this drawer is not set up for apkg (apkg root-status)"
+                       : (*s)->view.state == APKG_ROOT_PENDING
+                           ? "an operation on this drawer did not finish; recover it first"
+                           : "this drawer cannot be read as an apkg root",
+                       root);
     return code;
 }
 static void system_json(ak_buf *b, const ak_sources_local *l) {

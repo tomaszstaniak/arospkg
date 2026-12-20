@@ -2722,8 +2722,13 @@ static int real_main(int argc, char **argv)
                         End),
                     End),
                     Child, (VGroup,
+                        /* Room for the longest page (nine lines): a text
+                           object keeps the height it was made with. */
                         Child, (txt_sys = TextObject,
-                            MUIA_Text_Contents, (IPTR)"",
+                            TextFrame,
+                            MUIA_Background, MUII_TextBack,
+                            MUIA_Text_Contents, (IPTR)"\n\n\n\n\n\n\n\n\n",
+                            MUIA_Text_PreParse, (IPTR)"\33l",
                             MUIA_Text_SetMin, FALSE,
                         End),
                         Child, VSpace(0),
