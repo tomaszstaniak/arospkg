@@ -1458,6 +1458,14 @@ candidate_done:
         apkg_text history = {selected, strlen(selected)};
         code = apkg_plan_rollback(c, s, history, out, error);
     }
+    if (code == APKG_NOT_FOUND && error && !*error && applicable && *wanted)
+        code = ak_fail(error, code,
+                       "the root's latest change does not include this package; "
+                       "rollback-last undoes only the latest change of the root",
+                       wanted);
+    else if (code == APKG_NOT_FOUND && error && !*error && !applicable)
+        code = ak_fail(error, code,
+                       "this root keeps no change that can be rolled back", wanted);
     if (code && error && !*error)
         code = ak_fail(error, code, "latest package rollback is unavailable, ambiguous or invalid", wanted);
     return code;
