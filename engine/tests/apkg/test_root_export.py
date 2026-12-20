@@ -134,3 +134,19 @@ class RootExport(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class SystemRootExport(unittest.TestCase):
+    def test_a_system_package_is_left_to_the_copied_files(self):
+        import test_system_packages as sp
+        with tempfile.TemporaryDirectory() as d:
+            root, c = sp.system_root(d)
+            sp.apply(self, c, sp.system([sp.folder('C'), sp.payload('C/Tool', 'tool-1')]))
+            lib.apkg_close(c)
+            self.assertEqual(json.loads((root / '.apkg/state').read_bytes())['body'].get('layout'), '2')
+            home = Path(d) / 'Other' / '.apkg'
+            home.parent.mkdir()
+            r = cli('root-export', root, home, home / 'state')
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn('exported objects=0', r.stdout)
+            self.assertTrue((home / 'state').is_file())

@@ -104,7 +104,9 @@ leaves the cut-off journal's drawer unused. Nothing of the user's is lost
 volume (or a drawer that becomes one), what that volume needs to set the
 root up again: `HOME/roots/<root_id>` with the binding, the sources and the
 store objects of every file the installed packages list, and the root's
-state to `STATE`. It runs under the root's mutation lock, so the state, the
+state to `STATE`. System packages are left out of the objects: their files
+are the system itself, which the other volume gets as files (an installer
+copies them), and `apkg verify` checks them there. It runs under the root's mutation lock, so the state, the
 sources and the objects are of one generation, and changes nothing in the
 root. Each object is checked against its digest as it is copied; its bytes
 come from the store, or, when the store does not hold them (after `prune`,

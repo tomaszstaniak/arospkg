@@ -4,7 +4,8 @@
  * root-export (docs/fusion/layout.md): what another volume needs to set a
  * root of layout 2 up again, written into the data home of that volume:
  * the root's state, its binding, its sources, and the store objects of the
- * files its installed packages list, each checked against its digest. The
+ * files its installed packages list, each checked against its digest
+ * (system packages excepted: their files are the system, copied as files). The
  * bytes of an object come from the root's store, or, when the store does
  * not hold them (a pruned or lost store), from the installed file if that
  * still has the digest. Nothing of the root's own use goes along: no
@@ -194,6 +195,12 @@ static apkg_status export_objects(apkg_ctx *c, const apkg_snapshot *s,
             code = APKG_INVALID;
             break;
         }
+        /* A system package's files are the system itself, which the other
+         * volume gets as files (an installer copies it); its state records
+         * them, and verify checks them there. Only the packages in drawers
+         * of their own are set up again from objects. */
+        if (ak_equal(&j, ak_member(&j, body, "kind"), "system"))
+            continue;
         for (size_t f = (size_t)files + 1; f < j.tokens[files].next && !code;
              f = j.tokens[f].next) {
             char sha[65], rel[AK_PATH], from[AK_PATH], to[AK_PATH], drawer[AK_PATH];

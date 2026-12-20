@@ -131,7 +131,8 @@ const apkg_root_view *apkg_snapshot_root(const apkg_snapshot *);
 void apkg_snapshot_free(apkg_snapshot *);
 /* Writes into HOME (the data home of another volume, VOL/.apkg) what that
  * volume needs to set this root up again: HOME/roots/<root_id> with the
- * binding, the sources and the store objects of the installed files, each
+ * binding, the sources and the store objects of the installed files of
+ * packages other than system packages, each
  * checked against its digest (from the store, else from the installed
  * file), and the root's state to STATE. No history, journal, archive,
  * cache or identity record. Layout 2 only; the root is not changed. */
