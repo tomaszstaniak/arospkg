@@ -91,6 +91,40 @@ unsupported before it reads or writes anything, and it never looks for a
 journal in the home. The anchor's `.apkg` without `state` is an invalid root
 to it, which it also refuses to change.
 
+One case is not refused: an initialization of a root other than the
+anchor that was cut off before its commit leaves a journal in the home but
+no `ROOT/.apkg` yet. An earlier engine then sees a drawer without a root and
+initializes it in the earlier layout; this engine accepts that root and
+leaves the cut-off journal's drawer unused. Nothing of the user's is lost
+(an initialization places no files).
+
+## Setting a root up on another volume
+
+`apkg root-export ROOT HOME STATE` writes into `HOME`, the home of another
+volume (or a drawer that becomes one), what that volume needs to set the
+root up again: `HOME/roots/<root_id>` with the binding, the sources and the
+store objects of every file the installed packages list, and the root's
+state to `STATE`. It runs under the root's mutation lock, so the state, the
+sources and the objects are of one generation, and changes nothing in the
+root. Each object is checked against its digest as it is copied; its bytes
+come from the store, or, when the store does not hold them (after `prune`,
+or a lost store), from the installed file if that still has the digest. A
+file with neither is named, and nothing is left behind (the drawer is made
+as `roots/.export.<root_id>` and named only when whole; the state comes
+last). Not exported: history, journal, drafts, archives, PkgManager's cache
+and the identity record. A root with an interrupted change (status 9), a
+copy not yet renewed (8), a root of the earlier layout (2) and a destination
+that already holds the root (14) are refused.
+
+On the other volume the roots are then renewed (`apkg root-renew ROOT
+--if-copied`: without an identity record they get identities of their own)
+and the packages are rebuilt from the objects with `apkg repair ROOT --all
+--yes`, which repairs every package the committed state lists, one after
+another, and stops at the first it cannot repair; `apkg verify ROOT --all
+[--strict]` checks them all. The Distribution Kit uses this when a system
+installed from its ISO is itself used to install another disk
+(aros-snapshots, `System/apkg/Prepare-Target`).
+
 ## Kept apart from packages
 
 `.apkg` at a root's top is never package content (schema.c refuses package

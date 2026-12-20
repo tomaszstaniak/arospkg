@@ -113,6 +113,72 @@ static int approve_all(void *user, const apkg_plan *plan, const char *text) {
     puts(text);
     return 1;
 }
+/* verify|repair ROOT --all: the names come from the root's committed state. */
+static apkg_status all_packages(const char *root, int verify, int strict,
+                                apkg_error **error) {
+    apkg_open_options o = {0};
+    apkg_ctx *c = NULL;
+    apkg_snapshot *s = NULL;
+    char **names = NULL;
+    uint64_t count = 0, done = 0, failed = 0;
+    apkg_status code;
+    o.contract_version = APKG_CONTRACT_VERSION;
+    o.struct_size = sizeof o;
+    ak_client_store(&o, NULL);
+    o.root.data = root;
+    o.root.size = strlen(root);
+    o.mode = APKG_READ;
+    code = apkg_open(&o, &c, error);
+    if (!code)
+        code = apkg_snapshot_read(c, &s, error);
+    if (!code) {
+        count = apkg_snapshot_installed_count(s);
+        names = calloc(count ? count : 1, sizeof *names);
+        if (!names)
+            code = APKG_NOMEM;
+        for (uint64_t i = 0; i < count && !code; i++) {
+            const apkg_installed_view *v = NULL;
+            code = apkg_snapshot_installed_at(s, i, &v, error);
+            if (!code && !(names[i] = ak_copy(v->name.value.data, v->name.value.size)))
+                code = APKG_NOMEM;
+        }
+    }
+    apkg_snapshot_free(s);
+    apkg_close(c);
+    for (uint64_t i = 0; i < count && !code; i++) {
+        if (verify) {
+            char *text = NULL;
+            apkg_verify_summary sum;
+            code = apkg_client_verify_summary(root, names[i], NULL, &text, &sum, error);
+            if (!code) {
+                puts(text);
+                if (strict && (sum.changed || sum.missing))
+                    ++failed;
+            }
+            apkg_client_text_free(text);
+        } else {
+            apkg_result *r = NULL;
+            printf("repair %s\n", names[i]);
+            code = apkg_client_apply(APKG_CLIENT_REPAIR, root, names[i], NULL,
+                                     approve_all, NULL, NULL, &r, error);
+            apkg_result_free(r);
+        }
+        if (!code)
+            ++done;
+    }
+    if (verify)
+        printf("verified=%llu failed=%llu packages=%llu\n", (unsigned long long)done,
+               (unsigned long long)failed, (unsigned long long)count);
+    else
+        printf("repaired=%llu packages=%llu\n", (unsigned long long)done,
+               (unsigned long long)count);
+    if (!code && failed)
+        code = ak_fail(error, APKG_CONFLICT, "files do not match their packages", root);
+    for (uint64_t i = 0; i < count && names; i++)
+        free(names[i]);
+    free(names);
+    return code;
+}
 #ifdef APKG_UNPACK
 int ak_unpack_author_archive(const char *, const char *, char[160]);
 #endif
@@ -303,13 +369,15 @@ static int apkg_main(int argc, char **argv) {
             "Installed packages:\n"
             "  list|show ROOT [MATCH]\n"
             "  info ROOT NAME [FIELD]\n"
-            "  verify ROOT NAME [--strict]\n"
+            "  verify ROOT NAME|--all [--strict]\n"
             "  remove|repair ROOT NAME [--yes | --confirm DIGEST]\n"
+            "  repair ROOT --all --yes\n"
             "  rollback ROOT HISTORY\n"
             "  rollback-last ROOT NAME|-\n"
             "  inspect ROOT\n"
             "  recover ROOT\n"
             "  prune ROOT\n"
+            "  root-export ROOT HOME STATE\n"
             "  flush PATH\n"
             "\n"
             "Software sources:\n"
@@ -1090,6 +1158,25 @@ static int apkg_main(int argc, char **argv) {
                    : APKG_OK;
         goto done;
     }
+    if ((!strcmp(argv[1], "verify") || !strcmp(argv[1], "repair")) && argc >= 4 &&
+        !strcmp(argv[3], "--all")) {
+        /* Every installed package, named by the committed state (not by any
+         * text meant for people): verify --all [--strict], repair --all
+         * --yes. Repair stops at the first package it cannot repair. */
+        int verify = !strcmp(argv[1], "verify"), strict = 0, yes = 0;
+        for (int i = 4; i < argc; i++) {
+            if (verify && !strict && !strcmp(argv[i], "--strict"))
+                strict = 1;
+            else if (!verify && !yes && !strcmp(argv[i], "--yes"))
+                yes = 1;
+            else
+                goto done;
+        }
+        if (!verify && !yes)
+            goto done;
+        code = all_packages(argv[2], verify, strict, &e);
+        goto done;
+    }
     if (!strcmp(argv[1], "verify")) {
         /* --strict: a changed or missing file is a failure (scripts); an
          * edited configuration file is not. */
@@ -1230,6 +1317,20 @@ static int apkg_main(int argc, char **argv) {
         code = apkg_store_prune(c, &files, &bytes, &e);
         if (!code)
             printf("pruned files=%llu bytes=%llu\n", (unsigned long long)files,
+                   (unsigned long long)bytes);
+        goto done;
+    }
+    if (!strcmp(argv[1], "root-export")) {
+        /* root-export ROOT HOME STATE: what another volume needs to set this
+         * root up again (apkg_root_export). */
+        uint64_t objects = 0, bytes = 0;
+        if (argc != 5) {
+            code = APKG_INVALID;
+            goto done;
+        }
+        code = apkg_root_export(c, argv[3], argv[4], &objects, &bytes, &e);
+        if (!code)
+            printf("exported objects=%llu bytes=%llu\n", (unsigned long long)objects,
                    (unsigned long long)bytes);
         goto done;
     }

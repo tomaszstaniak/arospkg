@@ -129,6 +129,14 @@ typedef struct {
 apkg_status apkg_snapshot_read(apkg_ctx *, apkg_snapshot **, apkg_error **);
 const apkg_root_view *apkg_snapshot_root(const apkg_snapshot *);
 void apkg_snapshot_free(apkg_snapshot *);
+/* Writes into HOME (the data home of another volume, VOL/.apkg) what that
+ * volume needs to set this root up again: HOME/roots/<root_id> with the
+ * binding, the sources and the store objects of the installed files, each
+ * checked against its digest (from the store, else from the installed
+ * file), and the root's state to STATE. No history, journal, archive,
+ * cache or identity record. Layout 2 only; the root is not changed. */
+apkg_status apkg_root_export(apkg_ctx *, const char *home, const char *state_out,
+                             uint64_t *objects, uint64_t *bytes, apkg_error **);
 
 typedef enum {
     APKG_REASON_UNKNOWN = 0,

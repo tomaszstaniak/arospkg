@@ -303,6 +303,9 @@ typedef struct {
     char adopt[AK_PATH];      /* a drawer to move to <id> before a change */
 } ak_layout;
 apkg_status ak_layout_resolve(const char *root, ak_layout *);
+/* export.c: root-export; caller holds the mutation lock. */
+apkg_status ak_root_export(apkg_ctx *, const char *home, const char *state_out,
+                           uint64_t *objects, uint64_t *bytes, apkg_error **);
 apkg_status ak_layout_ensure(ak_layout *, const char *id);
 int ak_layout_path(const ak_layout *, const char *leaf, char out[AK_PATH]);
 int ak_layout_history(const ak_layout *, char dir[AK_PATH], char prefix[AK_PATH]);

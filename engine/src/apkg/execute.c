@@ -1031,6 +1031,29 @@ apkg_status apkg_store_prune(apkg_ctx *c, uint64_t *files, uint64_t *bytes,
                 c->root);
     return code;
 }
+/* root-export ROOT HOME STATE (export.c) under the root's mutation lock, so
+ * that the state, the sources and the objects are of one generation. */
+apkg_status apkg_root_export(apkg_ctx *c, const char *home, const char *state_out,
+                             uint64_t *objects, uint64_t *bytes, apkg_error **e) {
+    mutation_lock lock;
+    apkg_status code;
+    int l;
+    if (e)
+        *e = NULL;
+    *objects = *bytes = 0;
+    if (!c || !home || !state_out)
+        return APKG_INVALID;
+    if (c->mode != APKG_WRITE)
+        return APKG_POLICY;
+    if (!ak_physical(c->anchor, &c->binding))
+        return APKG_STALE;
+    l = lock_take(c, &lock);
+    if (l)
+        return lock_refusal(c, l, e);
+    code = ak_root_export(c, home, state_out, objects, bytes, e);
+    lock_drop(&lock);
+    return code;
+}
 static int emit(const apkg_observer *o, apkg_result *r, uint64_t *seq,
                 apkg_phase phase, int cancellable, const char *subject) {
     apkg_event ev = {0};
