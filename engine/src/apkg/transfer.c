@@ -330,7 +330,9 @@ apkg_status apkg_channel_fetch(apkg_ctx *ctx, const apkg_channel *channel,
     *out = actual;
     actual = NULL;
     code = APKG_OK;
-done:
+done:;
+    /* The reason a write failed, before the cleanup below changes errno. */
+    int failure = errno;
     if (fd >= 0)
         close(fd);
     if (*temp && !published)
@@ -339,7 +341,11 @@ done:
     apkg_package_free(actual);
     apkg_package_free(rechecked);
     if (code && error && !*error)
-        ak_fail(error, code, "selected channel archive refused", "");
+        ak_fail(error, code, "selected channel archive refused",
+                code == APKG_IO && failure == ENOSPC
+                    ? "too little free space on the volume for the package's "
+                      "archive; nothing was changed"
+                    : "");
     return code;
 }
 
