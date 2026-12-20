@@ -176,7 +176,7 @@ static void explain(void)
     CHECK(pm_explain(APKG_UNSUPPORTED, "this root is the running system; its system files are placed one by one",
                      "SYS:", "SYS:Packages", what, sizeof what, todo, sizeof todo) == PM_RESTART_SYSTEM);
     CHECK(!strncmp(what, "this root is the running system", 31) && strstr(what, ": SYS:"));
-    CHECK(strstr(todo, "needs a restart") != NULL);
+    CHECK(strstr(todo, "S:apkg-update-system") != NULL);
     CHECK(pm_explain(APKG_BUSY, "in use; close what uses it and repeat the operation", "Libs/x.library", "SYS:Packages",
                      what, sizeof what, todo, sizeof todo) == PM_RESTART_CLOSE);
     CHECK(pm_explain(APKG_BUSY, "in use, so the update could not finish", "x", "SYS:Packages",
