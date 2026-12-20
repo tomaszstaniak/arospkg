@@ -7,15 +7,15 @@ an HTTPS address that keeps returning the same bytes, and, for the last
 step, Git and the GitHub CLI (`gh`).
 
 **Download**
-[apkg-pack-0.3.0-rc2.pyz](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-pack-v0.3.0-rc2/apkg-pack-0.3.0-rc2.pyz).
+[apkg-pack-0.3.0.pyz](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-pack-v0.3.0/apkg-pack-0.3.0.pyz).
 
 **Do**
 
 ```sh
-python3 apkg-pack-0.3.0-rc2.pyz init myapp.zip
-python3 apkg-pack-0.3.0-rc2.pyz check --manifest myapp.arospkg.toml myapp.zip
-python3 apkg-pack-0.3.0-rc2.pyz submit https://example.org/myapp.zip --manifest myapp.arospkg.toml --dry-run
-python3 apkg-pack-0.3.0-rc2.pyz submit https://example.org/myapp.zip --manifest myapp.arospkg.toml --pr
+python3 apkg-pack-0.3.0.pyz init myapp.zip
+python3 apkg-pack-0.3.0.pyz check --manifest myapp.arospkg.toml myapp.zip
+python3 apkg-pack-0.3.0.pyz submit https://example.org/myapp.zip --manifest myapp.arospkg.toml --dry-run
+python3 apkg-pack-0.3.0.pyz submit https://example.org/myapp.zip --manifest myapp.arospkg.toml --pr
 ```
 
 `init` writes `myapp.arospkg.toml` beside the archive and asks for what it cannot read from the
@@ -31,7 +31,7 @@ when a check fails.
 
 ## About this guide
 
-For application authors. This guide uses the public pre-release **apkg-pack 0.3.0-rc2**. A package you submit reaches **apkg 1.0** and, for applications, **arospkg 0.8.x**; see [apkg 1.0 and arospkg 0.8](../../README.md#apkg-10-and-arospkg-08).
+For application authors. This guide uses **apkg-pack 0.3.0**. A package you submit reaches **apkg 1.0** and, for applications, **arospkg 0.8.x**; see [apkg 1.0 and arospkg 0.8](../../README.md#apkg-10-and-arospkg-08).
 
 AROS Packages is the shared package repository of apkg, kept in [arospkg-index](https://github.com/tomaszstaniak/arospkg-index). arospkg 0.8.x reads the catalogue files on its `main` branch; apkg 1.0 reads the signed channel on its `channel` branch, at `https://apkg.cc/packages/<target>`. This guide is for an author who already publishes a ZIP, for example on AROS Archives, Aminet or a GitHub release, and wants apkg to install it. You keep the archive as it is. You write one small manifest beside it, check the two together and submit them.
 
@@ -39,13 +39,13 @@ You do not build anything for apkg 1.0 and you do not run a channel of your own.
 
 You host the ZIP and nothing else. Nobody copies it to another server. apkg 1.0 downloads your ZIP from your address, checks its size and SHA-256, and builds the signed package from it on the user's computer. The catalogue publishes only the signature and a few small files that say which file of your ZIP goes where. If the bytes at your address change or disappear, apkg refuses to install that version and says why.
 
-You need Python 3.11 or later and [apkg-pack 0.3.0-rc2](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-pack-v0.3.0-rc2/apkg-pack-0.3.0-rc2.pyz) or newer ([checksums](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-pack-v0.3.0-rc2/SHA256SUMS), [release notes](https://github.com/tomaszstaniak/arospkg/releases/tag/apkg-pack-v0.3.0-rc2)). The release includes a README and two sample manifests. Submitting with `--pr` also needs Git and the GitHub CLI.
+You need Python 3.11 or later and [apkg-pack 0.3.0](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-pack-v0.3.0/apkg-pack-0.3.0.pyz) or newer ([checksums](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-pack-v0.3.0/SHA256SUMS), [release notes](https://github.com/tomaszstaniak/arospkg/releases/tag/apkg-pack-v0.3.0)). The release includes a README and two sample manifests. Submitting with `--pr` also needs Git and the GitHub CLI.
 
 ## 1. Prepare
 
 Upload the archive to an HTTPS address that will always return the same bytes, and keep it there for as long as people may install that version. A new release gets a new file name or a new address. The same ZIP can serve AROS Archives, Aminet and apkg. A ZIP may be up to 1 GiB. An LHA archive works too, up to 64 MiB for apkg 1.0 (arospkg 0.8.8 reads LHA archives up to 256 MiB).
 
-Keep the manifest alongside your project files, outside the archive. Start with [example-app.toml](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-pack-v0.3.0-rc2/example-app.toml) for an application in its own drawer:
+Keep the manifest alongside your project files, outside the archive. Start with [example-app.toml](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-pack-v0.3.0/example-app.toml) for an application in its own drawer:
 
 <!-- validate: none -->
 ```toml
@@ -69,7 +69,7 @@ apkg-pack can also write the manifest for you from the archive: `apkg-pack init 
 
 `license` is optional. Give it when you know it: people see it before they install. A library the program needs from the system goes into `requires_system`; see [requirements](metadata.md#requirements-and-dependencies).
 
-Use [example-system.toml](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-pack-v0.3.0-rc2/example-system.toml) for files installed relative to `SYS:`. The following commands use this example. Substitute your own package ID, paths and archive URL.
+Use [example-system.toml](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-pack-v0.3.0/example-system.toml) for files installed relative to `SYS:`. The following commands use this example. Substitute your own package ID, paths and archive URL.
 
 <!-- validate: none -->
 ```toml
@@ -104,7 +104,7 @@ The check reads the CPU from the programs. It cannot see the ABI, so take it fro
 ## 2. Check
 
 ```text
-python3 apkg-pack-0.3.0-rc2.pyz check --manifest example-system.toml mytool-1.0.x86_64-aros-v1.zip
+python3 apkg-pack-0.3.0.pyz check --manifest example-system.toml mytool-1.0.x86_64-aros-v1.zip
 ```
 
 The check works offline. It prints the archive's size and SHA-256, every problem with a number, where it is and how to fix it, and a preview of where each file will be installed. For an application the paths start with `SYS:Packages/<id>/`. For a system package they are paths on the system volume, such as `SYS:C/` or `SYS:Prefs/Env-Archive/` (`ENVARC:`). `--list` shows every path instead of the first ones.
@@ -116,7 +116,7 @@ Fix what it reports and run it again until it ends with `ok`. A clean check is n
 Look at the submission first. Nothing is written or sent:
 
 ```text
-python3 apkg-pack-0.3.0-rc2.pyz submit https://example.org/mytool-1.0.x86_64-aros-v1.zip --manifest example-system.toml --dry-run
+python3 apkg-pack-0.3.0.pyz submit https://example.org/mytool-1.0.x86_64-aros-v1.zip --manifest example-system.toml --dry-run
 ```
 
 `submit` downloads the archive from the address, checks it against the manifest again, and shows the catalogue entry it would add and the pull request it would open: the branch, the title and the text. A dry run needs Git, nothing else.
@@ -124,7 +124,7 @@ python3 apkg-pack-0.3.0-rc2.pyz submit https://example.org/mytool-1.0.x86_64-aro
 When it looks right, open the pull request:
 
 ```text
-python3 apkg-pack-0.3.0-rc2.pyz submit https://example.org/mytool-1.0.x86_64-aros-v1.zip --manifest example-system.toml --pr
+python3 apkg-pack-0.3.0.pyz submit https://example.org/mytool-1.0.x86_64-aros-v1.zip --manifest example-system.toml --pr
 ```
 
 It uses your GitHub login and a fork when you cannot push to the catalogue. Without the GitHub CLI, attach the dry run's output to an issue instead.

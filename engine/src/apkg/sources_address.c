@@ -378,8 +378,15 @@ static apkg_status discover(const char *address, const char *target,
                        "a repository address is an http:// or https:// URL in printable ASCII",
                        address);
     snprintf(wanted, sizeof wanted, "%s", target);
-    /* An address of one channel, BASE/TARGET, names its repository too. */
-    {
+    /* channels.json at the address itself (a repository, or a channel that
+     * carries its own, as the Distribution Kit writes it); else, for an
+     * address of one channel, BASE/TARGET, at its repository BASE. */
+    progress.unknown_total = 1;
+    progress.total = REPO_MAX;
+    code = ak_http_path(base, "channels.json", url);
+    if (!code)
+        code = ak_http_get(url, REPO_MAX, -1, &bytes, &size, &progress);
+    if (code == APKG_NOT_FOUND) {
         char *slash = strrchr(base, '/');
         if (slash && slash > strstr(base, "://") + 2 && target_like(slash + 1)) {
             if (strcmp(slash + 1, target))
@@ -387,17 +394,14 @@ static apkg_status discover(const char *address, const char *target,
                                "this address is a channel for another platform than this drawer's",
                                slash + 1);
             *slash = 0;
+            code = ak_http_path(base, "channels.json", url);
+            if (!code)
+                code = ak_http_get(url, REPO_MAX, -1, &bytes, &size, &progress);
         }
-    }
-    code = ak_http_path(base, "channels.json", url);
-    if (!code) {
-        progress.unknown_total = 1;
-        progress.total = REPO_MAX;
-        code = ak_http_get(url, REPO_MAX, -1, &bytes, &size, &progress);
     }
     if (code) {
         free(bytes);
-        return ak_fail(e, code == APKG_NOT_FOUND ? APKG_NOT_FOUND : code,
+        return ak_fail(e, code,
                        code == APKG_NOT_FOUND
                            ? "no apkg repository at this address (it has no channels.json)"
                            : "the repository's channels.json could not be downloaded",

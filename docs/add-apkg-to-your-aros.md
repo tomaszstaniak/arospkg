@@ -62,6 +62,22 @@ the cases where Install changes nothing.
 [Create a repository](https://github.com/tomaszstaniak/arospkg-index/blob/main/docs/create-a-repository.md)
 describes the repository and how to add it to `SYS:Packages`.
 
+A repository is added by its address. If its publisher is new to your
+system, first give `SYS:Packages` a trust policy that names both AROS
+Packages and the repository (`policy-combined.json` in that guide).
+`apkg policy` prints the keys it will trust and the command to confirm
+them, with `--confirm` and a long number. Then add the repository:
+
+```text
+apkg policy SYS:Packages RAM:policy-combined.json
+apkg source-add SYS:Packages https://example.org/myrepo --yes
+```
+
+In PkgManager, **Settings > Preferences > Add...** takes the same address
+and shows the repository's name, publisher and platform before
+**Add Source**. Adding a source never grants trust: a repository whose key
+`SYS:Packages` does not trust is refused and nothing changes.
+
 ## 2. Your ISO with apkg already set up
 
 You build the ISO with the AROS Distribution Kit from **your own ISO**
@@ -99,7 +115,9 @@ it to your channel, and users start the new ISO and type
 [publish an update](https://github.com/tomaszstaniak/aros-snapshots/blob/main/docs/publish-an-update.md).
 
 A system set up only with step 1 is not registered: it has no system
-updates through apkg.
+updates through apkg. PkgManager's System Updates window says so: "This
+installation uses apkg for applications only. System updates are managed
+separately."
 
 ## What needs our snapshot or the kit
 

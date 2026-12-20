@@ -84,6 +84,18 @@ class ByAddress(unittest.TestCase):
                 self.assertEqual(added.returncode, 0, added.stdout + added.stderr)
                 self.assertEqual(names(s.root), [['Kit Repo', CHANNEL, url + '/packages']])
 
+    def test_a_kit_repository_is_added_by_its_channel_address(self):
+        # The Distribution Kit writes channels.json into the channel itself.
+        with tempfile.TemporaryDirectory() as d:
+            s, repo = fixture(Path(d))
+            (repo / 'channels.json').unlink()
+            with serve(repo) as (url, _):
+                endpoint = url + '/' + TARGET_V11
+                repository(repo / TARGET_V11, {TARGET_V11: {'endpoint': endpoint, 'id': CHANNEL}}, name='Kit Repo')
+                added = cli('source-add', s.root, endpoint, '--yes')
+                self.assertEqual(added.returncode, 0, added.stdout + added.stderr)
+                self.assertEqual(names(s.root), [['Kit Repo', CHANNEL, endpoint]])
+
     def test_the_old_form_and_a_name_of_ones_own_still_work(self):
         with tempfile.TemporaryDirectory() as d:
             s, repo = fixture(Path(d))

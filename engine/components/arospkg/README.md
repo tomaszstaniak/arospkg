@@ -106,7 +106,8 @@ apkg open soliton
 `apkg self-update --check` checks for a newer stable release and
 `apkg self-update` installs it, for apkg and the PkgManager of the same
 installation. On a system that apkg installed, apkg and PkgManager are
-updated with the system package (PkgManager: **About** > **System Updates...**).
+updated with the system package (PkgManager: **Settings** > **System Updates...**,
+which shows the system's own update source).
 Previous files are kept as `.old`. Versions 0.4.x to 0.6.0 replace only
 apkg: run `apkg self-update` a second time and the new apkg updates
 PkgManager. See [Updating arospkg](docs/self-update.md).

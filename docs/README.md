@@ -29,8 +29,8 @@ Current stable release: **1.0.0**. Start with the guide for your task. Each guid
 
 A package you submit reaches apkg 1.0 and arospkg 0.8.x from the same manifest.
 
-- [Publish an existing archive in AROS Packages](guide/aros-packages.md): a manifest beside a ZIP or LHA you already publish, and system packages, with the pre-release apkg-pack 0.3.0-rc2.
-- [Authoring guide](guide/authoring.md): prepare, validate and submit a package with apkg-pack 0.2.0.
+- [Publish an existing archive in AROS Packages](guide/aros-packages.md): a manifest beside a ZIP or LHA you already publish, and system packages, with apkg-pack 0.3.0.
+- [Authoring guide](guide/authoring.md): prepare, validate and submit a package with apkg-pack 0.3.0.
 - [Metadata reference](guide/metadata.md): every manifest field; fields used only by apkg 1.0 are marked.
 - [Archive layout and testing](guide/packaging.md): package structure, limits and runtime checks.
 - [Test your package before you submit it](https://github.com/tomaszstaniak/arospkg-index/blob/main/docs/test-your-package.md): your own copy of the catalogue, keys and channel.

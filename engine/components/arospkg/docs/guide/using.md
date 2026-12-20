@@ -350,8 +350,9 @@ stable release. `self-update` updates both to that release, keeping the
 previous files as `.old` (or, for arospkg installed as a package, as its
 previous revision). PkgManager has no button of its own for this: on a
 system that apkg installed, apkg and PkgManager come with the system
-package, and **About** > **System Updates...** shows where system updates
-come from. A copy such as `C:apkg` is updated with the installation you
+package, and **Settings** > **System Updates...** shows the system's own
+update source, read from `SYS:` (**About** > **System Updates...** opens
+the same window). A copy such as `C:apkg` is updated with the installation you
 tie it to; apkg asks once, or takes `--drawer` or `--apkg-only`. When the
 latest release has no archive for your machine, `--check` says so and
 nothing changes. [Updating arospkg](../self-update.md) has the details.

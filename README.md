@@ -203,7 +203,7 @@ catalogue. You sign nothing and host only your archive.
 
 - [Publish an existing archive in AROS Packages](docs/guide/aros-packages.md):
   a manifest beside a ZIP or LHA you already publish, and system packages,
-  with apkg-pack 0.3.0-rc2.
+  with apkg-pack 0.3.0.
 - [Publishing guide](docs/guide/authoring.md): describe, check, pack and
   submit a built drawer with apkg-pack.
 - [Test your package before you submit it](https://github.com/tomaszstaniak/arospkg-index/blob/main/docs/test-your-package.md).

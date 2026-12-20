@@ -1,13 +1,13 @@
 ---
 title: "arospkg metadata reference"
 status: reference
-describes: apkg 1.0.0, arospkg 0.8.8, apkg-pack 0.2.0 and 0.3.0-rc2, checked 2026-12-19
+describes: apkg 1.0.0, arospkg 0.8.8, apkg-pack 0.2.0 and 0.3.0, checked 2026-12-20
 audience: index maintainers, application authors, tool writers
 ---
 
 # arospkg metadata reference
 
-Supported fields for the stable arospkg 0.8.8 and its catalogue files (`index-v3.json` and the older index files on the `main` branch of arospkg-index). A few fields and values are used only by apkg 1.0, through AROS Packages: `kind = "system"` and `config`. They are marked where they appear, and apkg-pack 0.3.0-rc2 is the version that checks them. Start with the [publishing guide](authoring.md) for new packages or [archive layout and testing](packaging.md) for existing uploads.
+Supported fields for the stable arospkg 0.8.8 and its catalogue files (`index-v3.json` and the older index files on the `main` branch of arospkg-index). A few fields and values are used only by apkg 1.0, through AROS Packages: `kind = "system"` and `config`. They are marked where they appear, and apkg-pack 0.3.0 is the version that checks them. Start with the [publishing guide](authoring.md) for new packages or [archive layout and testing](packaging.md) for existing uploads.
 
 ## Three files, three writers
 
@@ -224,7 +224,7 @@ note    = "window open after 15 s"       # optional, plain ASCII, at most 159 ch
 
 ### System packages
 
-`kind = "system"` describes files that go into the system itself, not into a drawer of their own. The archive's top level (or the drawer named by `subdir`) stands for the system volume: `C/Foo` is installed as `SYS:C/Foo`. `icon` and `[launch]` are refused. `config` names the files a person may edit. Paths are printable ASCII, at most 32 drawers deep and 4095 bytes; `db` and `.pkg` at the top and names beginning with `.apkg` or `.pkgold` are refused, and so is an archive that installs no file. The 2048-file limit of applications does not apply. What limits a system package is the size of apkg 1.0's records: with its default memory about 28,000 files and drawers fit in one package (ElevenSDK, 13,879 files, is tested). apkg-pack 0.3.0-rc2 and the catalogue's check apply this limit; apkg-pack 0.3.0-rc1 stopped at 8000 files. Programs for another CPU beside the entry's are reported, not refused.
+`kind = "system"` describes files that go into the system itself, not into a drawer of their own. The archive's top level (or the drawer named by `subdir`) stands for the system volume: `C/Foo` is installed as `SYS:C/Foo`. `icon` and `[launch]` are refused. `config` names the files a person may edit. Paths are printable ASCII, at most 32 drawers deep and 4095 bytes; `db` and `.pkg` at the top and names beginning with `.apkg` or `.pkgold` are refused, and so is an archive that installs no file. The 2048-file limit of applications does not apply. What limits a system package is the size of apkg 1.0's records: with its default memory about 28,000 files and drawers fit in one package (ElevenSDK, 13,879 files, is tested). apkg-pack 0.3.0 and the catalogue's check apply this limit; apkg-pack 0.3.0-rc1 stopped at 8000 files. Programs for another CPU beside the entry's are reported, not refused.
 
 Only apkg 1.0 installs a system package, from the AROS Packages channel, which signs it with a separate system key after a maintainer has listed the exact archive in `system-packages.toml` of the catalogue. `mkindex.py` leaves system packages out of `index-v3.json`, `index-v2.json` and `index.json`: apkg 0.8 would unpack one into a drawer. See [Publish an existing archive in AROS Packages](aros-packages.md#system-packages).
 

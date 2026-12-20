@@ -1,6 +1,6 @@
 # Publish your program with apkg-pack
 
-`apkg-pack` turns a built AROS application drawer into a ZIP and prepares its catalogue entry. For application authors. This guide covers the stable **apkg-pack 0.2.0**. Sections that need the public pre-release [apkg-pack 0.3.0-rc2](https://github.com/tomaszstaniak/arospkg/releases/tag/apkg-pack-v0.3.0-rc2) say so and use its file name, `apkg-pack-0.3.0-rc2.pyz`. Packages accepted into the catalogue are published both for apkg 1.0, through AROS Packages, and for arospkg 0.8.x.
+`apkg-pack` turns a built AROS application drawer into a ZIP and prepares its catalogue entry. For application authors. This guide covers **apkg-pack 0.3.0**. Packages accepted into the catalogue are published both for apkg 1.0, through AROS Packages, and for arospkg 0.8.x.
 
 Already publishing a ZIP on AROS Archives, Aminet or a release page? Keep it as it is and follow [Publish an existing archive in AROS Packages](aros-packages.md). That guide also covers system packages.
 
@@ -8,10 +8,10 @@ Your source repository can stay private. Building a package needs no account or 
 
 ## Install
 
-Download [apkg-pack.pyz 0.2.0](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-pack-v0.2.0/apkg-pack.pyz) ([checksums](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-pack-v0.2.0/SHA256SUMS), [release notes](https://github.com/tomaszstaniak/arospkg/releases/tag/apkg-pack-v0.2.0)). Use Python 3.11 or later on macOS, Linux or Windows:
+Download [apkg-pack-0.3.0.pyz](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-pack-v0.3.0/apkg-pack-0.3.0.pyz) ([checksums](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-pack-v0.3.0/SHA256SUMS), [release notes](https://github.com/tomaszstaniak/arospkg/releases/tag/apkg-pack-v0.3.0)). Use Python 3.11 or later on macOS, Linux or Windows:
 
 ```text
-python3 apkg-pack.pyz --version
+python3 apkg-pack-0.3.0.pyz --version
 ```
 
 On Windows, use `py` instead of `python3`. The examples below use `python3` throughout. Only `submit --pr` also needs Git and the GitHub CLI, signed in with `gh auth login`. Checking existing LHA archives needs `lha` (lhasa).
@@ -32,7 +32,7 @@ The [layout guide](packaging.md#1-the-archive) explains icons, paths and archive
 ## 2. Describe the package
 
 ```text
-python3 apkg-pack.pyz init build/MyApp
+python3 apkg-pack-0.3.0.pyz init build/MyApp
 ```
 
 `init` reads the drawer name, the program's `$VER:` string, executable CPU and icon, then asks for the remaining fields. It never guesses the ABI. Enter the ABI from your build configuration, the licence and required system libraries or packages.
@@ -115,9 +115,9 @@ Notes can contain up to 8 lines of 159 characters, using printable ASCII without
 ## 3. Check, build and test
 
 ```text
-python3 apkg-pack.pyz check build/MyApp
-python3 apkg-pack.pyz build build/MyApp --output myapp.zip
-python3 apkg-pack.pyz check myapp.zip
+python3 apkg-pack-0.3.0.pyz check build/MyApp
+python3 apkg-pack-0.3.0.pyz build build/MyApp --output myapp.zip
+python3 apkg-pack-0.3.0.pyz check myapp.zip
 ```
 
 The ZIP contains the drawer, its icon and `.arospkg/manifest.toml`. Empty drawers are preserved; files such as `.DS_Store` are excluded. `check` reports invalid metadata, unsafe paths, missing launch files and CPU mismatches. It cannot determine the ABI from an ELF header or tell whether the application works.
@@ -131,26 +131,25 @@ The ZIP contains the drawer, its icon and `.arospkg/manifest.toml`. Empty drawer
 Upload the ZIP unchanged to [AROS Archives](https://archives.arosworld.org), a GitHub release or another HTTPS host. Use a new download URL for each release where possible. Then submit that URL:
 
 ```text
-python3 apkg-pack.pyz submit <download-url> --pr
+python3 apkg-pack-0.3.0.pyz submit <download-url> --pr
 ```
 
 `submit` downloads the ZIP, reads its embedded manifest and calculates its size and SHA-256. It opens a pull request in [arospkg-index](https://github.com/tomaszstaniak/arospkg-index), using your `gh` login and a fork when needed. Repeating the same submission does not open another pull request. This workflow has been tested on macOS and Linux; `submit --pr` has not been tested on Windows.
 
-To preview an entry without opening a pull request, apkg-pack 0.2.0 needs a local copy of the catalogue:
+To preview an entry without opening a pull request:
 
 ```text
-git clone https://github.com/tomaszstaniak/arospkg-index.git
-python3 apkg-pack.pyz submit <download-url> --index arospkg-index --dry-run
+python3 apkg-pack-0.3.0.pyz submit <download-url> --dry-run
 ```
 
-The dry run only prints the catalogue entry it would add. It writes nothing into the copy and sends nothing. To have the package listed without a pull request, copy that output into an issue in [arospkg-index](https://github.com/tomaszstaniak/arospkg-index/issues). apkg-pack 0.3.0-rc2 needs no local copy: `python3 apkg-pack-0.3.0-rc2.pyz submit <download-url> --dry-run` makes its own read-only clone and also shows the pull request it would open.
+The dry run makes its own read-only copy of the catalogue and prints the catalogue entry it would add and the pull request it would open. It sends nothing. To use a copy you already have, add `--index DIR`. To have the package listed without a pull request, copy that output into an issue in [arospkg-index](https://github.com/tomaszstaniak/arospkg-index/issues). apkg-pack 0.2.0 needs that local copy for a dry run.
 
 ### Screenshots
 
-Screenshots need the pre-release [apkg-pack 0.3.0-rc2](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-pack-v0.3.0-rc2/apkg-pack-0.3.0-rc2.pyz). Add them to the same pull request with `--screenshot`, once per picture, in the order they are to be shown. `--caption` gives each its caption, in the same order:
+Add screenshots to the same pull request with `--screenshot`, once per picture, in the order they are to be shown. `--caption` gives each its caption, in the same order:
 
 ```text
-python3 apkg-pack-0.3.0-rc2.pyz submit <download-url> --pr --screenshot main.png --caption "The main window" --screenshot prefs.png --caption "Settings"
+python3 apkg-pack-0.3.0.pyz submit <download-url> --pr --screenshot main.png --caption "The main window" --screenshot prefs.png --caption "Settings"
 ```
 
 | rule | value |
