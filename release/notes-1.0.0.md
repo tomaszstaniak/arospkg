@@ -37,3 +37,5 @@ arospkg 0.8.8 stays the release for ABIv11 distributions such as AROS One, and f
 - An application that needs a system extension, for example a Zune class, is not installed together with it.
 - Renaming the volume that holds a managed system makes system updates refuse until the old name is back ([renamed volumes](https://github.com/tomaszstaniak/arospkg/blob/main/engine/docs/fusion/system-staging.md#renamed-volumes)).
 - Application archives come from their authors' sites. One that moves or disappears cannot be installed until the catalogue is fixed.
+- PkgManager offers **Roll back** for every installed application, but only the latest change apkg made to the applications can be undone. For any other application it says why it cannot and changes nothing.
+- The history of changes in `SYS:Packages` grows with every operation; there is no automatic clean-up yet.

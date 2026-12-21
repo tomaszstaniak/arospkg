@@ -328,6 +328,9 @@ same window. **Back** returns to the list.
 - **Install** shows the plan in a confirmation window when it changes more
   than the selected package (what it needs, what it replaces). **Upgrade**
   and **Roll back** show their plan first and wait for your confirmation.
+  **Roll back** is offered for every installed package, but it can undo
+  only the latest change apkg made to the applications; for any other
+  package it says why it cannot and changes nothing.
   **Remove** refuses a package another one needs, and says which.
 - **Upgrade all...** lists the packages it will upgrade, with the
   installed and the new version, and those it leaves out, with the
