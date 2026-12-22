@@ -246,7 +246,7 @@ static int prepare(const line *l) {
                 kept++;
             else if (!strncmp(p, "left ", 5)) {
                 if (!left++)
-                    fputs("Not managed any more, but still there and working:\n", stderr);
+                    fputs("Not managed any more; what is there stays as it is:\n", stderr);
                 fprintf(stderr, "  %.*s\n", (int)strcspn(p + 5, "\n"), p + 5);
             }
         }

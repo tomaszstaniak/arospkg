@@ -178,7 +178,7 @@ void pm_takeover_text(const char *report, const char *root, const char *lead, ch
     }
     if (left && k < n) {
         int shown = 0;
-        k += (size_t)snprintf(out + k, n - k, "\n\nNot managed any more, but still there and working:");
+        k += (size_t)snprintf(out + k, n - k, "\n\nNot managed any more; what is there stays as it is:");
         for (p = report; p && *p && k < n; p = strchr(p, '\n') ? strchr(p, '\n') + 1 : NULL)
             if (!strncmp(p, "left ", 5) && shown++ < 8)
                 k += (size_t)snprintf(out + k, n - k, "\n  %.*s", (int)strcspn(p + 5, "\n"), p + 5);
