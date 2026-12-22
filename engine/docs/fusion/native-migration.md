@@ -1,18 +1,66 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 Tomasz Staniak -->
 
-# Native migration: inspection and copy
+# Native migration
 
-`apkg migrate` is the part of migrating a root of the classic client
-(arospkg 0.1 to 0.7.8) that runs on AROS itself. This page covers the first
-half, which is implemented: looking at the classic root and making a checked
-copy of it. Registering the copied packages with the common engine is the
-second half and is not implemented; see [Open](#open).
+`apkg migrate` turns a root of the classic client (arospkg 0.1 to 0.8) into
+one of this engine, on AROS itself. `move` does the whole change and `undo`
+goes back; the Install script of the apkg archive uses them. `check`, `copy`
+and `register` are the single steps for a copy that keeps every file at its
+place and has no signatures.
+
+## Move and undo
+
+```text
+apkg migrate move ROOT --policy FILE [--target T] [--address URL] [--yes]
+apkg migrate undo ROOT
+```
+
+The classic client puts a package's files at `ROOT/<id>/<file>`; a signed
+descriptor names them `<id>/<Drawer>/<file>`. The paths differ, so a signed
+package cannot adopt the classic files in place. `move` therefore builds a new
+root beside the old one, `ROOT.new`, and exchanges the two at the end:
+
+1. The classic root is checked as `check` does. An unfinished transaction, a
+   lock or a pending self-update refuses.
+2. `ROOT.new` is set up with the policy, and the sources of the address (AROS
+   Packages by default) are added. For each installed package the command
+   prints what becomes of it. Without `--yes` it stops here with status 16.
+3. A package a source offers in the same or a newer build is installed from
+   its signed archive. Any other package, and one whose signed build cannot
+   be installed, is copied to its old place and registered without a
+   signature. The package `arospkg` is left out.
+4. The user's files follow. A file the record does not name goes to the same
+   place inside the package's drawer. A changed file replaces the delivered
+   one when it is a setting (`config`), an icon, or the build is the same;
+   otherwise it is put beside it as `<name>.from-0.8`. Drawer icons and
+   everything else at the top of the root are copied. Names outside the
+   engine's path alphabet, links and special files are listed and stay
+   behind in the old root.
+5. The old root is hashed again and must not have changed meanwhile.
+6. Text in `S:`, `SYS:WBStartup` and `ENVARC:` (and in each `--look-in DIR`)
+   that names a drawer of a moved package is listed with the new place.
+   Nothing there is changed.
+7. `ROOT` is renamed to `ROOT.old` and `ROOT.new` to `ROOT`.
+
+Up to step 7 the old root is only read. The command can be repeated after any
+interruption: before the renames it goes on with `ROOT.new`, between them it
+does the second one. If `ROOT.old` exists already, it refuses.
+
+`undo` renames `ROOT` to `ROOT.undone` (`.undone-2` and so on when taken) and
+`ROOT.old` back to `ROOT`, and lists the packages of the new root that hold
+files of the user. It deletes nothing and can be repeated too.
+
+The volume needs room for both roots until the user deletes `ROOT.old`.
+
+Tests: `tests/apkg/test_migrate_move.py`, including a process killed at
+increasing moments until one run completes, and each state between the
+renames.
 
 The [host adapter](legacy-copy.md) remains the rehearsal over signed
 artifacts. The native command needs no artifact, mapping or policy.
 
-## Commands
+## Single steps
 
 ```text
 apkg migrate check ROOT [--json]
@@ -50,7 +98,8 @@ the same plan, preview and confirmation as `apkg adopt-set`: without
 `--confirm` it prints the plan and its digest and returns 16; with the digest
 it commits. Each record must be for the root's target, its drawer must be named
 after the package, and its version must be one the common engine accepts;
-otherwise nothing is registered. Files whose bytes or mode differ from the
+otherwise nothing is registered. Every drawer a recorded file is in becomes a directory of the
+descriptor. Files whose bytes or mode differ from the
 record are kept as the user's; files the record does not name are unowned.
 Recorded dependencies between the migrated packages are kept, so removing a
 needed package is still refused. Recorded conflicts, replacements,
@@ -164,5 +213,5 @@ These need both maintainers and are proposals until agreed:
 - **Sets above 128 packages**: the limit of `apkg_plan_adopt_many` belongs to
   the importer, which has to split or raise it.
 - **The 7,690-entry limit** of the engine's tree reader, above.
-- **Switching a system to the copy**: assigns, `C:apkg` copies listed in
-  `ENVARC:arospkg/copies.json`, and what happens to the original root.
+- **Copies of the classic `apkg`** listed in `ENVARC:arospkg/copies.json`
+  other than `C:apkg` are not replaced by Install.

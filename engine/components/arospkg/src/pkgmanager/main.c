@@ -609,7 +609,7 @@ static void catalogue_read(void)
     if (!strcmp(apps_state, "absent"))
         snprintf(cat_line, sizeof cat_line, "\33bapkg is not set up for applications yet.\33n Choose Settings > Set up AROS Packages.");
     else if (!strcmp(apps_state, "legacy"))
-        snprintf(cat_line, sizeof cat_line, "\33b%s belongs to arospkg 0.8.\33n This PkgManager does not change it.", root);
+        snprintf(cat_line, sizeof cat_line, "\33b%s belongs to arospkg 0.8.\33n To move it to this apkg, run the Install script of the apkg archive.", root);
     else if (!strcmp(apps_state, "pending"))
         snprintf(cat_line, sizeof cat_line, "\33bAn operation on %s did not finish.\33n In a Shell, run: apkg recover %s", root, root);
     else if (!strcmp(apps_state, "invalid"))

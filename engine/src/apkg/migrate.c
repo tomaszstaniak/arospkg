@@ -1,14 +1,16 @@
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 Tomasz Staniak
  *
- * Native first half of migrating an arospkg root: inspect it where it is,
- * and copy it. The original root is only read. Nothing here registers a
- * package with the common engine; the copy keeps the classic registry bytes
- * in .apkg-legacy/db and a record of what was found. */
+ * From a root of the classic client (arospkg 0.8) to one of this engine:
+ * inspect it, copy it, register a copy's packages without a signature, and
+ * "move", which does the whole change and can be undone. The original root
+ * is only read; move renames it at the very end. */
 #define _DARWIN_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #include "internal.h"
+#include "apkg_client.h"
 #include "pkg_fs.h"
+#include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -316,6 +318,8 @@ typedef struct {
     char source[AK_PATH], destination[AK_PATH], selfupdate[AK_PATH];
     const char *envarc, *env;
     int quiescent, json;
+    void (*left_out)(void *, const char *, const char *); /* see mg_walk */
+    void *left_user;
     mg_package *packages;
     size_t count;
 } mg;
@@ -676,6 +680,8 @@ typedef struct {
     mg *m;
     const char *from, *to; /* to == NULL reads only */
     int classify;
+    void (*left_out)(void *, const char *, const char *); /* NULL: refuse */
+    void *left_user;
     struct pkg_sha256 inventory;
     uint64_t files, directories, bytes;
     unsigned dates_lost;
@@ -836,6 +842,11 @@ static apkg_status walk_in(mg_walk *w, const char *rel, unsigned depth,
             code = refuse(w->m, APKG_LIMIT, "path too long", names[i]);
             break;
         }
+        if (w->left_out && !ak_valid_path(sub)) {
+            line(w, 'X', 0, 0, "-", NULL, sub);
+            w->left_out(w->left_user, sub, "its name is not plain ASCII");
+            continue;
+        }
         if (!ak_valid_path(sub)) {
             code = refuse(w->m, APKG_UNSUPPORTED,
                           "a name the common engine cannot represent (only "
@@ -847,6 +858,11 @@ static apkg_status walk_in(mg_walk *w, const char *rel, unsigned depth,
             code = refuse(w->m, APKG_STALE, "an entry vanished while it was read",
                           sub);
             break;
+        }
+        if (w->left_out && !S_ISDIR(st.st_mode) && !S_ISREG(st.st_mode)) {
+            line(w, 'X', 0, 0, "-", NULL, sub);
+            w->left_out(w->left_user, sub, "it is a link or special file");
+            continue;
         }
         if (!S_ISDIR(st.st_mode) && !(S_ISREG(st.st_mode) && st.st_nlink == 1)) {
             code = refuse(w->m, APKG_UNSUPPORTED,
@@ -915,6 +931,8 @@ static apkg_status walk(mg *m, const char *from, const char *to, int classify_,
     char *attributes = NULL, *paths;
     apkg_status code;
     memset(w, 0, sizeof *w);
+    w->left_out = m->left_out;
+    w->left_user = m->left_user;
     w->m = m;
     w->from = from;
     w->to = to;
@@ -1527,13 +1545,16 @@ static const char *launch_text(const mj *object, const char *key) {
     return t ? t : "";
 }
 static apkg_status register_row(mg *m, const char *root, const char *target,
-                                const char *file, ak_buf *rows, FILE *notes) {
+                                const char *file, char **set, size_t nset,
+                                ak_buf *rows, FILE *notes) {
     char path[AK_PATH], drawer[AK_PATH];
     unsigned char *raw = NULL, *app = NULL;
     size_t size = 0, app_size = 0, nneeds = 0;
     mj *record = NULL, *application = NULL;
     mg_package p = {0};
     mg_need needs[MG_RELATIONS];
+    mg_file *paths = NULL;
+    size_t npaths = 0;
     int nomem = 0, parsed;
     const char *wrong;
     const mj *v;
@@ -1610,6 +1631,16 @@ static apkg_status register_row(mg *m, const char *root, const char *target,
                               p.name);
                 goto done;
             }
+            /* "migrate move" registers only the packages no source offers.
+             * A dependency on one of the others stays in the evidence. */
+            int here = 0;
+            for (size_t i = 0; i < nset; i++) {
+                size_t l = strlen(needs[nneeds].name);
+                here |= !strncmp(set[i], needs[nneeds].name, l) &&
+                        !strcmp(set[i] + l, ".json");
+            }
+            if (!here)
+                continue;
             min = strstr(t, " >= ");
             snprintf(needs[nneeds].minimum, sizeof needs[nneeds].minimum, "%s",
                      min ? min + 4 : "");
@@ -1678,20 +1709,51 @@ static apkg_status register_row(mg *m, const char *root, const char *target,
     /* Descriptor. */
     ak_buf_add(&d, "{\"body\":{\"authority\":\"" AK_UNSIGNED_AUTHORITY
                    "\",\"files\":[");
+    /* A descriptor names every drawer its files are in, in path order. */
+    for (size_t i = 0; i < p.nfiles; i++)
+        for (const char *c = p.files[i].path; (c = strchr(c, '/')); c++)
+            npaths++;
+    paths = calloc(p.nfiles + npaths + 1, sizeof *paths);
+    if (!paths) {
+        code = refuse(m, APKG_NOMEM, "out of memory", p.name);
+        goto done;
+    }
+    npaths = 0;
     for (size_t i = 0; i < p.nfiles; i++) {
+        paths[npaths++] = p.files[i];
+        for (const char *c = p.files[i].path; (c = strchr(c, '/')); c++) {
+            char *folder = ak_copy(p.files[i].path,
+                                   (size_t)(c - p.files[i].path));
+            if (!folder) {
+                code = refuse(m, APKG_NOMEM, "out of memory", p.name);
+                goto done;
+            }
+            paths[npaths++].path = folder; /* no sha: a drawer */
+        }
+    }
+    qsort(paths, npaths, sizeof *paths, strcmp_files);
+    for (size_t i = 0, rows_in = 0; i < npaths; i++) {
         struct stat st;
         char full[AK_PATH];
-        unsigned mode = 0644;
-        if (!ak_path(full, drawer, p.files[i].path) && !lstat(full, &st) &&
-            S_ISREG(st.st_mode))
-            mode = (unsigned)(st.st_mode & 0777) | 0400;
-        ak_buf_add(&d, "%s{\"blob\":\"%s\",\"mode\":\"%u\",\"path\":",
-                   i ? "," : "", p.files[i].sha, mode);
-        text(&d, p.files[i].path);
-        ak_buf_add(&d,
-                   ",\"sha256\":\"%s\",\"size\":\"%" PRIu64
-                   "\",\"type\":\"file\"}",
-                   p.files[i].sha, p.files[i].size);
+        int folder = !*paths[i].sha,
+            there = !ak_path(full, drawer, paths[i].path) && !lstat(full, &st);
+        unsigned mode = folder ? 0755 : 0644;
+        if (i && !strcmp(paths[i].path, paths[i - 1].path))
+            continue;
+        if (there && (folder ? S_ISDIR(st.st_mode) : S_ISREG(st.st_mode)))
+            mode = (unsigned)(st.st_mode & 0777) | (folder ? 0500 : 0400);
+        ak_buf_add(&d, "%s{", rows_in++ ? "," : "");
+        if (!folder)
+            ak_buf_add(&d, "\"blob\":\"%s\",", paths[i].sha);
+        ak_buf_add(&d, "\"mode\":\"%u\",\"path\":", mode);
+        text(&d, paths[i].path);
+        if (folder)
+            ak_buf_add(&d, ",\"type\":\"directory\"}");
+        else
+            ak_buf_add(&d,
+                       ",\"sha256\":\"%s\",\"size\":\"%" PRIu64
+                       "\",\"type\":\"file\"}",
+                       paths[i].sha, paths[i].size);
     }
     ak_buf_add(&d, "],\"kind\":\"%s\",\"name\":\"%s\",\"relations\":{"
                    "\"conflicts\":[],\"depends\":[",
@@ -1718,6 +1780,10 @@ static apkg_status register_row(mg *m, const char *root, const char *target,
     ak_buf_add(rows, "%s{\"descriptor\":%s,\"evidence\":%s}",
                rows->size > 30 ? "," : "", d.data, e.data);
 done:
+    for (size_t i = 0; paths && i < npaths; i++)
+        if (!*paths[i].sha)
+            free(paths[i].path);
+    free(paths);
     free(d.data);
     free(e.data);
     free(raw);
@@ -1783,7 +1849,7 @@ int ak_migrate_manifest(const char *root, char *manifest, size_t manifest_size) 
     rows.max = AK_MAX;
     ak_buf_add(&rows, "{\"body\":{\"packages\":[");
     for (size_t i = 0; i < n && !code; i++)
-        code = register_row(m, root, target, names[i], &rows, stderr);
+        code = register_row(m, root, target, names[i], names, n, &rows, stderr);
     if (code)
         goto done;
     ak_buf_add(&rows, "]},\"format\":\"apkg-json-1\",\"requires\":[],"
@@ -1808,11 +1874,821 @@ done:
     free(m);
     return (int)code;
 }
+/* ---- Move: a classic root becomes a root of the common engine. ---- */
+/* The two clients place the same package differently: the classic one at
+ * ROOT/<id>/<file>, the signed descriptor at ROOT/<id>/<Drawer>/<file>. So
+ * nothing is taken over in place. The new root is built beside the old one
+ * as ROOT.new: every package the source offers is installed from its signed
+ * archive, the others are copied and registered without a signature, and the
+ * user's own files follow into the drawers they belong to. Only then do two
+ * renames put it in place: ROOT -> ROOT.old, ROOT.new -> ROOT. The old root is
+ * only read before that and never deleted, so "undo" is the same two renames
+ * backwards. Every step can be repeated: a run that was cut off is continued
+ * by the same command. */
+#define MV_LEFT 64
+typedef struct {
+    mg *m;
+    char next[AK_PATH], old[AK_PATH];
+    const char *policy, *address, *target;
+    const char *look[8]; /* where paths of the old drawers may be written */
+    size_t nlook;
+    int yes;
+    unsigned left, moved, beside, mentions;
+    mg_walk copy; /* the buffer and hash of file_node */
+} mover;
+typedef enum { MV_SIGNED, MV_PRESENT, MV_UNSIGNED, MV_APKG } mv_way;
+typedef struct {
+    mv_way way;
+    char version[256], why[200];
+    uint64_t revision;
+    int same; /* the source offers the very build that is installed */
+} mv_choice;
+
+static int mv_yes(void *user, const apkg_plan *plan, const char *text) {
+    (void)user, (void)plan, (void)text;
+    return 1;
+}
+static void mv_left(void *user, const char *path, const char *why) {
+    mover *v = user;
+    /* Files outside the package drawers' own data are the client's. */
+    if (v->left++ < MV_LEFT)
+        printf("  not carried over: %s (%s)\n", path, why);
+}
+static void mv_quiet(void *user, const char *path, const char *why) {
+    (void)user, (void)path, (void)why;
+}
+static apkg_status mv_fail(mover *v, apkg_status code, apkg_error *e,
+                           const char *what, const char *subject) {
+    char why[AK_PATH];
+    const apkg_error_view *view = e ? apkg_error_get(e) : NULL;
+    snprintf(why, sizeof why, "%s %s%s%.*s", what, subject, view ? ": " : "",
+             view ? (int)view->message.size : 0,
+             view && view->message.data ? view->message.data : "");
+    apkg_error_free(e);
+    return refuse(v->m, code, why, "");
+}
+static int mv_sibling(char *out, const char *root, const char *suffix) {
+    return snprintf(out, AK_PATH, "%s%s", root, suffix) >= AK_PATH;
+}
+static int mv_has(const char *root, const char *leaf) {
+    char path[AK_PATH];
+    return !ak_path(path, root, leaf) && ak_exists(path) == 1;
+}
+static uint64_t mv_revision(int recorded, uint64_t revision) {
+    return recorded && revision ? revision : 1; /* the channel counts from 1 */
+}
+
+/* The installed descriptor of `name` in the new root, parsed; its one drawer
+ * goes to `drawer`. APKG_NOT_FOUND when it is not installed. */
+static apkg_status mv_descriptor(const char *root, const char *name,
+                                 ak_json *j, char drawer[AK_PATH]) {
+    apkg_open_options o = {0};
+    apkg_ctx *c = NULL;
+    apkg_snapshot *s = NULL;
+    apkg_status code;
+    o.contract_version = APKG_CONTRACT_VERSION;
+    o.struct_size = sizeof o;
+    o.mode = APKG_READ;
+    o.root.data = root;
+    o.root.size = strlen(root);
+    code = apkg_open(&o, &c, NULL);
+    if (!code)
+        code = apkg_snapshot_read(c, &s, NULL);
+    if (!code)
+        code = APKG_NOT_FOUND;
+    for (size_t i = 0; s && code == APKG_NOT_FOUND && i < s->nrows; i++) {
+        if (strcmp(s->rows[i].name.value.data, name))
+            continue;
+        int parsed = ak_json_parse(s->records[i], strlen(s->records[i]), j);
+        code = parsed == -2 ? APKG_NOMEM : parsed ? APKG_INVALID : APKG_OK;
+    }
+    apkg_snapshot_free(s);
+    apkg_close(c);
+    if (code || !drawer)
+        return code;
+    *drawer = 0;
+    int files = ak_member(j, ak_member(j, ak_member(j, 0, "descriptor"), "body"),
+                          "files");
+    for (size_t i = files + 1; files >= 0 && i < j->tokens[files].next;
+         i = j->tokens[i].next) {
+        char path[AK_PATH], *slash;
+        if (ak_string(j, ak_member(j, i, "path"), path, sizeof path))
+            continue;
+        slash = strchr(path, '/');
+        if (!slash)
+            continue;
+        *slash = 0;
+        if (*drawer && fold_compare(drawer, path)) {
+            *drawer = 0; /* several drawers: files belong below <id> itself */
+            break;
+        }
+        strcpy(drawer, path);
+    }
+    return APKG_OK;
+}
+/* The descriptor's entry for `path`, in any case; *config: the author marked
+ * it as the user's to change. */
+static int mv_delivered(const ak_json *j, const char *path, int *config) {
+    int files = ak_member(j, ak_member(j, ak_member(j, 0, "descriptor"), "body"),
+                          "files");
+    char own[AK_PATH];
+    for (size_t i = files + 1; files >= 0 && i < j->tokens[files].next;
+         i = j->tokens[i].next)
+        if (!ak_string(j, ak_member(j, i, "path"), own, sizeof own) &&
+            !fold_compare(own, path)) {
+            *config = ak_member(j, i, "config") >= 0;
+            return 1;
+        }
+    return 0;
+}
+static apkg_status mv_drawers(mover *v, const char *root, const char *rel) {
+    char path[AK_PATH], part[AK_PATH];
+    for (const char *slash = strchr(rel, '/'); slash;
+         slash = strchr(slash + 1, '/')) {
+        memcpy(part, rel, (size_t)(slash - rel));
+        part[slash - rel] = 0;
+        if (ak_path(path, root, part) ||
+            (!is_directory(path) && mkdir(path, 0755)))
+            return refuse(v->m, APKG_IO, "cannot create the drawer", part);
+    }
+    return APKG_OK;
+}
+/* One file of the old root to its place below the new one. The new root is
+ * not in use yet, so what is there is replaced. */
+static apkg_status mv_file(mover *v, const char *from, const char *rel) {
+    char to[AK_PATH], fresh[AK_PATH], sha[65], *attributes = NULL;
+    struct stat st;
+    uint64_t size;
+    apkg_status code = mv_drawers(v, v->next, rel);
+    if (code)
+        return code;
+    if (ak_path(to, v->next, rel) || mv_sibling(fresh, to, ".apkg-new") ||
+        lstat(from, &st))
+        return refuse(v->m, APKG_IO, "cannot copy", from);
+    if (ak_exists(fresh) == 1 && unlink(fresh))
+        return refuse(v->m, APKG_IO, "cannot replace", fresh);
+    code = ak_attributes_read(from, (uint64_t)(st.st_mode & 0777), &attributes);
+    if (code)
+        return refuse(v->m, code, "cannot read the Amiga attributes of", from);
+    code = file_node(&v->copy, rel, from, fresh, sha, &size);
+    if (!code)
+        code = finish_node(&v->copy, rel, fresh, &st, attributes);
+    free(attributes);
+    if (!code && pkg_fs_replace(fresh, to))
+        code = refuse(v->m, APKG_IO, "cannot put the file in place", to);
+    return code;
+}
+/* What the user added to or changed in OLD/<id>, below `rel`. */
+static apkg_status mv_personal(mover *v, mg_package *p, const mv_choice *c,
+                               const ak_json *j, const char *drawer,
+                               const char *rel, unsigned depth) {
+    struct {
+        char folder[AK_PATH], sub[AK_PATH], from[AK_PATH], to[AK_PATH],
+            whole[AK_PATH];
+    } *paths = malloc(sizeof *paths); /* not on the stack: this recurses */
+    char **names = NULL, *folder, *sub, *from, *to, *whole;
+    size_t n = 0;
+    apkg_status code;
+    if (!paths)
+        return refuse(v->m, APKG_NOMEM, "out of memory", "");
+    folder = paths->folder;
+    sub = paths->sub;
+    from = paths->from;
+    to = paths->to;
+    whole = paths->whole;
+    if (depth > 32 || snprintf(sub, AK_PATH, "%s%s%s", p->name, *rel ? "/" : "",
+                               rel) >= AK_PATH ||
+        ak_path(folder, v->m->source, sub)) {
+        free(paths);
+        return refuse(v->m, APKG_LIMIT, "path too long", p->name);
+    }
+    code = names_read(folder, &names, &n);
+    if (code)
+        refuse(v->m, code, "cannot list the drawer", sub);
+    for (size_t i = 0; i < n && !code; i++) {
+        struct stat st;
+        if (snprintf(sub, AK_PATH, "%s%s%s", rel, *rel ? "/" : "", names[i]) >=
+                AK_PATH ||
+            ak_path(from, folder, names[i]) ||
+            snprintf(whole, AK_PATH, "%s/%s", p->name, sub) >= AK_PATH) {
+            code = refuse(v->m, APKG_LIMIT, "path too long", names[i]);
+            break;
+        }
+        if (lstat(from, &st)) {
+            code = refuse(v->m, APKG_IO, "cannot read", whole);
+            break;
+        }
+        if (!ak_valid_path(sub) ||
+            (!S_ISDIR(st.st_mode) && !S_ISREG(st.st_mode))) {
+            mv_left(v, whole,
+                    ak_valid_path(sub) ? "it is a link or special file"
+                                       : "its name is not plain ASCII");
+            continue;
+        }
+        if (S_ISDIR(st.st_mode)) {
+            code = mv_personal(v, p, c, j, drawer, sub, depth + 1);
+            continue;
+        }
+        mg_file key, *hit;
+        char sha[65];
+        uint64_t size;
+        int config = 0, delivered, changed;
+        key.path = sub;
+        hit = p->nfiles ? bsearch(&key, p->files, p->nfiles, sizeof key,
+                                  files_order)
+                        : NULL;
+        code = file_node(&v->copy, whole, from, NULL, sha, &size);
+        if (code)
+            break;
+        changed = hit && (hit->size != size || strcmp(hit->sha, sha));
+        if (hit && !changed)
+            continue; /* the package's own file: the new build has its own */
+        if (snprintf(to, AK_PATH, "%s%s%s", drawer, *drawer ? "/" : "", sub) >=
+            AK_PATH) {
+            code = refuse(v->m, APKG_LIMIT, "path too long", sub);
+            break;
+        }
+        delivered = mv_delivered(j, to, &config);
+        /* A changed file takes its place when that is what the change was
+         * made to: the same build, a setting, an icon. In a newer build, or
+         * where the user's file and a new one share a name, it goes beside. */
+        size_t l = strlen(sub);
+        int icon = l > 5 && !fold_compare(sub + l - 5, ".info");
+        int beside = delivered && !config && !icon && !(changed && c->same);
+        if (snprintf(whole, AK_PATH, "%s/%s%s", p->name, to,
+                     beside ? ".from-0.8" : "") >= AK_PATH) {
+            code = refuse(v->m, APKG_LIMIT, "path too long", sub);
+            break;
+        }
+        code = mv_file(v, from, whole);
+        if (!code) {
+            printf("  %s file: %s\n", changed ? "changed" : "own", whole);
+            v->moved++;
+            v->beside += beside;
+        }
+    }
+    names_free(names, n);
+    free(paths);
+    return code;
+}
+/* The drawer icon and everything at the top of the old root that is neither
+ * a package nor the classic client's. */
+static apkg_status mv_top(mover *v, const mv_choice *choices) {
+    static const char *const own[] = {"db", "cache", "tmp", "media"};
+    char **names = NULL, from[AK_PATH], to[AK_PATH];
+    size_t n = 0;
+    apkg_status code = names_read(v->m->source, &names, &n);
+    if (code)
+        refuse(v->m, code, "cannot list the drawer", v->m->source);
+    for (size_t i = 0; i < n && !code; i++) {
+        struct stat st;
+        size_t l = strlen(names[i]);
+        int skip = 0;
+        for (size_t k = 0; k < sizeof own / sizeof *own; k++)
+            skip |= !fold_compare(names[i], own[k]);
+        for (size_t k = 0; k < v->m->count; k++) {
+            const mg_package *p = &v->m->packages[k];
+            size_t pl = strlen(p->name);
+            skip |= !fold_compare(names[i], p->name);
+            /* apkg's own package is not carried over, nor is its icon. */
+            if (choices[k].way == MV_APKG && l == pl + 5 &&
+                fold_prefix(names[i], p->name, pl) &&
+                !fold_compare(names[i] + pl, ".info"))
+                skip = 1;
+        }
+        if (skip)
+            continue;
+        if (ak_path(from, v->m->source, names[i]) || lstat(from, &st)) {
+            code = refuse(v->m, APKG_IO, "cannot read", names[i]);
+            break;
+        }
+        if (!ak_valid_path(names[i]) ||
+            (!S_ISDIR(st.st_mode) && !S_ISREG(st.st_mode))) {
+            mv_left(v, names[i],
+                    ak_valid_path(names[i]) ? "it is a link or special file"
+                                            : "its name is not plain ASCII");
+            continue;
+        }
+        if (S_ISREG(st.st_mode)) {
+            code = mv_file(v, from, names[i]);
+            continue;
+        }
+        char digest[65];
+        mg_walk w;
+        if (ak_path(to, v->next, names[i]) ||
+            (ak_exists(to) == 1 && ak_remove_tree(to)))
+            code = refuse(v->m, APKG_IO, "cannot replace the copy of", names[i]);
+        else {
+            code = walk(v->m, from, to, 0, &w, digest);
+            printf("  own drawer: %s\n", names[i]);
+        }
+    }
+    names_free(names, n);
+    return code;
+}
+
+/* What will become of one package, from the source's kept catalogue. */
+static apkg_status mv_choose(mover *v, const mg_package *p, mv_choice *c) {
+    char *found = NULL, *row;
+    size_t l = strlen(p->name);
+    apkg_error *e = NULL;
+    apkg_status code;
+    memset(c, 0, sizeof *c);
+    if (!strcmp(p->name, "arospkg")) {
+        c->way = MV_APKG;
+        return APKG_OK;
+    }
+    code = apkg_client_source_search(v->next, p->name, 0, &found, &e);
+    if (code)
+        return mv_fail(v, code, e, "cannot read the catalogue for", p->name);
+    c->way = MV_UNSIGNED;
+    strcpy(c->why, "no source offers it");
+    for (row = found; row && *row; row = strchr(row, '\n'), row += row != NULL) {
+        char *tab, *rev, *state, *end = strchr(row, '\n');
+        if (strncmp(row, p->name, l) || row[l] != '\t')
+            continue;
+        if (end)
+            *end = 0;
+        row += l + 1;
+        tab = strchr(row, '\t');
+        if (!tab)
+            break;
+        *tab = 0;
+        state = strchr(tab + 1, '\t');
+        rev = strrchr(row, '-');
+        if (!state || !rev || rev[1] != 'r')
+            break;
+        state++;
+        *rev = 0;
+        c->revision = strtoull(rev + 2, NULL, 10);
+        if (snprintf(c->version, sizeof c->version, "%s", row) >=
+            (int)sizeof c->version)
+            break;
+        int order = ak_version_compare(c->version, p->version);
+        uint64_t had = mv_revision(p->has_revision, p->revision);
+        if (!order)
+            order = c->revision > had ? 1 : c->revision < had ? -1 : 0;
+        c->same = !order;
+        if (!strncmp(state, "current", 7) || !strncmp(state, "upgrade", 7))
+            c->way = MV_PRESENT;
+        else if (strncmp(state, "install", 7))
+            strcpy(c->why, "its source does not offer it for this system");
+        else if (order == -1 || order == 2)
+            strcpy(c->why, "the source has an older build");
+        else
+            c->way = MV_SIGNED;
+        break;
+    }
+    apkg_client_text_free(found);
+    if (c->way == MV_UNSIGNED && mv_descriptor(v->next, p->name, &(ak_json){0},
+                                               NULL) == APKG_OK)
+        c->way = MV_PRESENT; /* registered by an earlier, cut-off run */
+    return APKG_OK;
+}
+static apkg_status mv_unsigned(mover *v, const mg_package *p) {
+    char from[AK_PATH], to[AK_PATH], file[AK_PATH], digest[65];
+    mg_walk w;
+    apkg_status code;
+    if (ak_path(from, v->m->source, p->name) || ak_path(to, v->next, p->name) ||
+        (ak_exists(to) == 1 && ak_remove_tree(to)))
+        return refuse(v->m, APKG_IO, "cannot replace the copy of", p->name);
+    code = walk(v->m, from, to, 0, &w, digest);
+    if (code)
+        return code;
+    if (snprintf(file, sizeof file, MG_ARCHIVE "/db/installed/%s.json",
+                 p->name) >= (int)sizeof file)
+        return refuse(v->m, APKG_LIMIT, "path too long", p->name);
+    if (snprintf(from, sizeof from, "%s/db/installed/%s.json", v->m->source,
+                 p->name) >= (int)sizeof from)
+        return refuse(v->m, APKG_LIMIT, "path too long", p->name);
+    return mv_file(v, from, file);
+}
+
+/* Text that names a program at its old place, such as a line of
+ * S:User-Startup or an icon in WBStartup. Reported, never changed. */
+static void mv_mentions_in(mover *v, const mv_choice *choices, const char *path,
+                           const char *leaf, unsigned depth) {
+    struct stat st;
+    unsigned char *raw = NULL;
+    size_t size = 0;
+    if (stat(path, &st))
+        return;
+    if (S_ISDIR(st.st_mode)) {
+        char **names = NULL, *next = malloc(AK_PATH);
+        size_t n = 0;
+        if (next && depth < 5 && !names_read(path, &names, &n))
+            for (size_t i = 0; i < n; i++) {
+                size_t l = strlen(path);
+                if (snprintf(next, AK_PATH, "%s%s%s", path,
+                             l && path[l - 1] == ':' ? "" : "/",
+                             names[i]) < AK_PATH)
+                    mv_mentions_in(v, choices, next, leaf, depth + 1);
+            }
+        names_free(names, n);
+        free(next);
+        return;
+    }
+    if (!S_ISREG(st.st_mode) || st.st_size > 1048576 ||
+        ak_read(path, &raw, &size, 1048576))
+        return;
+    for (size_t k = 0; k < v->m->count; k++) {
+        const mg_package *p = &v->m->packages[k];
+        char needle[AK_PATH];
+        size_t l;
+        if (choices[k].way == MV_UNSIGNED)
+            continue; /* stays at its path */
+        l = (size_t)snprintf(needle, sizeof needle, "%s/%s", leaf, p->name);
+        for (size_t at = 0; at + l <= size; at++)
+            if (fold_prefix((const char *)raw + at, needle, l) &&
+                (at + l == size || !isalnum(raw[at + l]))) {
+                char drawer[AK_PATH] = "";
+                ak_json j = {0};
+                mv_descriptor(v->next, p->name, &j, drawer);
+                ak_json_free(&j);
+                if (choices[k].way == MV_APKG)
+                    printf("  %s names %s: apkg now comes from its own archive\n",
+                           path, needle);
+                else
+                    printf("  %s names %s: the program is now in %s%s%s\n",
+                           path, needle, needle, *drawer ? "/" : "", drawer);
+                v->mentions++;
+                break;
+            }
+    }
+    free(raw);
+}
+static const char *mv_leaf(const char *root) {
+    const char *leaf = strrchr(root, '/');
+    if (!leaf)
+        leaf = strrchr(root, ':');
+    return leaf ? leaf + 1 : root;
+}
+
+static apkg_status mv_switch(mover *v) {
+    if (rename(v->m->source, v->old))
+        return refuse(v->m, APKG_IO,
+                      "the old drawer cannot be renamed (is a window or a "
+                      "program of it open?); nothing was changed",
+                      v->m->source);
+    if (rename(v->next, v->m->source)) {
+        if (rename(v->old, v->m->source))
+            return refuse(v->m, APKG_RECOVERY_REQUIRED,
+                          "the drawers are renamed only in part; run the same "
+                          "command again to finish",
+                          v->m->source);
+        return refuse(v->m, APKG_IO,
+                      "the new drawer cannot be put in place; nothing was "
+                      "changed",
+                      v->next);
+    }
+    return APKG_OK;
+}
+static apkg_status mv_build(mover *v, const char *digest) {
+    mg *m = v->m;
+    mv_choice *choices = calloc(m->count, sizeof *choices);
+    apkg_error *e = NULL;
+    apkg_result *r = NULL;
+    apkg_status code;
+    unsigned registered = 0;
+    char now[65], path[AK_PATH];
+    mg_walk w;
+    if (!choices)
+        return refuse(m, APKG_NOMEM, "out of memory", "");
+    /* A change of the new root that was cut off is finished first. */
+    if (mv_has(v->next, ".apkg")) {
+        code = apkg_client_apply(APKG_CLIENT_RECOVER, v->next, "", NULL,
+                                 mv_yes, NULL, NULL, &r, &e);
+        apkg_result_free(r);
+        r = NULL;
+        if (code && code != APKG_NOT_FOUND) {
+            code = mv_fail(v, code, e, "cannot finish the interrupted work in",
+                           v->next);
+            goto done;
+        }
+        apkg_error_free(e);
+        e = NULL;
+    }
+    code = apkg_client_packages_setup(v->next, v->target, v->policy, v->address,
+                                      mv_yes, NULL, NULL, &r, &e);
+    apkg_result_free(r);
+    if (code) {
+        code = mv_fail(v, code, e, "cannot set up", v->next);
+        goto done;
+    }
+    printf("Packages of %s:\n", m->source);
+    for (size_t i = 0; i < m->count && !code; i++) {
+        const mg_package *p = &m->packages[i];
+        mv_choice *c = &choices[i];
+        code = mv_choose(v, p, c);
+        if (code)
+            break;
+        printf("  %s %s: ", p->name, p->version);
+        if (c->way == MV_APKG)
+            puts("not carried over, this apkg replaces it");
+        else if (c->way == MV_SIGNED && c->same)
+            puts("installed again from its signed archive");
+        else if (c->way == MV_SIGNED)
+            printf("installed as %s-r%" PRIu64 " from its signed archive\n",
+                   c->version, c->revision);
+        else if (c->way == MV_PRESENT)
+            puts("already in the new drawer");
+        else
+            printf("copied as it is, without updates from now on: %s\n", c->why);
+        if (p->changed || p->unrecorded)
+            printf("    your files: %" PRIu64 " changed, %" PRIu64 " added\n",
+                   p->changed, p->unrecorded);
+    }
+    if (code)
+        goto done;
+    if (!v->yes) {
+        printf("Nothing in %s was changed. The catalogue was read into %s.\n"
+               "To go on, repeat the command with --yes.\n",
+               m->source, v->next);
+        code = APKG_CANCELLED;
+        goto done;
+    }
+    /* What was asked for first: a package installed only for another one is
+     * then usually there already, recorded as such. */
+    for (int pass = 0; pass < 2 && !code; pass++)
+        for (size_t i = 0; i < m->count && !code; i++) {
+            const mg_package *p = &m->packages[i];
+            mv_choice *c = &choices[i];
+            apkg_client_request q = {0};
+            if (c->way != MV_SIGNED ||
+                pass != !strcmp(p->reason, "dependency"))
+                continue;
+            if (mv_descriptor(v->next, p->name, &(ak_json){0}, NULL) == APKG_OK)
+                continue;
+            printf("Installing %s %s\n", p->name, c->version);
+            fflush(stdout);
+            q.contract_version = APKG_CONTRACT_VERSION;
+            q.struct_size = sizeof q;
+            q.action = APKG_CLIENT_SOURCE_INSTALL;
+            q.root = v->next;
+            q.argument = p->name;
+            q.confirm = mv_yes;
+            r = NULL;
+            e = NULL;
+            code = apkg_client_request_apply(&q, &r, &e);
+            apkg_result_free(r);
+            if (code == APKG_NETWORK || code == APKG_CANCELLED ||
+                code == APKG_IO || code == APKG_NOMEM ||
+                code == APKG_RECOVERY_REQUIRED)
+                code = mv_fail(v, code, e, "cannot install", p->name);
+            else if (code) {
+                /* This build will not go in here; the one the user has does. */
+                const apkg_error_view *view = e ? apkg_error_get(e) : NULL;
+                printf("  not possible (%.*s); the installed copy is kept\n",
+                       view ? (int)view->message.size : 7,
+                       view && view->message.data ? view->message.data
+                                                  : "refused");
+                apkg_error_free(e);
+                c->way = MV_UNSIGNED;
+                code = APKG_OK;
+            }
+        }
+    for (size_t i = 0; i < m->count && !code; i++)
+        if (choices[i].way == MV_UNSIGNED) {
+            code = mv_unsigned(v, &m->packages[i]);
+            registered++;
+        }
+    if (!code && registered) {
+        char *manifest = malloc(AK_PATH);
+        code = manifest ? (apkg_status)ak_migrate_manifest(v->next, manifest,
+                                                           AK_PATH)
+                        : APKG_NOMEM;
+        r = NULL;
+        e = NULL;
+        if (!code)
+            code = apkg_client_apply(APKG_CLIENT_ADOPT_SET, v->next, manifest,
+                                     NULL, mv_yes, NULL, NULL, &r, &e);
+        apkg_result_free(r);
+        free(manifest);
+        if (code)
+            code = mv_fail(v, code, e, "cannot register the copied packages in",
+                           v->next);
+    }
+    if (code)
+        goto done;
+    puts("Your files:");
+    v->left = 0;
+    for (size_t i = 0; i < m->count && !code; i++) {
+        ak_json j = {0};
+        char drawer[AK_PATH];
+        if (choices[i].way != MV_SIGNED && choices[i].way != MV_PRESENT)
+            continue;
+        code = mv_descriptor(v->next, m->packages[i].name, &j, drawer);
+        if (code)
+            refuse(m, code, "the package is not in the new drawer",
+                   m->packages[i].name);
+        else if (!ak_equal(&j,
+                           ak_member(&j, ak_member(&j, ak_member(&j, 0,
+                                                                 "descriptor"),
+                                                   "body"),
+                                     "authority"),
+                           AK_UNSIGNED_AUTHORITY)) /* that one is a full copy */
+            code = mv_personal(v, &m->packages[i], &choices[i], &j, drawer, "",
+                               0);
+        ak_json_free(&j);
+    }
+    if (!code)
+        code = mv_top(v, choices);
+    if (code)
+        goto done;
+    if (!v->moved)
+        puts("  none in the package drawers");
+    if (v->left > MV_LEFT)
+        printf("  and %u more not carried over\n", v->left - MV_LEFT);
+    /* The old root must still be what was read. */
+    m->left_out = mv_quiet;
+    code = walk(m, m->source, NULL, 0, &w, now);
+    if (!code && strcmp(now, digest))
+        code = refuse(m, APKG_STALE,
+                      "a program changed files in the old drawer meanwhile; "
+                      "close it and run the same command again",
+                      m->source);
+    if (!code && (ak_path(path, v->next, "") || ak_sync_dir(v->next)))
+        code = refuse(m, APKG_IO, "cannot flush the new drawer", v->next);
+    if (!code) {
+        puts("Paths that changed:");
+        for (size_t i = 0; i < v->nlook; i++)
+            mv_mentions_in(v, choices, v->look[i], mv_leaf(m->source), 0);
+        if (!v->mentions)
+            puts("  no start-up file or icon names a moved program");
+        code = mv_switch(v);
+    }
+done:
+    free(choices);
+    return code;
+}
+static void mv_done(const mover *v) {
+    printf("%s is now managed by this apkg.\n"
+           "The old drawer is kept, unchanged: %s\n"
+           "To go back: apkg migrate undo %s\n",
+           v->m->source, v->old, v->m->source);
+    if (v->beside)
+        puts("Files ending in .from-0.8 are yours; a file of the package has "
+             "their old name now.");
+}
+/* The canonical path of a root that may be renamed away at the moment. */
+static apkg_status mv_root(mover *v, const char *typed) {
+    mg *m = v->m;
+    char parent[AK_PATH], name[AK_PATH];
+    if (!pkg_fs_path_is_link(typed) &&
+        !pkg_fs_canonical_dir(typed, m->source, sizeof m->source))
+        ;
+    else if (snprintf(name, sizeof name, "%s", typed) >= (int)sizeof name ||
+             ak_parent(name, parent) ||
+             pkg_fs_canonical_dir(parent, name, sizeof name) ||
+             ak_path(m->source, name, mv_leaf(typed)))
+        return refuse(m, APKG_NOT_FOUND, "no such physical directory", typed);
+    if (!*mv_leaf(m->source))
+        return refuse(m, APKG_INVALID, "a volume cannot be moved", typed);
+    return mv_sibling(v->next, m->source, ".new") ||
+                   mv_sibling(v->old, m->source, ".old")
+               ? refuse(m, APKG_LIMIT, "path too long", typed)
+               : APKG_OK;
+}
+static apkg_status mv_move(mover *v, const char *typed) {
+    mg *m = v->m;
+    char digest[65];
+    const char *state = "";
+    ak_buf env = {0};
+    mg_walk seen;
+    unsigned long long room = 0, unit = 0;
+    apkg_status code = mv_root(v, typed);
+    if (code)
+        return code;
+    if (ak_exists(m->source) == 0 && mv_has(v->old, "db/installed") &&
+        mv_has(v->next, ".apkg/state")) {
+        if (rename(v->next, m->source))
+            return refuse(m, APKG_IO, "the new drawer cannot be put in place",
+                          v->next);
+        puts("The renaming that was cut off is finished.");
+        mv_done(v);
+        return APKG_OK;
+    }
+    if (mv_has(m->source, ".apkg/state") && mv_has(v->old, "db/installed"))
+        return refuse(m, APKG_POLICY, "this drawer was moved already",
+                      m->source);
+    if (ak_exists(v->old))
+        return refuse(m, APKG_CONFLICT,
+                      "the old drawer would be kept under a name that is "
+                      "taken; rename or delete that one first",
+                      v->old);
+    env.max = 1048576;
+    code = registry_read(m);
+    if (!code)
+        code = environment(m, &env, &state);
+    free(env.data);
+    m->left_out = mv_quiet;
+    m->left_user = v;
+    if (!code)
+        code = walk(m, m->source, NULL, 1, &seen, digest);
+    if (!code && *m->selfupdate)
+        code = refuse(m, APKG_RECOVERY_REQUIRED,
+                      "self-update state of the classic client lies in the "
+                      "root; start that client once to finish or undo it",
+                      m->selfupdate);
+    if (code)
+        return code;
+    if (!pkg_fs_free_bytes(m->source, &room, &unit) && room < 3 * seen.bytes)
+        printf("Note: %llu MB are free on this volume. The new drawer may need "
+               "up to %llu MB beside the old one; if the volume fills up, "
+               "nothing in the old drawer is changed.\n",
+               room >> 20, (3 * (unsigned long long)seen.bytes >> 20) + 1);
+    v->copy.m = m;
+    v->copy.buffer = malloc(MG_CHUNK);
+    code = v->copy.buffer ? mv_build(v, digest)
+                          : refuse(m, APKG_NOMEM, "out of memory", "");
+    free(v->copy.buffer);
+    if (!code)
+        mv_done(v);
+    else if (code != APKG_CANCELLED && code != APKG_RECOVERY_REQUIRED)
+        fprintf(stderr,
+                "%s is unchanged and works as before. What is ready of the new "
+                "drawer stays in %s; the same command goes on from there.\n",
+                m->source, v->next);
+    return code;
+}
+/* Files of the moved root that its packages do not deliver as they are: what
+ * the user would look for after going back. */
+static void mv_changed_since(const char *root) {
+    apkg_open_options o = {0};
+    apkg_ctx *c = NULL;
+    apkg_snapshot *s = NULL;
+    o.contract_version = APKG_CONTRACT_VERSION;
+    o.struct_size = sizeof o;
+    o.mode = APKG_READ;
+    o.root.data = root;
+    o.root.size = strlen(root);
+    if (!apkg_open(&o, &c, NULL) && !apkg_snapshot_read(c, &s, NULL))
+        for (size_t i = 0; i < s->nrows; i++) {
+            apkg_verify_summary sum = {0};
+            char *report = NULL;
+            if (!apkg_client_verify_summary(root, s->rows[i].name.value.data,
+                                            NULL, &report, &sum, NULL) &&
+                sum.changed + sum.edited + sum.unknown)
+                printf("  %s: %" PRIu64 " files of yours\n",
+                       s->rows[i].name.value.data,
+                       sum.changed + sum.edited + sum.unknown);
+            apkg_client_text_free(report);
+        }
+    apkg_snapshot_free(s);
+    apkg_close(c);
+}
+static apkg_status mv_undo(mover *v, const char *typed) {
+    mg *m = v->m;
+    char aside[AK_PATH], suffix[24];
+    unsigned n = 1;
+    apkg_status code = mv_root(v, typed);
+    if (code)
+        return code;
+    if (!mv_has(v->old, "db/installed"))
+        return refuse(m, APKG_NOT_FOUND,
+                      "there is no drawer of arospkg 0.8 to go back to",
+                      v->old);
+    if (ak_exists(m->source) == 0) {
+        if (mv_has(v->next, ".apkg/state"))
+            printf("The new drawer, not put in place yet, stays in %s.\n",
+                   v->next);
+    } else {
+        if (!mv_has(m->source, ".apkg/state") || mv_has(m->source, "db"))
+            return refuse(m, APKG_POLICY,
+                          "this drawer is not one that was moved", m->source);
+        do {
+            snprintf(suffix, sizeof suffix, n > 1 ? ".undone-%u" : ".undone",
+                     n);
+            if (mv_sibling(aside, m->source, suffix))
+                return refuse(m, APKG_LIMIT, "path too long", typed);
+        } while (ak_exists(aside) && n++ < 100);
+        if (rename(m->source, aside))
+            return refuse(m, APKG_IO,
+                          "the drawer cannot be renamed (is a window or a "
+                          "program of it open?); nothing was changed",
+                          m->source);
+        printf("The drawer of this apkg is kept in %s.\n", aside);
+        mv_changed_since(aside);
+    }
+    if (rename(v->old, m->source))
+        return refuse(m, APKG_RECOVERY_REQUIRED,
+                      "the drawers are renamed only in part; run the same "
+                      "command again to finish",
+                      v->old);
+    printf("%s is again the drawer of arospkg 0.8, as it was before the move.\n",
+           m->source);
+    return APKG_OK;
+}
 int ak_migrate_main(int argc, char **argv) {
     static const char usage[] =
-        "Usage: apkg migrate check ROOT [--json]\n"
+        "Usage: apkg migrate move ROOT --policy FILE [--target T] [--address URL] [--yes]\n"
+        "       apkg migrate undo ROOT\n"
+        "       apkg migrate check ROOT [--json]\n"
         "       apkg migrate copy ROOT NEW-DRAWER --quiescent [--json]\n"
-        "Both accept --legacy-envarc DRAWER and --legacy-env DRAWER: copies of "
+        "move turns a drawer of arospkg 0.8 into one of this apkg: it builds "
+        "ROOT.new, with your files, and\nthen exchanges the two; the old drawer "
+        "stays, unchanged, as ROOT.old. undo exchanges them back.\n"
+        "check and copy accept --legacy-envarc DRAWER and --legacy-env DRAWER: copies of "
         "ENVARC:arospkg and ENV:arospkg\n(on AROS the drawers themselves are "
         "read when no copy is named).\n"
         "check reads a root of the classic client and changes nothing. copy "
@@ -1820,7 +2696,8 @@ int ak_migrate_main(int argc, char **argv) {
         "aside inside the copy; the original is only read.\n--quiescent states "
         "that no classic client runs during the copy.\n";
     const char *words[3] = {NULL, NULL, NULL};
-    int nwords = 0, copy, bad = 0;
+    int nwords = 0, copy, moving, bad = 0;
+    mover *v;
     mg *m;
     apkg_status code;
     if (argc == 2 && !strcmp(argv[1], "--help")) {
@@ -1828,10 +2705,32 @@ int ak_migrate_main(int argc, char **argv) {
         return APKG_OK;
     }
     m = calloc(1, sizeof *m);
-    if (!m)
+    v = calloc(1, sizeof *v);
+    if (!m || !v) {
+        free(m);
+        free(v);
         return APKG_NOMEM;
+    }
+    v->m = m;
+#ifdef __AROS__
+    v->look[v->nlook++] = "S:";
+    v->look[v->nlook++] = "SYS:WBStartup";
+    v->look[v->nlook++] = "ENVARC:";
+#endif
+    moving = argc > 1 && (!strcmp(argv[1], "move") || !strcmp(argv[1], "undo"));
     for (int i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "--json"))
+        if (moving && !strcmp(argv[i], "--yes"))
+            v->yes = 1;
+        else if (moving && !strcmp(argv[i], "--policy") && i + 1 < argc)
+            v->policy = argv[++i];
+        else if (moving && !strcmp(argv[i], "--target") && i + 1 < argc)
+            v->target = argv[++i];
+        else if (moving && !strcmp(argv[i], "--address") && i + 1 < argc)
+            v->address = argv[++i];
+        else if (moving && !strcmp(argv[i], "--look-in") && i + 1 < argc &&
+                 v->nlook < sizeof v->look / sizeof *v->look)
+            v->look[v->nlook++] = argv[++i];
+        else if (!strcmp(argv[i], "--json"))
             m->json = 1;
         else if (!strcmp(argv[i], "--quiescent"))
             m->quiescent = 1;
@@ -1845,25 +2744,32 @@ int ak_migrate_main(int argc, char **argv) {
             words[nwords++] = argv[i];
     }
     copy = nwords && !strcmp(words[0], "copy");
-    if (bad || !nwords || (!copy && strcmp(words[0], "check")) ||
-        nwords != (copy ? 3 : 2) || (!copy && m->quiescent)) {
+    if (bad || !nwords || (!copy && !moving && strcmp(words[0], "check")) ||
+        nwords != (copy ? 3 : 2) || (!copy && m->quiescent) ||
+        (moving && m->json) ||
+        (moving && !strcmp(words[0], "move") && !v->policy)) {
         fputs(usage, stderr);
+        free(v);
         free(m);
         return APKG_INVALID;
     }
-    if (copy && !m->quiescent)
+    if (moving)
+        code = !strcmp(words[0], "move") ? mv_move(v, words[1])
+                                         : mv_undo(v, words[1]);
+    else if (copy && !m->quiescent)
         code = refuse(m, APKG_POLICY,
                       "copy needs --quiescent: no classic client (apkg, "
                       "PkgManager) may run while the root is copied",
                       "");
     else
         code = run(m, words[1], copy ? words[2] : NULL);
-    if (code)
+    if (code && code != APKG_CANCELLED)
         fprintf(stderr, "migration refused: %s\n",
                 *m->why ? m->why : "internal error");
     for (size_t i = 0; i < m->count; i++)
         package_free(&m->packages[i]);
     free(m->packages);
+    free(v);
     free(m);
     return (int)code;
 }
