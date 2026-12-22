@@ -12,6 +12,7 @@
 typedef struct {
     struct stat metadata;
     uint64_t st_dev, st_ino;
+    int by_path; /* st_ino names the path: the volume has no object numbers */
 } ak_identity;
 #define AK_PATH 4096
 #define AK_MAX 16777216u
@@ -265,8 +266,8 @@ int ak_sources_valid(const ak_json *, int);
 char *ak_sources_field(const char *sources_array); /* NULL on NOMEM */
 apkg_status ak_sources_delta(const char *before_state, const char *after_state,
                              ak_buf *);
-/* stat/lstat whose st_dev/st_ino name the object across renames and
- * restarts (identity.c); st_ino 0 means the filesystem gives no identity. */
+/* stat/lstat whose st_dev/st_ino name the object across restarts and, unless
+ * by_path is set, across renames (identity.c); st_ino 0: no identity. */
 int ak_stat(const char *, ak_identity *);
 int ak_lstat(const char *, ak_identity *);
 int ak_identity_known(const ak_identity *);

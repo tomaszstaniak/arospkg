@@ -12,6 +12,8 @@ static int change_path(char *out, const char *txn, const char *prefix,
     snprintf(leaf, sizeof leaf, "%s-%zu", prefix, i);
     return ak_path(out, txn, leaf);
 }
+/* The inventory names every file with its hash. The object number, where the
+ * volume has them, also tells an equal tree of someone else from ours. */
 static int tree_matches(apkg_ctx *c, const char *path, const char *expected,
                         uint64_t dev, uint64_t ino) {
     ak_identity st = {0};
@@ -27,13 +29,15 @@ static int tree_matches(apkg_ctx *c, const char *path, const char *expected,
     if (!bad)
         bad =
             strcmp(got, normalized) ||
-            (ino && ((uint64_t)st.st_ino != ino || (uint64_t)st.st_dev != dev));
+            (ino && ((!st.by_path && (uint64_t)st.st_ino != ino) ||
+                     (uint64_t)st.st_dev != dev));
     free(normalized);
     free(got);
     if (status == APKG_NOMEM)
         errno = ENOMEM;
     return bad;
 }
+/* Called after tree_matches; without object numbers it compares the volume. */
 static int new_identity(const char *txn, size_t i, const char *tree,
                         int write) {
     char p[AK_PATH], text[96];
@@ -46,7 +50,7 @@ static int new_identity(const char *txn, size_t i, const char *tree,
         return -1;
     len =
         snprintf(text, sizeof text, "%llu:%llu", (unsigned long long)st.st_dev,
-                 (unsigned long long)st.st_ino);
+                 (unsigned long long)(st.by_path ? 0 : st.st_ino));
     if (write)
         return ak_write(p, text, (size_t)len, 1);
     if (ak_read(p, &bytes, &n, sizeof text))

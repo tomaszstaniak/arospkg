@@ -273,7 +273,7 @@ static int preparation_start(apkg_ctx *c, apkg_result *r, char txn[AK_PATH],
     return 0;
 }
 static int preparation_publish(char txn[AK_PATH], const char *active,
-                               const ak_identity *binding, apkg_result *r) {
+                               ak_identity *binding, apkg_result *r) {
     if (!ak_physical(txn, binding)) {
         errno = ESTALE;
         return -1;
@@ -282,6 +282,9 @@ static int preparation_publish(char txn[AK_PATH], const char *active,
         return -1;
     strcpy(txn, active);
     transaction_record(r, active);
+    /* Named by its path, the drawer has a new name now. */
+    if (binding->by_path && (ak_lstat(txn, binding) || !ak_identity_known(binding)))
+        return -1;
     return 0;
 }
 static int preparation_discard(const char *txn, const ak_identity *binding,
@@ -580,6 +583,10 @@ static int verify_tree(const char *tree, const ak_json *j) {
     }
     return 0;
 }
+/* The tree is recorded before it is moved and checked where it is found. On a
+ * volume without object numbers only the volume can be compared ("dev:0"); a
+ * package's tree is then known by its contents: every caller that finds one
+ * outside the journal's drawer also calls verify_tree. */
 static int tree_identity(const char *txn, const char *tree, int save) {
     char text[128];
     ak_identity st;
@@ -594,7 +601,8 @@ static int tree_identity(const char *txn, const char *tree, int save) {
                  "llu"
                  ":%"
                  "llu",
-                 (unsigned long long)st.st_dev, (unsigned long long)st.st_ino);
+                 (unsigned long long)st.st_dev,
+                 (unsigned long long)(st.by_path ? 0 : st.st_ino));
     if (save)
         return write_in(txn, "tree-id", text, (size_t)len);
     if (read_in_limit(txn, "tree-id", &bytes, &n, 128))
