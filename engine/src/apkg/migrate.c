@@ -2203,6 +2203,24 @@ static apkg_status mv_choose(mover *v, const mg_package *p, mv_choice *c) {
         apkg_error *e = NULL;
         apkg_status code =
             apkg_client_source_search(v->next, "", 0, &v->offered, &e);
+        if (!code && !*v->offered) {
+            /* The search reads kept indexes. A run cut off between the
+             * source's entry and its first index left none: taking that for
+             * an empty catalogue would copy every package without updates. */
+            char *report = NULL;
+            apkg_client_text_free(v->offered);
+            v->offered = NULL;
+            code = apkg_client_source_refresh(v->next, NULL, 0, NULL, &report,
+                                              &e);
+            apkg_client_text_free(report);
+            if (!code)
+                code = apkg_client_source_search(v->next, "", 0, &v->offered,
+                                                 &e);
+            if (!code && !*v->offered)
+                return refuse(v->m, APKG_NOT_FOUND,
+                              "the catalogue of AROS Packages is empty",
+                              v->next);
+        }
         if (code)
             return mv_fail(v, code, e, "cannot read the catalogue in", v->next);
     }
@@ -2440,9 +2458,14 @@ static apkg_status mv_build(mover *v, const char *digest) {
             e = NULL;
             code = apkg_client_request_apply(&q, &r, &e);
             apkg_result_free(r);
-            if (code == APKG_NETWORK || code == APKG_CANCELLED ||
-                code == APKG_IO || code == APKG_NOMEM ||
-                code == APKG_RECOVERY_REQUIRED)
+            /* Only a refusal that a later try would repeat makes the package
+             * a copy without updates. Anything else ends this run; the next
+             * one goes on from here. */
+            if (code && code != APKG_DEPENDENCY && code != APKG_TARGET &&
+                code != APKG_POLICY && code != APKG_CONFLICT &&
+                code != APKG_UNSUPPORTED && code != APKG_NOT_FOUND &&
+                code != APKG_REQUIREMENT && code != APKG_TRUST &&
+                code != APKG_SIGNATURE && code != APKG_LIMIT)
                 code = mv_fail(v, code, e, "cannot install", p->name);
             else if (code) {
                 /* This build will not go in here; the one the user has does. */

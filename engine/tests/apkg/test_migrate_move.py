@@ -18,7 +18,7 @@ from test_source_address import repository
 from test_sources import Sources, cli, policy_two
 
 TARGET_V11 = 'x86_64-aros-v11-native'
-CONFLICT, POLICY, NOT_FOUND, CANCELLED = 14, 17, 5, 16
+CONFLICT, POLICY, NOT_FOUND, CANCELLED, BUSY = 14, 17, 5, 16, 7
 
 
 def sha(data):
@@ -190,6 +190,10 @@ class Move(unittest.TestCase):
                 err = run.communicate()[1]
                 where = self.root if (self.root / 'db').exists() else self.old
                 self.assertEqual(tree(where), before)
+                if run.returncode == BUSY:
+                    # The killed run's curl holds the inherited lock a moment.
+                    time.sleep(0.2)
+                    continue
                 if run.returncode >= 0:  # it came to an end by itself
                     self.assertEqual(run.returncode, 0, err)
                     break
@@ -198,6 +202,18 @@ class Move(unittest.TestCase):
         self.assertEqual(sorted(self.installed()), ['local', 'newer', 'same'])
         self.assertEqual((self.root / 'same/Drawer/scores').read_bytes(), b'100')
         self.assertIn('failed=0', cli('verify', self.root, '--all').stdout)
+
+    def test_cut_off_before_the_first_index_is_not_an_empty_catalogue(self):
+        with serve(self.repo) as (url, _):
+            self.assertEqual(cli(*self.args(url)).returncode, CANCELLED)
+            kept = [p for p in self.d.rglob('*.idx') if '.apkg' in str(p)]
+            self.assertTrue(kept)
+            for index in kept:
+                index.unlink()
+            self.assertEqual(cli('source-search', self.new, 'same').stdout, '')
+            result = self.move(url)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('same 1.0: installed again from its signed archive', result.stdout)
 
     def test_a_lost_network_leaves_the_old_drawer_in_use(self):
         before = tree(self.root)
