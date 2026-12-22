@@ -985,8 +985,9 @@ static apkg_status registry_read(mg *m) {
     if (ak_path(path, m->source, "db/lock.owner") || ak_exists(path))
         return refuse(m, APKG_BUSY,
                       "the classic client holds, or left, its lock "
-                      "(db/lock.owner); let it finish or run its doctor "
-                      "command, then try again",
+                      "(db/lock.owner). Let it finish. If none runs, its "
+                      "last run was cut off: type apkg unlock with that "
+                      "client, then try again",
                       path);
     if (ak_path(path, m->source, "db/transactions"))
         return refuse(m, APKG_LIMIT, "path too long", m->source);

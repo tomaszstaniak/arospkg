@@ -143,7 +143,7 @@ class NativeMigration(unittest.TestCase):
 
     def test_unfinished_classic_work_refuses_before_anything_is_copied(self):
         cases = [
-            (lambda: (self.source / 'db/lock.owner').write_text('x'), 7, 'lock'),
+            (lambda: (self.source / 'db/lock.owner').write_text('x'), 7, 'apkg unlock'),
             (lambda: (self.source / 'db/replace.json').write_text('{}'), 9, 'replace.json'),
             (lambda: (self.source / 'db/transactions/1-mini').mkdir(parents=True), 9, 'db/transactions'),
             (lambda: (self.source / 'cache/self-update.json').write_text('{}'), 9, 'self-update'),
