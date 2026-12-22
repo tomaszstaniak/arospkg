@@ -1893,6 +1893,7 @@ typedef struct {
     const char *look[8]; /* where paths of the old drawers may be written */
     size_t nlook;
     int yes;
+    char *offered; /* what the sources offer, one row for each package */
     unsigned left, moved, beside, mentions;
     mg_walk copy; /* the buffer and hash of file_node */
 } mover;
@@ -2189,39 +2190,47 @@ static apkg_status mv_top(mover *v, const mv_choice *choices) {
 
 /* What will become of one package, from the source's kept catalogue. */
 static apkg_status mv_choose(mover *v, const mg_package *p, mv_choice *c) {
-    char *found = NULL, *row;
+    char *row;
     size_t l = strlen(p->name);
-    apkg_error *e = NULL;
-    apkg_status code;
     memset(c, 0, sizeof *c);
     if (!strcmp(p->name, "arospkg")) {
         c->way = MV_APKG;
         return APKG_OK;
     }
-    code = apkg_client_source_search(v->next, p->name, 0, &found, &e);
-    if (code)
-        return mv_fail(v, code, e, "cannot read the catalogue for", p->name);
+    if (!v->offered) {
+        /* All rows at once: reading the catalogue takes seconds. */
+        apkg_error *e = NULL;
+        apkg_status code =
+            apkg_client_source_search(v->next, "", 0, &v->offered, &e);
+        if (code)
+            return mv_fail(v, code, e, "cannot read the catalogue in", v->next);
+    }
     c->way = MV_UNSIGNED;
     strcpy(c->why, "no source offers it");
-    for (row = found; row && *row; row = strchr(row, '\n'), row += row != NULL) {
-        char *tab, *rev, *state, *end = strchr(row, '\n');
+    for (row = v->offered; row && *row;
+         row = strchr(row, '\n'), row += row != NULL) {
+        char line[1024], *tab, *rev, *state, *end = strchr(row, '\n');
         if (strncmp(row, p->name, l) || row[l] != '\t')
             continue;
-        if (end)
-            *end = 0;
+        /* name, version-rN, source, state, others, summary */
         row += l + 1;
-        tab = strchr(row, '\t');
+        l = end ? (size_t)(end - row) : strlen(row);
+        if (l >= sizeof line)
+            l = sizeof line - 1; /* only the summary is long */
+        memcpy(line, row, l);
+        line[l] = 0;
+        tab = strchr(line, '\t');
         if (!tab)
             break;
         *tab = 0;
         state = strchr(tab + 1, '\t');
-        rev = strrchr(row, '-');
+        rev = strrchr(line, '-');
         if (!state || !rev || rev[1] != 'r')
             break;
         state++;
         *rev = 0;
         c->revision = strtoull(rev + 2, NULL, 10);
-        if (snprintf(c->version, sizeof c->version, "%s", row) >=
+        if (snprintf(c->version, sizeof c->version, "%s", line) >=
             (int)sizeof c->version)
             break;
         int order = ak_version_compare(c->version, p->version);
@@ -2239,7 +2248,6 @@ static apkg_status mv_choose(mover *v, const mg_package *p, mv_choice *c) {
             c->way = MV_SIGNED;
         break;
     }
-    apkg_client_text_free(found);
     if (c->way == MV_UNSIGNED && mv_descriptor(v->next, p->name, &(ak_json){0},
                                                NULL) == APKG_OK)
         c->way = MV_PRESENT; /* registered by an earlier, cut-off run */
@@ -2769,6 +2777,7 @@ int ak_migrate_main(int argc, char **argv) {
     for (size_t i = 0; i < m->count; i++)
         package_free(&m->packages[i]);
     free(m->packages);
+    apkg_client_text_free(v->offered);
     free(v);
     free(m);
     return (int)code;
