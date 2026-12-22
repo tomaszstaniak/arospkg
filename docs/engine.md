@@ -67,7 +67,7 @@ of the PkgManager sources is follow-up work.
 
 | arospkg 0.8 | apkg 1.0 |
 |---|---|
-| `apkg` 0.8 (`src/pkg`) and its registry in `SYS:Packages/db` | `apkg` 1.0 (`engine/src/apkg/main.c`): roots with `.apkg` state, signed packages, transactions and recovery. A root with a 0.8 registry is refused. |
+| `apkg` 0.8 (`src/pkg`) and its registry in `SYS:Packages/db` | `apkg` 1.0 (`engine/src/apkg/main.c`): roots with `.apkg` state, signed packages, transactions and recovery. A root with a 0.8 registry is refused by every command except `apkg migrate move`, which sets up a new root beside it. |
 | The 0.8 index (`index.json`) | Signed channels under trust policies. |
 | Install and upgrade logic in `src/libpkg` | The engine's plans; PkgManager calls the engine through its worker. |
 | No system packages | `aros-base` and other system packages, system update and repair from a boot medium. |

@@ -1923,9 +1923,12 @@ static apkg_status mv_fail(mover *v, apkg_status code, apkg_error *e,
                            const char *what, const char *subject) {
     char why[AK_PATH];
     const apkg_error_view *view = e ? apkg_error_get(e) : NULL;
-    snprintf(why, sizeof why, "%s %s%s%.*s", what, subject, view ? ": " : "",
-             view ? (int)view->message.size : 0,
-             view && view->message.data ? view->message.data : "");
+    if (view && view->message.size)
+        snprintf(why, sizeof why, "%s %s: %.*s", what, subject,
+                 (int)view->message.size, view->message.data);
+    else
+        snprintf(why, sizeof why, "%s %s (status %d)", what, subject,
+                 (int)code);
     apkg_error_free(e);
     return refuse(v->m, code, why, "");
 }

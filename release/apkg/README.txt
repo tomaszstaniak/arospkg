@@ -108,6 +108,10 @@ program, and asks. If you answer y:
   ENVARC: and SYS:WBStartup that name an old place. It does not change
   them; correct them yourself.
 
+This also works when SYS: is a FAT32 volume, as on the Raspberry Pi. FAT
+keeps no protection bits and no file comments; apkg does not report them as
+changed there.
+
 Quit PkgManager and the programs in SYS:Packages before you answer. If the
 move is cut off, by a lost connection or a power cut, run Install again: it
 goes on where it stopped.

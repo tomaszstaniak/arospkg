@@ -96,9 +96,10 @@ Install leaves two kinds of system alone:
   set up: there `C:apkg` belongs to the system and is updated with it, so
   Install does not replace it. It adds PkgManager only if the system has
   none.
-- **A system with arospkg 0.8** (`SYS:Packages/db` exists): Install
-  changes nothing. Keep using arospkg 0.8.8 there. Do not use both on the
-  same `SYS:Packages`.
+- **A system with arospkg 0.8** (`SYS:Packages/db` exists): from apkg 1.1,
+  Install shows what moving the drawer does and asks first. See
+  [Moving from arospkg 0.8](#moving-from-arospkg-08). apkg 1.0.0 changes
+  nothing there. Do not use both on the same `SYS:Packages`.
 
 ## Find and install a program
 
@@ -191,10 +192,28 @@ arospkg 0.8 commands (`apkg install soliton`) are different, and
 - **ABIv11 distributions and the Raspberry Pi:** arospkg 0.8.8 stays the
   release to use. Its `apkg self-update` keeps working, and its catalogue
   in AROS Packages keeps being published. A fix for it is a 0.8.x release.
-- **An existing arospkg 0.8 installation** is not taken over by apkg 1.0.
-  Keep it, or install apkg 1.0 on a system without it.
+- **An existing arospkg 0.8 installation** is moved by apkg 1.1; see below.
+  apkg 1.0.0 does not take it over.
 - **Application authors** submit one manifest; it reaches both
   [apkg 1.0 and arospkg 0.8](https://github.com/tomaszstaniak/arospkg-index#two-catalogues-from-the-same-manifests).
+
+### Moving from arospkg 0.8
+
+apkg 1.1 moves `SYS:Packages` of arospkg 0.8 on AROS x86_64 ABIv1, ABIv11
+distributions and the Raspberry Pi, also when the volume is FAT32. Close
+PkgManager and the programs in `SYS:Packages`, then double-click Install.
+It lists every package before it asks.
+
+- Packages come again from their signed archives. A package that AROS
+  Packages does not offer is copied as it is and gets no updates.
+- Your own and changed files go to the new drawer. When a newer package has
+  a file of the same name, yours is put beside it with `.from-0.8` added.
+- The old drawer stays complete as `SYS:Packages.old`. Until you delete it,
+  `SYS:Tools/PackageManager/Back-to-0.8` puts it back.
+- After a power cut, start Install again. It goes on from where it stopped.
+
+A FAT volume keeps no protection bits and no file comments, so apkg does not
+report them as changed there.
 
 ## For application authors
 
