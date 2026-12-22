@@ -16,7 +16,7 @@ the archives, the test CA, catalogues for managed installs, a "user's"
 PkgManager icon, and the guest scripts with every expected hash written in.
 RUNID prefixes every result file name, so no run overwrites another's.
 """
-import hashlib, json, os, shutil, struct, sys, zipfile
+import hashlib, json, os, shutil, struct, sys, zipfile, zlib
 
 run, rel060, b1, r2, r3, certdir, reldir, stage = sys.argv[1:9]
 here = os.path.dirname(os.path.abspath(__file__))
@@ -107,13 +107,13 @@ open(os.path.join(stage, "idx080.json"), "w").write(catalogue(zr3, top3, "0.8.0"
 
 # A user's PkgManager icon: moved on the desktop and given a tool type of
 # its own, which an update must keep.
-icon = bytearray(open(os.path.join(here, "..", "..", "release", "icons", "PkgManager.info"), "rb").read())
-tail = struct.pack(">L", 8) + struct.pack(">L", 10) + b"DONOTWAIT\0"
-assert icon.endswith(tail), "unexpected PkgManager.info layout"
-icon = icon[:-len(tail)]
-struct.pack_into(">ll", icon, 58, 120, 40)
-tts = [b"DONOTWAIT\0", b"USERSETTING=kept\0"]
-icon += struct.pack(">L", (len(tts) + 1) * 4) + b"".join(struct.pack(">L", len(t)) + t for t in tts)
+icon = open(os.path.join(here, "..", "..", "release", "icons", "PkgManager.info"), "rb").read()
+size = struct.unpack(">L", icon[33:37])[0]
+assert icon[37:41] == b"icOn", "unexpected PkgManager.info layout"
+tags = (icon[41:41 + size] + struct.pack(">LLLL", 0x80001001, 120, 0x80001002, 40)
+        + struct.pack(">L", 0x8000100B) + b"USERSETTING=kept\0")
+icon = (icon[:33] + struct.pack(">L", len(tags)) + b"icOn" + tags
+        + struct.pack(">L", zlib.crc32(b"icOn" + tags)) + icon[45 + size:])
 open(os.path.join(stage, "user.info"), "wb").write(icon)
 
 for z in (z060, zb1):
