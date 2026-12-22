@@ -98,6 +98,20 @@ static int go_ahead(const char *question) {
     puts("Nothing was changed.");
     return 0;
 }
+/* What PkgManager's window calls something, as the Shell does it. */
+static void in_shell_words(char *text, size_t size) {
+    static const char *const words[][2] = {
+        {"Choose Refresh", "Type apkg update"},
+        {"choose Refresh", "type apkg update"},
+        {"in Settings > Preferences", "in PkgManager's Settings > Preferences"}};
+    for (size_t i = 0; i < sizeof words / sizeof *words; i++) {
+        char *at = strstr(text, words[i][0]), rest[500];
+        if (!at)
+            continue;
+        snprintf(rest, sizeof rest, "%s", at + strlen(words[i][0]));
+        snprintf(at, size - (size_t)(at - text), "%s%s", words[i][1], rest);
+    }
+}
 /* The refusal in PkgManager's words, with what to do about it. */
 static int fail(const line *l, apkg_status code, apkg_error *e) {
     char what[500], todo[500] = "", message[300] = "", subject[300] = "";
@@ -107,6 +121,7 @@ static int fail(const line *l, apkg_status code, apkg_error *e) {
         snprintf(subject, sizeof subject, "%.*s", (int)v->subject.size, v->subject.data ? v->subject.data : "");
     }
     pm_explain((int)code, message, subject, l->root, what, sizeof what, todo, sizeof todo);
+    in_shell_words(todo, sizeof todo);
     fprintf(stderr, "%s\n", what);
     if (*todo)
         fprintf(stderr, "%s\n", todo);
