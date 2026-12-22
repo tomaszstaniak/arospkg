@@ -7,13 +7,16 @@
 #   tools/build-apkg.sh test        the engine's host test suites
 #   tools/build-apkg.sh aros-v1     apkg and PkgManager for AROS x86_64 ABIv1
 #                                  (mainline nightlies and snapshots)
+#   tools/build-apkg.sh aros-v11    the same for AROS x86_64 ABIv11
 #   tools/build-apkg.sh raspi       the same for the Raspberry Pi (aarch64 ABIv1)
 #   tools/build-apkg.sh pomaros     apkg and PkgManager for PomAROS (aarch64)
 #
 # aros-v1 needs AROS_V1_TC (the directory holding x86_64-aros-gcc) and
 # AROS_V1_SDK (the Developer drawer of a nightly, or the SDK of a snapshot:
-# aros-pc-x86_64-<date>-<commit>-sdk.tar.xz). raspi needs AROS_V1_SDK of a
-# Pi nightly and AROS_CC/AROS_AR of its clang toolchain. pomaros needs
+# aros-pc-x86_64-<date>-<commit>-sdk.tar.xz). aros-v11 takes the same two
+# variables, naming the ABIv11 GCC and an ABIv11 Developer drawer. raspi
+# needs AROS_V1_SDK of a Pi nightly and AROS_CC/AROS_AR of its clang
+# toolchain. pomaros needs
 # APKG_AROS_SDK (a PomAROS SDK), APKG_AROS_TOOLS (the AROS LLVM cross
 # toolchain: bin/clang and lib/generic) and APKG_AROS_HOST_TOOLS (a
 # collect-aros built for this host); see docs/engine.md.
@@ -23,7 +26,7 @@
 set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 engine=$here/engine
-target=${1:?"usage: $0 host|test|aros-v1|raspi|pomaros"}
+target=${1:?"usage: $0 host|test|aros-v1|aros-v11|raspi|pomaros"}
 case $target in
 host)
     make -s -C "$engine" build/apkg
@@ -39,6 +42,9 @@ test)
     ;;
 aros-v1)
     OUT=${OUT:-$here/build/apkg/x86_64-aros-v1} sh "$engine/tools/build-pkgmanager-mainline.sh"
+    ;;
+aros-v11)
+    AROS_ABI=v11 OUT=${OUT:-$here/build/apkg/x86_64-aros-v11} sh "$engine/tools/build-pkgmanager-mainline.sh"
     ;;
 raspi)
     : "${AROS_CC:?set AROS_CC to the Pi clang wrapper}" "${AROS_AR:?set AROS_AR}"

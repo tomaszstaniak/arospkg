@@ -1,4 +1,4 @@
-; Installs apkg @VERSION@ and PkgManager on AROS x86_64 ABIv1 and adds
+; Installs apkg @VERSION@ and PkgManager on @SYSTEM@ and adds
 ; AROS Packages as the software source of SYS:Packages.
 ;
 ; Double-click the Install icon, or in a Shell:
@@ -11,15 +11,19 @@
 ;                                SYS:Tools/PackageManager/apkg-previous
 ;   system managed by apkg       C:apkg belongs to the system and is left as
 ;                                it is; PkgManager only if the system has none
-;   arospkg 0.8 (SYS:Packages/db) nothing is changed: keep using arospkg 0.8
+;   arospkg 0.8 (SYS:Packages/db) shows what moving SYS:Packages to this apkg
+;                                would do and asks. The old drawer is kept
+;                                as SYS:Packages.old, the old C:apkg as
+;                                SYS:Tools/PackageManager/apkg-0.8, and
+;                                Back-to-0.8 beside it goes back.
 ; Running it again is safe. The Install of a newer archive updates apkg and
 ; PkgManager. What happened is in SYS:Tools/PackageManager/Install.log.
 FailAt 21
 Set dest SYS:Tools/PackageManager
-Set chan 091dcba5ce29888f9f28970319dac1df
+Set chan @CHANNEL@
 Set url @PACKAGES@
-Set target x86_64-aros-v1-native
-Echo "apkg @VERSION@ for AROS x86_64 ABIv1" >T:apkg-install.log
+Set target @TARGET@
+Echo "apkg @VERSION@ for @SYSTEM@" >T:apkg-install.log
 ; What apkg itself prints goes to T:apkg-install-detail: it is shown only
 ; when a step fails and kept at the end of Install.log.
 Echo "" >T:apkg-install-detail
@@ -37,15 +41,48 @@ If NOT EXISTS Config/policy-apps.json
   Quit 10
 EndIf
 
-; arospkg 0.8 keeps its records in SYS:Packages/db. This apkg does not take
-; them over, so nothing is changed.
+; arospkg 0.8 keeps its records in SYS:Packages/db. The second test finds a
+; move that was cut off between its two renames.
+Set move 0
 If EXISTS SYS:Packages/db
-  Echo "SYS:Packages is managed by arospkg 0.8 (SYS:Packages/db exists)." >>T:apkg-install.log
-  Echo "apkg @VERSION@ cannot take over an arospkg 0.8 installation. Nothing was changed." >>T:apkg-install.log
-  Echo "Keep using arospkg 0.8.8. See README.txt." >>T:apkg-install.log
-  Echo "RESULT refused: arospkg 0.8" >>T:apkg-install.log
-  Type T:apkg-install.log
-  Quit 10
+  Set move 1
+EndIf
+If EXISTS SYS:Packages.old/db
+  If NOT EXISTS SYS:Packages/.apkg/state
+    Set move 1
+  EndIf
+EndIf
+Copy >NIL: apkg T:apkg-install-tool CLONE QUIET
+Protect >NIL: T:apkg-install-tool +rwed
+If "$move" EQ "1"
+  Echo "SYS:Packages belongs to arospkg 0.8. This is what moving it to apkg @VERSION@ does:"
+  Echo ""
+  T:apkg-install-tool migrate move SYS:Packages --policy Config/policy-apps.json
+  Set st $RC
+  If $st EQ 16 VAL
+    Echo ""
+    Echo "Quit the PkgManager of arospkg 0.8 and all programs started from SYS:Packages first."
+    Ask "Move SYS:Packages now? (y/N)"
+    If NOT WARN
+      Echo "SYS:Packages was not moved. Nothing was changed; keep using arospkg 0.8," >>T:apkg-install.log
+      Echo "or run Install again." >>T:apkg-install.log
+      Echo "RESULT refused: arospkg 0.8 kept" >>T:apkg-install.log
+      Delete >NIL: T:apkg-install-tool QUIET
+      Type T:apkg-install.log
+      Quit 5
+    EndIf
+    T:apkg-install-tool migrate move SYS:Packages --policy Config/policy-apps.json --yes
+    Set st $RC
+  EndIf
+  If $st GT 0 VAL
+    Echo "SYS:Packages was not moved (apkg status $st); the reason is above." >>T:apkg-install.log
+    Echo "arospkg 0.8 is still in place. Run Install again to go on." >>T:apkg-install.log
+    Echo "RESULT failed: move from arospkg 0.8" >>T:apkg-install.log
+    Delete >NIL: T:apkg-install-tool QUIET
+    Type T:apkg-install.log
+    Quit 10
+  EndIf
+  Echo "Moved SYS:Packages from arospkg 0.8. The old drawer is SYS:Packages.old." >>T:apkg-install.log
 EndIf
 
 Set mode fresh
@@ -65,11 +102,19 @@ If EXISTS C:apkg
   If NOT WARN
     Set known 1
   EndIf
+  Set keep apkg-previous
   If "$known" EQ "0"
-    Echo "C:apkg is arospkg 0.8 or another program. Its version line:" >>T:apkg-install.log
+    Search >NIL: T:apkg-install-version "apkg 0." QUIET
+    If NOT WARN
+      Set known 1
+      Set keep apkg-0.8
+    EndIf
+  EndIf
+  If "$known" EQ "0"
+    Echo "C:apkg is not an apkg this archive knows. Its version line:" >>T:apkg-install.log
     Type >>T:apkg-install.log T:apkg-install-version
     Echo "Nothing was changed. See README.txt." >>T:apkg-install.log
-    Echo "RESULT refused: C:apkg is not apkg 0.9 or later" >>T:apkg-install.log
+    Echo "RESULT refused: C:apkg is another program" >>T:apkg-install.log
     Type T:apkg-install.log
     Quit 10
   EndIf
@@ -92,10 +137,15 @@ If "$mode" EQ "managed"
   Echo "and is updated with the system, so it was not replaced." >>T:apkg-install.log
 Else
   If "$mode" EQ "unmanaged"
-    If NOT EXISTS $dest/apkg-installed
-      If NOT EXISTS $dest/apkg-previous
-        Copy >NIL: C:apkg $dest/apkg-previous CLONE QUIET
-        Echo "The previous C:apkg is kept as $dest/apkg-previous." >>T:apkg-install.log
+    If "$keep" EQ "apkg-0.8"
+      Copy >NIL: C:apkg $dest/apkg-0.8 CLONE QUIET
+      Echo "The C:apkg of arospkg 0.8 is kept as $dest/apkg-0.8." >>T:apkg-install.log
+    Else
+      If NOT EXISTS $dest/apkg-installed
+        If NOT EXISTS $dest/apkg-previous
+          Copy >NIL: C:apkg $dest/apkg-previous CLONE QUIET
+          Echo "The previous C:apkg is kept as $dest/apkg-previous." >>T:apkg-install.log
+        EndIf
       EndIf
     EndIf
   EndIf
@@ -134,10 +184,15 @@ If "$pm" EQ "$dest/PkgManager"
 EndIf
 Copy >NIL: README.txt Config/policy-apps.json $dest CLONE QUIET
 
+If EXISTS SYS:Packages.old/db
+  Copy >NIL: Back-to-0.8 Back-to-0.8.info $dest CLONE QUIET
+  Copy >NIL: apkg $dest/apkg-move CLONE QUIET
+  Protect >NIL: $dest/apkg-move +rwed
+  Echo "To go back to arospkg 0.8: double-click $dest/Back-to-0.8." >>T:apkg-install.log
+EndIf
+
 ; The applications drawer is set up with this archive's apkg, the engine of
 ; the PkgManager installed above (a system's own C:apkg may be older).
-Copy >NIL: apkg T:apkg-install-tool CLONE QUIET
-Protect >NIL: T:apkg-install-tool +rwed
 
 ; The applications drawer SYS:Packages, trusting AROS Packages for
 ; applications only (Config/policy-apps.json grants no system files).

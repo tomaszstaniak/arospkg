@@ -1,7 +1,7 @@
 #!/bin/sh
-# Builds the self-extracting program of the apkg archive for AROS x86_64
-# ABIv1 (release/apkg/sfx/apkg-sfx.c), with the ZIP reader and SHA-256
-# of the engine's source tree.
+# Builds the self-extracting program of the apkg archive
+# (release/apkg/sfx/apkg-sfx.c) for the system of the given compiler and SDK,
+# with the ZIP reader and SHA-256 of the engine's source tree.
 #
 #   build-apkg-sfx.sh <engine-source> <aros-gcc> <sdk> <output>
 #

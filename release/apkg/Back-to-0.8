@@ -1,0 +1,41 @@
+; Goes back from apkg @VERSION@ to arospkg 0.8 after Install moved SYS:Packages.
+; SYS:Packages.old becomes SYS:Packages again, as it was before the move. The
+; drawer of this apkg is kept as SYS:Packages.undone, with everything that was
+; installed or saved in it since. Running it again after a power cut is safe.
+FailAt 21
+Set dest SYS:Tools/PackageManager
+If EXISTS SYS:Packages.old/db
+  Echo "Quit PkgManager and all programs started from SYS:Packages first."
+  Ask "Go back to arospkg 0.8 now? (y/N)"
+  If NOT WARN
+    Echo "Nothing was changed."
+    Quit 5
+  EndIf
+  $dest/apkg-move migrate undo SYS:Packages
+  Set st $RC
+  If $st GT 0 VAL
+    Echo "Not done (apkg status $st); the reason is above."
+    Quit 10
+  EndIf
+Else
+  If NOT EXISTS SYS:Packages/db
+    Echo "There is no drawer of arospkg 0.8 to go back to (SYS:Packages.old)."
+    Quit 10
+  EndIf
+EndIf
+If EXISTS $dest/apkg-0.8
+  If EXISTS SYS:.apkg/state
+    Echo "C:apkg belongs to this system and was left as it is. The apkg of"
+    Echo "arospkg 0.8 is $dest/apkg-0.8."
+  Else
+    Copy >NIL: $dest/apkg-0.8 C:apkg CLONE QUIET
+    Set st $RC
+    If $st GT 0 VAL
+      Echo "Could not copy $dest/apkg-0.8 to C:apkg. Copy it by hand."
+      Quit 10
+    EndIf
+    Delete >NIL: $dest/apkg-installed QUIET
+    Echo "C:apkg is the apkg of arospkg 0.8 again."
+  EndIf
+EndIf
+Echo "Use the PkgManager of arospkg 0.8 from now on, not the one in $dest."

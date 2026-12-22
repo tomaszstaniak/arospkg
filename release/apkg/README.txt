@@ -1,14 +1,12 @@
-apkg @VERSION@ for AROS x86_64 ABIv1
-====================================
+apkg @VERSION@ for @SYSTEM@
+@RULE@
 
 apkg installs, updates and removes software on AROS. PkgManager does the
-same in a window. This archive holds both, for AROS x86_64 ABIv1 (mainline
-AROS on a PC), and sets them up with AROS Packages, the shared catalogue of
-AROS software.
+same in a window. This archive holds both, for @SYSTEM@,
+and sets them up with AROS Packages, the shared catalogue of AROS software.
 
 Built from: @ENGINE@
-Built for: AROS x86_64 ABIv1, mainline nightly from 2026-11-24 or later.
-Not for: ABIv11 distributions (AROS One and others), Raspberry Pi, i386.
+@FOR@
 
 
 Install
@@ -16,11 +14,11 @@ Install
 
 1. Get the files onto AROS. There are two downloads with the same content:
 
-   apkg-@VERSION@-r@REVISION@-aros-x86_64-abiv1-pc.run   for AROS itself: one file
-       that unpacks itself (mainline AROS has no ZIP unpacker). Save it in
+   apkg-@VERSION@-r@REVISION@-@SUFFIX@.run   for AROS itself: one file
+       that unpacks itself. Save it in
        any drawer and, in a Shell there, run it:
 
-         apkg-@VERSION@-r@REVISION@-aros-x86_64-abiv1-pc.run
+         apkg-@VERSION@-r@REVISION@-@SUFFIX@.run
 
        It checks its own checksum, then writes the drawer apkg-@VERSION@
        next to itself (add TO <drawer> to unpack somewhere else). If a
@@ -29,7 +27,7 @@ Install
        then offers to run Install.
        If the Shell says the file is not executable: Protect <file> +e
 
-   apkg-@VERSION@-r@REVISION@-aros-x86_64-abiv1-pc.zip   the same as a ZIP, to unpack
+   apkg-@VERSION@-r@REVISION@-@SUFFIX@.zip   the same as a ZIP, to unpack
        on another computer and copy over, or with an unarchiver you have.
 
 2. Connect AROS to the network. Install adds AROS Packages, which is read
@@ -62,8 +60,8 @@ What Install does depends on the system:
   distribution or a registered    so Install does not replace it. It
   snapshot)                       installs PkgManager only if the system
                                   has none.
-  arospkg 0.8 installed           Nothing is changed (see below).
-  (SYS:Packages/db exists)
+  arospkg 0.8 installed           Shows what moving to this apkg does and
+  (SYS:Packages/db exists)        asks first (see below).
 
 Install.log in SYS:Tools/PackageManager lists what Install did.
 
@@ -91,12 +89,32 @@ with the system (from a newer boot ISO, or from the system's update
 source), not with this archive.
 
 
-arospkg 0.8
------------
+Coming from arospkg 0.8
+-----------------------
 
-apkg @VERSION@ cannot take over an installation of arospkg 0.8 (apkg 0.8.8
-and its PkgManager). Install changes nothing on such a system; keep using
-arospkg 0.8.8. Do not use both on the same SYS:Packages.
+Install finds SYS:Packages of arospkg 0.8, lists what will happen to each
+program, and asks. If you answer y:
+
+- Programs that AROS Packages offers are downloaded again and installed
+  from their signed archives, in the current version. The others are copied
+  as they are and get no updates.
+- Your own files, changed settings and changed icons move into the new
+  drawers. Where a newer version has its own file of that name, yours is
+  beside it with the ending .from-0.8.
+- The old drawer stays complete as SYS:Packages.old. Delete it when you are
+  satisfied; until then you need room for both.
+- Many programs are one drawer deeper than before: SYS:Packages/igame/iGame
+  is now SYS:Packages/igame/iGame/iGame. Install lists the lines in S:,
+  ENVARC: and SYS:WBStartup that name an old place. It does not change
+  them; correct them yourself.
+
+Quit PkgManager and the programs in SYS:Packages before you answer. If the
+move is cut off, by a lost connection or a power cut, run Install again: it
+goes on where it stopped.
+
+To go back, double-click SYS:Tools/PackageManager/Back-to-0.8. It puts the
+old SYS:Packages and the old C:apkg back, and keeps the new drawer as
+SYS:Packages.undone.
 
 
 Known limitations

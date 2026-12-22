@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Builds the standalone archive of apkg and PkgManager for AROS
-x86_64 ABIv1: the two programs, an Install script started from Wanderer or
+"""Builds the standalone archive of apkg and PkgManager for one AROS
+system (--target): the two programs, an Install script started from Wanderer or
 a Shell, the trust policy of AROS Packages for applications, a README and
 the licences.
 
@@ -15,7 +15,7 @@ from (its commit, the licences of its third-party parts); --policy and
 arospkg-index, checked here against the ids AROS Packages is known by.
 
 Writes OUT/<name>.zip (name after docs/platform/release-naming of the
-project: apkg-<version>-r<revision>-aros-x86_64-abiv1-pc), OUT/SHA256SUMS
+project, for example apkg-<version>-r<revision>-aros-x86_64-abiv1-pc), OUT/SHA256SUMS
 and OUT/BUILD.json. The ZIP is the same byte for byte for the same inputs:
 entries in name order, all dated --date (default: the engine commit's
 time).
@@ -24,11 +24,26 @@ import argparse, hashlib, json, os, re, struct, subprocess, sys, time, zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
-TARGET = 'x86_64-aros-v1-native'
 # AROS Packages, as aros-snapshots scripts/make-distribution.py knows it.
 APPS_AUTHORITY = 'fe83988c3db200517210a82e2ff40055'
 SYSTEM_AUTHORITY = '7321350c9d455e36f08f2ee464247a04'
-CHANNEL = '091dcba5ce29888f9f28970319dac1df'
+# target: channel, name of the system, release suffix, what it is built for
+TARGETS = {
+    'x86_64-aros-v1-native': (
+        '091dcba5ce29888f9f28970319dac1df', 'AROS x86_64 ABIv1', 'aros-x86_64-abiv1-pc',
+        'Built for: AROS x86_64 ABIv1 (mainline AROS on a PC), nightly from\n'
+        '2026-11-24 or later.\n'
+        'Not for: ABIv11 distributions (AROS One and others), Raspberry Pi, i386.'),
+    'x86_64-aros-v11-native': (
+        '1ad43a220c710b67ae08b208565ee4c4', 'AROS x86_64 ABIv11', 'aros-x86_64-abiv11-pc',
+        'Built for: ABIv11 distributions on a PC, such as AROS One.\n'
+        'Not for: mainline AROS nightlies and snapshots, Raspberry Pi, i386.'),
+    'aarch64-aros-v1-raspi': (
+        '5d44a62bbfc63494fbf5b8bc488439f9', 'AROS Raspberry Pi AArch64 ABIv1', 'aros-aarch64-abiv1-raspi',
+        'Built for: AROS on the Raspberry Pi (AArch64 ABIv1), nightly from\n'
+        '2026-11-24 or later.\n'
+        'Not for: AROS on a PC.'),
+}
 # Where AROS Packages is fetched from, without the target: the stable
 # address, which the server redirects to the published channel branch of
 # arospkg-index on GitHub.
@@ -126,6 +141,7 @@ def main():
     ap.add_argument('--pkgmanager', required=True, type=Path)
     ap.add_argument('--engine-source', type=Path, default=HERE / 'engine')
     ap.add_argument('--engine-repository', default='https://github.com/tomaszstaniak/arospkg')
+    ap.add_argument('--target', choices=sorted(TARGETS), default='x86_64-aros-v1-native')
     ap.add_argument('--policy', required=True, type=Path)
     ap.add_argument('--channels', required=True, type=Path)
     ap.add_argument('--catalogue-commit', default='', help='the commit of arospkg-index `channel` the policy came from')
@@ -138,6 +154,8 @@ def main():
     ap.add_argument('--packages-base', default=PACKAGES_BASE, help='address of AROS Packages without the target (default: %(default)s)')
     ap.add_argument('--out', required=True, type=Path)
     a = ap.parse_args()
+    TARGET = a.target
+    CHANNEL, system, suffix, built_for = TARGETS[TARGET]
 
     policy_bytes = a.policy.read_bytes()
     policy = json.loads(policy_bytes)
@@ -146,7 +164,7 @@ def main():
     if APPS_AUTHORITY not in authorities or SYSTEM_AUTHORITY in authorities:
         sys.exit(f'{a.policy}: not the applications policy of AROS Packages (authorities {sorted(authorities)})')
     if CHANNEL not in {c['id'] for c in policy['body']['channels']}:
-        sys.exit(f'{a.policy}: does not trust the x86_64 ABIv1 channel {CHANNEL}')
+        sys.exit(f'{a.policy}: does not trust the channel {CHANNEL}')
     if channels.get('channels', {}).get(TARGET) != CHANNEL or channels.get('authorities', {}).get('apps') != APPS_AUTHORITY:
         sys.exit(f'{a.channels}: AROS Packages names other ids than this script knows')
 
@@ -163,7 +181,7 @@ def main():
             sys.exit(f'{prog}: not built from {short.decode()} as {a.version}; build it again with tools/build-apkg.sh')
     when = a.date or git(a.engine_source, 'log', '-1', '--format=%cd', '--date=format-local:%Y-%m-%dT%H:%M:%S')
     stamp = time.strptime(when, '%Y-%m-%dT%H:%M:%S')[:6]
-    name = f'apkg-{a.version}-r{a.revision}-aros-x86_64-abiv1-pc'
+    name = f'apkg-{a.version}-r{a.revision}-{suffix}'
     top = f'apkg-{a.version}'
     engine = f'{a.engine_repository} {engine_commit[:12]}'
 
@@ -171,11 +189,20 @@ def main():
     ENDPOINT = a.packages_base.rstrip('/') + '/' + TARGET
     if not ENDPOINT.startswith('https://'):
         sys.exit('--packages-base must be an https address')
-    install = (src / 'Install').read_text().replace('@VERSION@', a.version).replace('@PACKAGES@', ENDPOINT)
-    readme = (src / 'README.txt').read_text().replace('@VERSION@', a.version).replace('@REVISION@', str(a.revision)).replace('@ENGINE@', engine)
-    for text in (install, readme):
-        if any(h in text for h in TEMPORARY_HOSTS) or ENDPOINT not in install:
-            sys.exit('the Install script or README names a temporary address, or not AROS Packages')
+    marks = {'@VERSION@': a.version, '@REVISION@': str(a.revision), '@PACKAGES@': ENDPOINT, '@ENGINE@': engine,
+             '@TARGET@': TARGET, '@CHANNEL@': CHANNEL, '@SYSTEM@': system, '@SUFFIX@': suffix, '@FOR@': built_for,
+             '@RULE@': '=' * len(f'apkg {a.version} for {system}')}
+
+    def filled(leaf):
+        text = (src / leaf).read_text()
+        for mark, value in marks.items():
+            text = text.replace(mark, value)
+        if any(h in text for h in TEMPORARY_HOSTS):
+            sys.exit(f'{leaf} names a temporary address')
+        return text
+    install, back, readme = filled('Install'), filled('Back-to-0.8'), filled('README.txt')
+    if ENDPOINT not in install:
+        sys.exit('the Install script names not AROS Packages')
     if CHANNEL not in install:
         sys.exit('the Install script names another channel')
 
@@ -184,6 +211,9 @@ def main():
         'Install': install.encode(),
         'Install.info': icon('project', 'C:IconX', ['WINDOW=CON:20/40/600/320/Install apkg/AUTO/WAIT/CLOSE',
                                                    'STACK=65536']),
+        'Back-to-0.8': back.encode(),
+        'Back-to-0.8.info': icon('project', 'C:IconX', ['WINDOW=CON:20/40/600/320/Back to arospkg 0.8/AUTO/WAIT/CLOSE',
+                                                       'STACK=65536']),
         'README.txt': readme.encode(),
         'apkg': a.apkg.read_bytes(),
         'PkgManager': a.pkgmanager.read_bytes(),
@@ -214,7 +244,7 @@ def main():
             if bad in b and n not in ('apkg', 'PkgManager'):
                 sys.exit(f'{n} names a build machine path ({bad.decode()})')
 
-    executable = {'Install', 'apkg', 'PkgManager'}
+    executable = {'Install', 'Back-to-0.8', 'apkg', 'PkgManager'}
     a.out.mkdir(parents=True, exist_ok=True)
     zpath = a.out / f'{name}.zip'
     with zipfile.ZipFile(zpath, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
