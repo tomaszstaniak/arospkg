@@ -39,7 +39,7 @@ Each guide starts with a short quick start; the details follow it.
 
 It runs on a mainline nightly from 2026-11-24 or later.
 
-**AROS Snapshots.** The PC snapshot `snapshot-20261213-ac8f8469-r2` (not published yet) and
+**AROS Snapshots.** The PC snapshot `snapshot-20261213-ac8f8469-r2` and
 later ones come with apkg and PkgManager already set up. Install the
 snapshot and there is nothing more to download. See
 [AROS Snapshots](https://github.com/tomaszstaniak/aros-snapshots/releases)
