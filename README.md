@@ -27,15 +27,15 @@ Each guide starts with a short quick start; the details follow it.
 
 **AROS x86_64 ABIv1 (mainline AROS on a PC): apkg 1.0.0 with PkgManager**
 
-- [apkg-1.0.0-r1-aros-x86_64-abiv1-pc.run](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-v1.0.0/apkg-1.0.0-r1-aros-x86_64-abiv1-pc.run)
+- [apkg-1.0.0-r1-aros-x86_64-abiv1-pc.run](https://github.com/tomaszstaniak/arospkg/releases/download/v1.0.0-r1/apkg-1.0.0-r1-aros-x86_64-abiv1-pc.run)
   and its icon
-  [apkg-1.0.0-r1-aros-x86_64-abiv1-pc.run.info](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-v1.0.0/apkg-1.0.0-r1-aros-x86_64-abiv1-pc.run.info):
+  [apkg-1.0.0-r1-aros-x86_64-abiv1-pc.run.info](https://github.com/tomaszstaniak/arospkg/releases/download/v1.0.0-r1/apkg-1.0.0-r1-aros-x86_64-abiv1-pc.run.info):
   one file that unpacks itself on AROS. You need no unzip tool.
-- [apkg-1.0.0-r1-aros-x86_64-abiv1-pc.zip](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-v1.0.0/apkg-1.0.0-r1-aros-x86_64-abiv1-pc.zip):
+- [apkg-1.0.0-r1-aros-x86_64-abiv1-pc.zip](https://github.com/tomaszstaniak/arospkg/releases/download/v1.0.0-r1/apkg-1.0.0-r1-aros-x86_64-abiv1-pc.zip):
   the same files as a ZIP, if you unpack on another computer or have an
   unarchiver on AROS.
-- [SHA256SUMS](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-v1.0.0/SHA256SUMS)
-  · [Release notes](https://github.com/tomaszstaniak/arospkg/releases/tag/apkg-v1.0.0)
+- [SHA256SUMS](https://github.com/tomaszstaniak/arospkg/releases/download/v1.0.0-r1/SHA256SUMS)
+  · [Release notes](https://github.com/tomaszstaniak/arospkg/releases/tag/v1.0.0-r1)
 
 It runs on a mainline nightly from 2026-11-24 or later.
 

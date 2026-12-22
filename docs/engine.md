@@ -147,11 +147,11 @@ release to the publishing portal as JSON.
    `apkg-<version>-r<N>-aros-x86_64-abiv1-pc.zip`, the `.run` and its
    `.run.info` icon, `SHA256SUMS` and `BUILD.json`. The same inputs give
    the same ZIP, byte for byte.
-4. Publish them as a GitHub release with the tag `apkg-v<version>`, and
+4. Publish them as a GitHub release with the tag `v<version>-r<N>`, and
    record the commit in the release notes. A rebuild of the same sources
    raises the revision (`-r2`), never the version.
 
-Tags: apkg 1.0 releases use `apkg-v<version>`; arospkg 0.8.x keeps its
+Tags: apkg 1.0 releases use `v<version>-r<N>`; arospkg 0.8.x keeps its
 `v0.8.x` tags and apkg-pack its `apkg-pack-v*`.
 
 **Never mark an apkg release as latest on GitHub while arospkg 0.8

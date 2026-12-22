@@ -19,9 +19,9 @@ installed on a disk, and a network connection. Your own build of a
 mainline commit counts; it does not have to be one of our snapshots.
 
 **Download**
-[apkg-1.0.0-r1-aros-x86_64-abiv1-pc.run](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-v1.0.0/apkg-1.0.0-r1-aros-x86_64-abiv1-pc.run)
+[apkg-1.0.0-r1-aros-x86_64-abiv1-pc.run](https://github.com/tomaszstaniak/arospkg/releases/download/v1.0.0-r1/apkg-1.0.0-r1-aros-x86_64-abiv1-pc.run)
 and its icon
-[.run.info](https://github.com/tomaszstaniak/arospkg/releases/download/apkg-v1.0.0/apkg-1.0.0-r1-aros-x86_64-abiv1-pc.run.info)
+[.run.info](https://github.com/tomaszstaniak/arospkg/releases/download/v1.0.0-r1/apkg-1.0.0-r1-aros-x86_64-abiv1-pc.run.info)
 into any drawer on AROS.
 
 **Do**
