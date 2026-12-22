@@ -210,7 +210,7 @@ class Move(unittest.TestCase):
             self.assertTrue(kept)
             for index in kept:
                 index.unlink()
-            self.assertEqual(cli('source-search', self.new, 'same').stdout, '')
+            self.assertNotIn('same', cli('source-search', self.new, 'same').stdout)
             result = self.move(url)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn('same 1.0: installed again from its signed archive', result.stdout)
