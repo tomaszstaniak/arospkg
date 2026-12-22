@@ -1,3 +1,5 @@
+<img src="release/icons/source/PkgManager-512.png" width="128" align="right" alt="PkgManager icon">
+
 # arospkg
 
 Find, install, update and remove AROS software from a window or the Shell.
