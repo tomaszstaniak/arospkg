@@ -55,7 +55,7 @@ EndIf
 Copy >NIL: apkg T:apkg-install-tool CLONE QUIET
 Protect >NIL: T:apkg-install-tool +rwed
 If "$move" EQ "1"
-  Echo "SYS:Packages belongs to arospkg 0.8. This is what moving it to apkg @VERSION@ does:"
+  Echo "SYS:Packages is managed by arospkg 0.8. Moving it to apkg @VERSION@ will do this:"
   Echo ""
   T:apkg-install-tool migrate move SYS:Packages --policy Config/policy-apps.json
   Set st $RC
@@ -64,7 +64,7 @@ If "$move" EQ "1"
     Echo "Quit the PkgManager of arospkg 0.8 and all programs started from SYS:Packages first."
     Ask "Move SYS:Packages now? (y/N)"
     If NOT WARN
-      Echo "SYS:Packages was not moved. Nothing was changed; keep using arospkg 0.8," >>T:apkg-install.log
+      Echo "SYS:Packages was not moved. Nothing was changed. Keep using arospkg 0.8," >>T:apkg-install.log
       Echo "or run Install again." >>T:apkg-install.log
       Echo "RESULT refused: arospkg 0.8 kept" >>T:apkg-install.log
       Delete >NIL: T:apkg-install-tool QUIET
@@ -76,7 +76,7 @@ If "$move" EQ "1"
   EndIf
   If $st GT 0 VAL
     Echo "SYS:Packages was not moved (apkg status $st); the reason is above." >>T:apkg-install.log
-    Echo "arospkg 0.8 is still in place. Run Install again to go on." >>T:apkg-install.log
+    Echo "arospkg 0.8 is still in place. To try again, run Install again." >>T:apkg-install.log
     Echo "RESULT failed: move from arospkg 0.8" >>T:apkg-install.log
     Delete >NIL: T:apkg-install-tool QUIET
     Type T:apkg-install.log
@@ -111,7 +111,7 @@ If EXISTS C:apkg
     EndIf
   EndIf
   If "$known" EQ "0"
-    Echo "C:apkg is not an apkg this archive knows. Its version line:" >>T:apkg-install.log
+    Echo "Unrecognized version of C:apkg. It reports:" >>T:apkg-install.log
     Type >>T:apkg-install.log T:apkg-install-version
     Echo "Nothing was changed. See README.txt." >>T:apkg-install.log
     Echo "RESULT refused: C:apkg is another program" >>T:apkg-install.log
@@ -133,8 +133,8 @@ If NOT EXISTS SYS:Tools/PackageManager.info
 EndIf
 
 If "$mode" EQ "managed"
-  Echo "This system is managed by apkg. C:apkg belongs to the system package aros-base" >>T:apkg-install.log
-  Echo "and is updated with the system, so it was not replaced." >>T:apkg-install.log
+  Echo "This system is managed by apkg. C:apkg is part of the system and is updated" >>T:apkg-install.log
+  Echo "with it, so it was not replaced." >>T:apkg-install.log
 Else
   If "$mode" EQ "unmanaged"
     If "$keep" EQ "apkg-0.8"

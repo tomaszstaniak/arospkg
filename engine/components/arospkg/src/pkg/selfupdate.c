@@ -46,7 +46,7 @@ static int checking;                     /* --check: the wording of a failure */
 static int fail(const char *what, const char *detail)
 {
     char head[400];
-    snprintf(head, sizeof head, "Could not %s: %s", checking ? "check for a newer arospkg" : "update arospkg", what);
+    snprintf(head, sizeof head, "Could not %s: %s", checking ? "check for updates" : "update apkg", what);
     fputs(pr_color(PR_RED), stdout);
     pr_text(head, 0);
     fputs(pr_off(), stdout);
@@ -96,7 +96,7 @@ static void show_files(const su_install *in, const char *release, int planned)
 static void list_candidates(const su_facts *f)
 {
     int i;
-    printf("This apkg (%s) is a copy, and it is not recorded which installation it belongs to.\n", f->started);
+    printf("This apkg (%s) is a copy. Its installation is not recorded.\n", f->started);
     for (i = 0; i < f->ncand; i++) printf("  %d  %s (%s)\n", i + 1, f->cand[i], f->cand_how[i]);
     printf("  0  none: update only this apkg\n");
 }
@@ -140,7 +140,7 @@ static int recover_first(void)
     pkg_err e;
     memset(&e, 0, sizeof e);
     if (!su_journal_pending()) return 0;
-    printf("An earlier update of arospkg did not finish.\n");
+    printf("An earlier update of apkg was interrupted.\n");
     if (su_recover(&found, steps, sizeof steps, &e) != PKG_OK) {
         if (e.status != PKG_E_UNRESOLVED_TXN) return fail_e(&e);
         fail(e.summary, "");
@@ -175,7 +175,7 @@ int apkg_self_update(const char *current, const char *root, const su_opts *o)
     if (o->protocol) { printf("arospkg-self-update %d\n", SU_PROTOCOL); return 0; }
     if (o->apply) return apkg_self_update_apply(o->apply);
     if (o->recover) {
-        if (!su_journal_pending()) { printf("No unfinished update of arospkg.\n"); return 0; }
+        if (!su_journal_pending()) { printf("No recovery needed.\n"); return 0; }
         return recover_first();
     }
     if (!pkg_release_target())
@@ -185,7 +185,7 @@ int apkg_self_update(const char *current, const char *root, const su_opts *o)
         return fail("cannot find the file this apkg was started from",
                     "A resident apkg is not updated; start it from its file and try again.");
     if (o->check) {
-        if (su_journal_pending()) printf("An earlier update of arospkg did not finish: apkg self-update settles it.\n\n");
+        if (su_journal_pending()) printf("An earlier update of apkg was interrupted. To finish or undo it: apkg self-update\n\n");
     } else if ((rc = recover_first()) != 0) return rc;
 
     if (su_locate(self, 1, root, chosen, &in, &w, &f, &e) != PKG_OK) return fail_e(&e);
@@ -193,7 +193,7 @@ int apkg_self_update(const char *current, const char *root, const su_opts *o)
     if (w.kind == SU_WHERE_CHOOSE) {
         if (o->check) {
             list_candidates(&f);
-            printf("apkg self-update asks which one; nothing else is checked until then.\n");
+            printf("Run apkg self-update to choose one. Updates were not checked.\n");
             return 0;
         }
         if (!(chosen = choose(&f, chosen_buf, sizeof chosen_buf))) return 5;
@@ -210,9 +210,9 @@ int apkg_self_update(const char *current, const char *root, const su_opts *o)
            asked about once, never searched for anywhere else. */
         char cp[PKG_MAXPATH], cv[48];
         if (su_unrecorded_c_apkg(&in, cp, sizeof cp, cv, sizeof cv)) {
-            printf("%s (%s) is another apkg on this machine, not recorded with any installation.\n", cp, cv);
+            printf("Another copy of apkg was found: %s (%s).\n", cp, cv);
             if (IsInteractive(Input())) {
-                int y = yes_no("Update it together with this installation?");
+                int y = yes_no("Update it too? Your choice is remembered.");
                 if (su_record(cp, y ? in.drawer : "", &e) != PKG_OK) {
                     fail_e(&e);
                     printf("Nothing was changed.\n");
@@ -221,18 +221,18 @@ int apkg_self_update(const char *current, const char *root, const su_opts *o)
                 if (y && su_add_copy(&in, cp) != 0) return fail("cannot read the copy", cp);
                 printf("Recorded: %s %s.\n\n", cp, y ? "belongs to this installation" : "is used on its own");
             } else
-                printf("It is left as it is. Answer in a Shell window, or tie it to this installation with\n"
+                printf("It was not updated. To choose, run this command in a Shell window, or add the copy with\n"
                        "  \"%s\" self-update --drawer \"%s\"\n\n", cp, in.drawer);
         }
     }
 
     if (su_release(NULL, sums_s, &r, &e) != PKG_OK) return fail_e(&e);
-    pr_heading("arospkg");
+    pr_heading("apkg");
     pr_field("Started from", self, -1);
     pr_field("Installation", home_words(&in, buf, sizeof buf), -1);
     if (r.found == 1) snprintf(buf, sizeof buf, "%s (%s)", r.version, r.target);
     else snprintf(buf, sizeof buf, "%s, with no archive for %s", r.other_version[0] ? r.other_version : "unknown version", r.target);
-    pr_field("Latest stable release", buf, -1);
+    pr_field("Latest release", buf, -1);
     if (w.kind == SU_WHERE_ALONE) pr_field("PkgManager", w.why, -1);
     putchar('\n');
     show_files(&in, r.version, 0);
@@ -241,7 +241,7 @@ int apkg_self_update(const char *current, const char *root, const su_opts *o)
         if (o->check && !r.found) {
             /* Not a failure of the question: the answer is that there is
                nothing newer for this machine. */
-            printf("No newer arospkg for this machine. This one stays as it is.\n");
+            printf("No update is available for this system.\n");
             return 0;
         }
         return fail(r.found ? "the release lists more than one archive for this system"
@@ -255,8 +255,8 @@ int apkg_self_update(const char *current, const char *root, const su_opts *o)
             if (!strcmp(s, "older") || !strcmp(s, "unknown")) older++;
             if (!strcmp(s, "newer")) newer++;
         }
-        if (newer) printf("This installation has a build newer than the latest stable release.\n");
-        else if (older) printf("A newer release is available. Install it with: apkg self-update\n");
+        if (newer) printf("This installation is newer than the latest release.\n");
+        else if (older) printf("Update available. Install it with: apkg self-update\n");
         else { pr_word(PR_GREEN, "Up to date"); putchar('\n'); }
         return 0;
     }
@@ -274,7 +274,7 @@ int apkg_self_update(const char *current, const char *root, const su_opts *o)
         return 0;
     }
     putchar('\n');
-    snprintf(buf, sizeof buf, "Updating arospkg to %s", st.version);
+    snprintf(buf, sizeof buf, "Updating apkg to %s", st.version);
     pr_heading(buf);
     show_files(&in, st.version, 1);
     if (st.managed)
@@ -286,11 +286,11 @@ int apkg_self_update(const char *current, const char *root, const su_opts *o)
     SetSignal(0L, SIGBREAKF_CTRL_C);       /* a break during the swap waited for it */
     if (rc != PKG_OK) {
         fail_e(&e);
-        if (e.status == PKG_E_UNRESOLVED_TXN) printf("Run apkg self-update again to finish or undo it.\n");
+        if (e.status == PKG_E_UNRESOLVED_TXN) printf("Recovery required. Run: apkg self-update --recover\n");
         return 10;
     }
     putchar('\n');
-    pr_word(PR_GREEN, "Updated"); printf(" arospkg to %s\n", st.version);
+    pr_word(PR_GREEN, "Updated"); printf(" apkg to %s\n", st.version);
     for (i = 0; i < in.n; i++)
         if (in.f[i].act == SU_REPLACE && (in.home != SU_HOME_MANAGED || in.f[i].copy))
             printf("  %s (previous version: %s.old)\n", in.f[i].path, in.f[i].path);
@@ -310,7 +310,7 @@ static void tell(const char *text)
     IPTR args[1];
     if (!IntuitionBase) return;
     es.es_StructSize = sizeof es; es.es_Flags = 0;
-    es.es_Title = (CONST_STRPTR)"arospkg update";
+    es.es_Title = (CONST_STRPTR)"apkg update";
     es.es_TextFormat = (CONST_STRPTR)"%s";
     es.es_GadgetFormat = (CONST_STRPTR)"OK";
     /* EasyRequestArgs, not the varargs EasyRequest: on some SDKs that one
@@ -334,7 +334,7 @@ int apkg_self_update_apply(const char *handoff)
     memset(&e, 0, sizeof e); memset(&re, 0, sizeof re); memset(&res, 0, sizeof res);
     s = su_handoff_load(handoff, &in, &st, &rs, &e);
     if (!rs.program[0]) {
-        snprintf(text, sizeof text, "The update of arospkg could not start: %s\n%s", e.summary, e.detail);
+        snprintf(text, sizeof text, "The update of apkg could not start: %s\n%s", e.summary, e.detail);
         tell(text);
         return 10;
     }
@@ -350,8 +350,8 @@ int apkg_self_update_apply(const char *handoff)
         if (su_recover(&found, steps, sizeof steps, &e) != PKG_OK) s = e.status;
         else if (st.version[0]) {
             s = e.status = PKG_E_CONFLICT;
-            snprintf(e.summary, sizeof e.summary, "an earlier update had not finished, and has been settled (%s)", steps);
-            snprintf(e.detail, sizeof e.detail, "Nothing else was changed. Check for a newer version and update again.");
+            snprintf(e.summary, sizeof e.summary, "an earlier interrupted update was recovered first (%s)", steps);
+            snprintf(e.detail, sizeof e.detail, "Nothing else was changed. Check for updates again.");
         }
     }
     if (s == PKG_OK) s = su_apply(&in, &st, rs.root, &e);
@@ -364,15 +364,15 @@ int apkg_self_update_apply(const char *handoff)
     for (i = 0; i < in.n && !res.from[0]; i++)
         if (in.f[i].role == SU_PKGMANAGER && in.f[i].version[0]) snprintf(res.from, sizeof res.from, "%s", in.f[i].version);
     if (s == PKG_OK && !st.version[0])
-        snprintf(res.summary, sizeof res.summary, "The unfinished update of arospkg was settled: %s.",
-                 found ? steps : "nothing was left to do");
+        snprintf(res.summary, sizeof res.summary, "Recovery complete: %s.",
+                 found ? steps : "no changes were needed");
     else if (s == PKG_OK) {
-        snprintf(res.summary, sizeof res.summary, "arospkg was updated to %s.", st.version);
+        snprintf(res.summary, sizeof res.summary, "Updated apkg and PkgManager to %s.", st.version);
         snprintf(res.detail, sizeof res.detail, "%s", in.home == SU_HOME_MANAGED
                  ? "The previous version can be restored with: apkg rollback arospkg"
-                 : "The previous files are kept beside the new ones, named .old.");
+                 : "Previous versions of replaced files are kept with the suffix .old.");
     } else {
-        snprintf(res.summary, sizeof res.summary, "arospkg was not updated: %s", e.summary);
+        snprintf(res.summary, sizeof res.summary, "apkg was not updated: %s", e.summary);
         snprintf(res.detail, sizeof res.detail, "%s%s", e.status == PKG_E_UNRESOLVED_TXN ? "To repair it by hand:\n" : "",
                  e.status == PKG_E_UNRESOLVED_TXN && steps[0] ? steps : e.detail);
     }

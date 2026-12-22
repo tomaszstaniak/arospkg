@@ -76,7 +76,7 @@ static void plans(void)
     CHECK(strstr(out, "provider 1.2 (revision 3): needed by app;") != NULL);
     CHECK(strstr(out, "From:\33n efefefefefefefefefefefefefefefef, AROS Packages") != NULL);
     CHECK(strstr(out, "verified for every package") != NULL);
-    CHECK(strstr(out, "No restart is needed") != NULL);
+    CHECK(strstr(out, "restart") == NULL);
     CHECK(!strstr(out, "SHA-256"));
     free(t);
 
@@ -118,7 +118,7 @@ static void plans(void)
     }
     c.requested = "aros-base"; c.title = "Update aros-base";
     pm_plan_format(&q, &c, out, sizeof out);
-    CHECK(strstr(out, "Needs a restart.") != NULL);
+    CHECK(strstr(out, "S:apkg-update-system") != NULL);
     CHECK(strstr(out, "zune.library: missing") != NULL);
     CHECK(!strstr(out, "exec.library"));             /* only what is missing */
     free(t);
@@ -166,6 +166,8 @@ static void progress(void)
     CHECK(!strcmp(t, "Downloading: 2 KB"));
     CHECK(pm_progress_text(APKG_PHASE_APPLY, "files", "app/Drawer/program", 3, 5, 1, t, sizeof t) == 60);
     CHECK(!strcmp(t, "Installing program: 3 of 5 files"));
+    pm_progress_text(APKG_PHASE_CHECK, "bytes", "e96524c4f3c424c6f2c539ff788ca0a1e96524c4f3c424c6f2c539ff788ca0a1", 2048, 2048, 1, t, sizeof t);
+    CHECK(!strcmp(t, "Checking: 2 KB of 2 KB"));
     CHECK(pm_progress_text(APKG_PHASE_CHECK, "", NULL, 0, 0, 0, t, sizeof t) == -1);
     CHECK(!strcmp(t, "Checking..."));
 }

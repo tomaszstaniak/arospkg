@@ -756,7 +756,7 @@ static pkg_status su_lock_gated(pkg_err *e)
         if (have) holder = strtoul(have, NULL, 16);
         free(have);
         if (holder && task_alive(holder))
-            return pkg_fail(e, PKG_E_LOCKED, "another update of arospkg is running",
+            return pkg_fail(e, PKG_E_LOCKED, "another update of apkg is running",
                             "Wait for it to finish, then try again.", SU_LOCK_FILE);
         if (!strncmp(fail_s, "takeover:", 9)) {
             /* Testing only: stop between seeing the holder gone and taking
@@ -784,7 +784,7 @@ static pkg_status su_lock(pkg_err *e)
     snprintf(lock_nonce, sizeof lock_nonce, "%lx%lx", (unsigned long)(IPTR)FindTask(NULL), (unsigned long)time(NULL));
     if (!(g = su_gate())) return pkg_fail(e, PKG_E_NOMEM, "cannot take the self-update lock", "", "");
     for (t = 0; !AttemptSemaphore(g); t++) {
-        if (t >= 500) return pkg_fail(e, PKG_E_LOCKED, "another update of arospkg is starting",
+        if (t >= 500) return pkg_fail(e, PKG_E_LOCKED, "another update of apkg is starting",
                                       "Wait for it, then try again. If this stays, restart the computer.", SU_LOCK_FILE);
         Delay(2);
     }
@@ -961,14 +961,14 @@ pkg_status su_precheck(const su_install *in, const char *root, int from_window, 
         unsigned long holder = strtoul(have, NULL, 16);
         free(have);
         if (holder && task_alive(holder))
-            return pkg_fail(e, PKG_E_LOCKED, "another update of arospkg is running", "Wait for it to finish.", "");
+            return pkg_fail(e, PKG_E_LOCKED, "another update of apkg is running", "Wait for it to finish.", "");
     }
     mine = running_from(in, &un);
     if (mine > (from_window ? 1 : 0))
         return pkg_fail(e, PKG_E_LOCKED, from_window ? "another PkgManager runs from this installation"
                                                      : "PkgManager is running from this installation",
                         from_window ? "Close the other PkgManager windows first. Nothing was changed."
-                                    : "Close it first, or use Update arospkg in its About window. Nothing was changed.",
+                                    : "Close it first, or use Update apkg in its About window. Nothing was changed.",
                         in->drawer);
     if (un && in->home != SU_HOME_NONE)
         return pkg_fail(e, PKG_E_LOCKED, "a PkgManager is running",
@@ -999,9 +999,9 @@ pkg_status su_apply(su_install *in, const su_stage *st, const char *root, pkg_er
         /* Another update stopped halfway since this one was planned: its
            journal is all that can settle it, and is never written over. */
         su_unlock();
-        return pkg_fail(e, PKG_E_UNRESOLVED_TXN, "an earlier update of arospkg did not finish",
-                        "Nothing was changed. Settle it first: apkg self-update --recover, or Repair now "
-                        "in PkgManager; then update again.", SU_JOURNAL_FILE);
+        return pkg_fail(e, PKG_E_UNRESOLVED_TXN, "an earlier update of apkg was interrupted",
+                        "Nothing was changed. Run apkg self-update --recover, or choose Repair now "
+                        "in PkgManager, then update again.", SU_JOURNAL_FILE);
     }
     if ((s = take_roots(&rs, root, in->home == SU_HOME_MANAGED ? in->root : NULL, e)) != PKG_OK) { su_unlock(); return s; }
     if (in->home == SU_HOME_MANAGED) {
@@ -1019,7 +1019,7 @@ pkg_status su_apply(su_install *in, const su_stage *st, const char *root, pkg_er
             snprintf(now_v, sizeof now_v, "%s%s", now.managed_version[0] ? now.managed_version : "not installed",
                      now.managed_revision ? " (another revision)" : "");
             s = pkg_fail(e, PKG_E_CONFLICT, "the package arospkg changed since the update was planned",
-                         "Nothing was changed. Check for a newer version again.", now_v);
+                         "Nothing was changed. Check for updates again.", now_v);
             goto out;
         }
     }
@@ -1030,7 +1030,7 @@ pkg_status su_apply(su_install *in, const su_stage *st, const char *root, pkg_er
         int un = 0;
         if (running_from(in, &un) || (un && in->home != SU_HOME_NONE)) {
             s = pkg_fail(e, PKG_E_LOCKED, "PkgManager is running from this installation",
-                         "Close it first, or use Update arospkg in its About window. Nothing was changed.", in->drawer);
+                         "Close it first, or use Update apkg in its About window. Nothing was changed.", in->drawer);
             goto out;
         }
     }
@@ -1193,7 +1193,7 @@ pkg_status su_recover(int *found, char *steps, size_t n, pkg_err *e)
         su_unlock();
         snprintf(steps, n, "The journal %s cannot be read. Check apkg and PkgManager with "
                  "\"apkg --version\" and their drawer, then delete the journal.", SU_JOURNAL_FILE);
-        return pkg_fail(e, PKG_E_UNRESOLVED_TXN, "an interrupted update of arospkg cannot be settled", steps, SU_JOURNAL_FILE);
+        return pkg_fail(e, PKG_E_UNRESOLVED_TXN, "an interrupted update of apkg cannot be recovered", steps, SU_JOURNAL_FILE);
     }
     free(text);
     /* Opening a managed home's root runs its own recovery first, which
@@ -1212,11 +1212,11 @@ pkg_status su_recover(int *found, char *steps, size_t n, pkg_err *e)
         if (d != SU_REC_DONE) { d = SU_REC_STUCK; su_manual_steps(&j, steps, n); }
     }
     if (d == SU_REC_STUCK) {
-        s = pkg_fail(e, PKG_E_UNRESOLVED_TXN, "an interrupted update of arospkg cannot be settled", steps, SU_JOURNAL_FILE);
+        s = pkg_fail(e, PKG_E_UNRESOLVED_TXN, "an interrupted update of apkg cannot be recovered", steps, SU_JOURNAL_FILE);
     } else {
         snprintf(steps, n, "%s", d == SU_REC_FORWARD ? "finished: the new version is in place"
                                : d == SU_REC_BACKWARD ? "undone: the previous version is back"
-                               : "nothing was left to do");
+                               : "no changes were needed");
         clean_news(&j);
         u_delete(SU_JOURNAL_FILE);
         s = PKG_OK;

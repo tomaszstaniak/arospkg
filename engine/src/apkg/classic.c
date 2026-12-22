@@ -21,20 +21,20 @@ const char apkg_classic_help[] =
     "Everyday commands:\n"
     "  update                 fetch the list of available software\n"
     "  search [TEXT]          available software\n"
-    "  show NAME              what a package is, and whether it is installed\n"
+    "  show NAME              description of a package and its installed version\n"
     "  install NAME...        install; asks first when other packages change\n"
     "  list                   installed packages\n"
     "  outdated [--all]       installed packages with a newer version\n"
     "  upgrade NAME... | --all\n"
     "  remove NAME...         remove; files you added or changed stay\n"
-    "  rollback NAME          the version before the last change\n"
+    "  rollback NAME          restore the version before the last change\n"
     "  verify NAME            compare installed files with the package\n"
     "  info NAME              the record of an installed package\n"
     "  recent [--limit N] [--since YYYY-MM-DD] [--builds]\n"
     "  run NAME | DRAWER      start an application\n"
     "  open NAME              open its drawer on the desktop\n"
-    "  doctor [--retry]       look for unfinished work; --retry finishes it\n"
-    "  self-update [--check]  the latest apkg and PkgManager\n"
+    "  doctor [--retry]       check for interrupted operations; --retry recovers\n"
+    "  self-update [--check]  update apkg and PkgManager\n"
     "Options: --yes, --dry-run, --json (list, search, outdated, info)\n";
 
 typedef struct {
@@ -205,10 +205,10 @@ static int agree(void *user, const apkg_plan *plan, const char *text) {
     }
     if (!others || c->l->yes)
         return 1;
-    if (interactive() && go_ahead("Go ahead?"))
+    if (interactive() && go_ahead("Continue?"))
         return 1;
     if (!interactive())
-        fputs("Nothing was changed. Repeat the command with --yes to go ahead, or with --dry-run to see the plan.\n",
+        fputs("Nothing was changed. Repeat the command with --yes to continue, or with --dry-run to see the plan.\n",
               stderr);
     c->unanswered = 1;
     return 0;
@@ -250,7 +250,7 @@ static int prepare(const line *l) {
     if (l->dry)
         return 0;
     if (!fresh && !owed) {
-        fprintf(stderr, "Taking over the applications in %s. They stay where they are.\n", l->root);
+        fprintf(stderr, "Importing applications from arospkg 0.8 in %s...\n", l->root);
         code = apkg_client_takeover(l->root, NULL, l->json ? NULL : &observer, &report, &e);
         if (code) {
             apkg_client_text_free(report);
@@ -261,12 +261,12 @@ static int prepare(const line *l) {
                 kept++;
             else if (!strncmp(p, "left ", 5)) {
                 if (!left++)
-                    fputs("Not managed any more; what is there stays as it is:\n", stderr);
+                    fputs("Not imported (their files were left as they are):\n", stderr);
                 fprintf(stderr, "  %.*s\n", (int)strcspn(p + 5, "\n"), p + 5);
             }
         }
         if (kept)
-            fprintf(stderr, "%d installed application%s kept, with settings and icons.\n", kept, kept == 1 ? "" : "s");
+            fprintf(stderr, "Imported %d application%s.\n", kept, kept == 1 ? "" : "s");
         apkg_client_text_free(report);
         apkg_error_free(e);
         e = NULL;
@@ -275,8 +275,12 @@ static int prepare(const line *l) {
     apkg_result_free(r);
     if (code && fresh)
         return fail(l, code, e);
-    if (code)
-        fputs("AROS Packages could not be reached now. The next apkg update tries again.\n", stderr);
+    if (code) {
+        const apkg_error_view *v = e ? apkg_error_get(e) : NULL;
+        fprintf(stderr, "AROS Packages was not added: %.*s\nTry again with: apkg update%s%s\n",
+                v && v->message.size ? (int)v->message.size : 13, v && v->message.size ? v->message.data : "unknown error",
+                strcmp(l->root, "SYS:Packages") ? " --root " : "", strcmp(l->root, "SYS:Packages") ? l->root : "");
+    }
     apkg_error_free(e);
     return 0;
 }
@@ -622,7 +626,7 @@ static int change(const line *l, const char *name) {
         if (r && apkg_result_get(r)->outcome == APKG_UNCHANGED)
             printf("%s %s is already the newest version.\n", name, now ? version_text(now->version, a, sizeof a) : "");
         else if (!now)
-            printf("Removed %s. Files you added or changed stay in its drawer.\n", name);
+            printf("Removed %s. Files you added or changed were kept.\n", name);
         else
             printf("%s %s %s\n", back ? "Rolled back" : old ? "Updated" : "Installed", name,
                    version_text(now->version, a, sizeof a));
@@ -706,7 +710,7 @@ static int doctor(const line *l) {
         apkg_result_free(r);
         if (code)
             return fail(l, code, e);
-        puts("Unfinished work was finished.");
+        puts("Recovery complete.");
         return 0;
     }
     code = apkg_client_root_status(l->root, 0, &state, &e);
@@ -715,9 +719,11 @@ static int doctor(const line *l) {
     int ready = !strncmp(state, "ready", 5), absent = !strncmp(state, "absent", 6);
     if (ready || absent)
         printf("%s: %s\n", l->root, ready ? "no problems found" : "nothing is installed there yet");
+    else if (!strncmp(state, "pending", 7))
+        printf("%s: Recovery required. Run: apkg doctor --retry%s%s\n", l->root,
+               strcmp(l->root, "SYS:Packages") ? " --root " : "", strcmp(l->root, "SYS:Packages") ? l->root : "");
     else
-        printf("%s: %s%s\n", l->root, state,
-               !strncmp(state, "pending", 7) ? "An operation did not finish. Finish it with: apkg doctor --retry" : "");
+        printf("%s: %s\n", l->root, state);
     apkg_client_text_free(state);
     return ready || absent ? 0 : 10;
 }

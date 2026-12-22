@@ -14,7 +14,7 @@ If EXISTS SYS:Packages.old/db
   $dest/apkg-move migrate undo SYS:Packages
   Set st $RC
   If $st GT 0 VAL
-    Echo "Not done (apkg status $st); the reason is above."
+    Echo "Could not restore SYS:Packages (apkg status $st); the reason is above."
     Quit 10
   EndIf
 Else
@@ -35,7 +35,7 @@ If EXISTS $dest/apkg-0.8
       Quit 10
     EndIf
     Delete >NIL: $dest/apkg-installed QUIET
-    Echo "C:apkg is the apkg of arospkg 0.8 again."
+    Echo "Restored C:apkg from arospkg 0.8."
   EndIf
 EndIf
 Echo "Use the PkgManager of arospkg 0.8 from now on, not the one in $dest."

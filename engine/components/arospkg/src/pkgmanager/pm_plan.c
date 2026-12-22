@@ -293,7 +293,7 @@ static void pkg_line(buf *b, const pm_plan_pkg *k, const pm_plan_ctx *c)
     if (k->refused[0]) { put(b, "  \33bNot updated:\33n %s: %s\n", k->name, k->refused); return; }
     if (k->system) {
         pm_size_text(k->system_bytes, w, sizeof w);
-        put(b, "  \33bSystem package\33n %s%s%s -> %s: %s of system files (needs a restart)\n", k->name,
+        put(b, "  \33bSystem package\33n %s%s%s -> %s: %s of system files (requires a newer AROS ISO)\n", k->name,
             iv ? " " : "", iv ? iv : "", k->version[0] ? k->version : "new", w);
         return;
     }
@@ -365,7 +365,7 @@ size_t pm_plan_format(const pm_plan *p, const pm_plan_ctx *c, char *out, size_t 
         }
         if (publishers[0]) put(&b, "\33bPublisher:\33n %s\n", publishers);
         put(&b, "\33bSignatures:\33n %s\n", unverified ? "NOT all verified (see Technical details)"
-                                        : unsigned_ ? "some packages carry none (migrated from arospkg 0.8)"
+                                        : unsigned_ ? "some packages are unsigned (imported from arospkg 0.8)"
                                                     : "verified for every package");
         pm_size_text(wr, size, sizeof size);
         put(&b, "\33bDisk:\33n %s to write", size);
@@ -373,8 +373,7 @@ size_t pm_plan_format(const pm_plan *p, const pm_plan_ctx *c, char *out, size_t 
         put(&b, "\n");
         if (p->nreq) {
             if (!p->req_missing)
-                put(&b, "\33bThis system:\33n provides what the package%s need%s (%d check%s)\n",
-                    changes == 1 ? "" : "s", changes == 1 ? "s" : "", p->nreq, p->nreq == 1 ? "" : "s");
+                put(&b, "\33bThis system:\33n meets the requirements\n");
             else {
                 put(&b, "\33bThis system does not provide everything:\33n\n");
                 for (i = 0; i < p->nreq; i++)
@@ -382,15 +381,10 @@ size_t pm_plan_format(const pm_plan *p, const pm_plan_ctx *c, char *out, size_t 
                         put(&b, "  %s\n", p->req[i]);
             }
         }
-        put(&b, "\n");
         if (p->system)
-            put(&b, "\33bNeeds a restart.\33n This plan replaces system files, which cannot be replaced "
-                    "while AROS is running from them. PkgManager does not make these changes now. To update the "
-                    "system, start AROS from a newer boot ISO and run S:apkg-update-system.\n");
-        else if (updates)
-            put(&b, "\33bRuns now.\33n Close the programs being updated first. A program that is still "
-                    "running keeps the old version until it is started again.\n");
-        else put(&b, "\33bRuns now.\33n No restart is needed.\n");
+            put(&b, "\n\33bNot possible while AROS is running from these files.\33n To update the system, boot "
+                    "from a newer AROS ISO and run S:apkg-update-system.\n");
+        else if (updates) put(&b, "\nClose the programs being updated first.\n");
     }
     return b.k;
 }
@@ -407,8 +401,8 @@ int pm_progress_text(int phase, const char *unit, const char *subject, unsigned 
         /* A name, not a path or a digest: the last part, shortened. */
         const char *s = strrchr(subject, '/');
         s = s ? s + 1 : subject;
-        snprintf(what, sizeof what, " %s", s);
-        if (strlen(s) > 32) snprintf(what + 30, sizeof what - 30, "...");
+        if (strlen(s) != 64 || strspn(s, "0123456789abcdef") != 64) snprintf(what, sizeof what, " %s", s);
+        if (what[0] && strlen(s) > 32) snprintf(what + 30, sizeof what - 30, "...");
     }
     if (known && total) pct = done >= total ? 100 : (int)(done * 100 / total);
     k = (size_t)snprintf(out, n, "%s%s", word, what);
@@ -443,21 +437,20 @@ pm_restart pm_explain(int status, const char *message, const char *subject, cons
     case APKG_UNSUPPORTED:
         if (has(m, "running system")) {
             r = PM_RESTART_SYSTEM;
-            t = "This changes system files, which cannot be replaced while AROS is running from them. "
-                "Nothing was written. To update the system, start AROS from a newer boot ISO and run "
-                "S:apkg-update-system.";
-        } else t = "This system or this PkgManager cannot do that. Nothing was changed.";
+            t = "System files cannot be replaced while AROS is running from them. Nothing was changed. "
+                "To update the system, boot from a newer AROS ISO and run S:apkg-update-system.";
+        } else t = "This is not supported on this system. Nothing was changed.";
         break;
     case APKG_BUSY:
         if (has(m, "could not finish")) {
             r = PM_RESTART_RECOVER;
-            snprintf(todo, todon, "A file was in use, so the update stopped before it finished. Close the program "
+            snprintf(todo, todon, "A file was in use, so the operation was interrupted. Close the program "
                      "that uses the file, or restart AROS. Then, in a Shell, run: apkg recover %s", root ? root : "SYS:Packages");
             return r;
         }
         r = PM_RESTART_CLOSE;
-        t = "Close the program that uses this file and try again. If no such program is running, a library or "
-            "driver may be using it: restart AROS, then try again. Nothing was written.";
+        t = "Close the program that uses this file and try again. If there is none, a library or driver may "
+            "be using it: restart AROS, then try again. Nothing was changed.";
         break;
     case APKG_RECOVERY_REQUIRED:
         snprintf(todo, todon, "An earlier operation was interrupted. In a Shell, run: apkg recover %s\nIf it "
@@ -466,8 +459,8 @@ pm_restart pm_explain(int status, const char *message, const char *subject, cons
     case APKG_POLICY:
         if (has(m, "system package")) {
             r = PM_RESTART_SYSTEM;
-            t = "System packages are not installed from application sources. To update the system, start "
-                "AROS from a newer boot ISO and run S:apkg-update-system.";
+            t = "System packages cannot be installed from application sources. To update the system, boot "
+                "from a newer AROS ISO and run S:apkg-update-system.";
         } else t = "This system's package policy does not allow it. Nothing was changed.";
         break;
     case APKG_NETWORK:
@@ -494,14 +487,14 @@ pm_restart pm_explain(int status, const char *message, const char *subject, cons
         break;
     case APKG_TRUST: case APKG_SIGNATURE:
         t = "This system's policy does not accept the package's signature or publisher. Nothing was installed. "
-            "Tell the source's publisher.";
+            "Contact the source's publisher.";
         break;
     case APKG_INTEGRITY:
         t = "A downloaded file did not match its signed checksum. Nothing was installed. Choose Refresh and try "
-            "again; if it happens again, tell the source's publisher.";
+            "again; if it happens again, contact the source's publisher.";
         break;
     case APKG_STALE:
-        t = "Something changed while the plan was shown. Nothing was changed: try again to see the new plan.";
+        t = "The installation plan has changed. Nothing was changed. Start the operation again to review the new plan.";
         break;
     case APKG_DEPENDENCY: case APKG_REQUIREMENT:
         if (has(m, "another installed package needs it")) {
@@ -526,7 +519,7 @@ pm_restart pm_explain(int status, const char *message, const char *subject, cons
         t = "Nothing was changed.";
         break;
     default:
-        t = "Nothing was changed.";
+        t = "The operation did not complete. In a Shell, apkg doctor shows whether recovery is required.";
         break;
     }
     snprintf(todo, todon, "%s", t);

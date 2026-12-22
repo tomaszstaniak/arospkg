@@ -224,17 +224,17 @@ const char *pm_action_label(pm_action a)
 
 const char *pm_state_text(const char *state)
 {
-    if (!strcmp(state, "install")) return "Not installed; it can be installed from this source.";
-    if (!strcmp(state, "upgrade")) return "A newer version can be installed from this source.";
-    if (!strcmp(state, "current")) return "The installed version is the newest the sources offer.";
-    if (!strcmp(state, "older")) return "The installed version is newer than what the sources offer.";
+    if (!strcmp(state, "install")) return "Available for this system.";
+    if (!strcmp(state, "upgrade")) return "Update available.";
+    if (!strcmp(state, "current")) return "Up to date.";
+    if (!strcmp(state, "older")) return "The installed version is newer than the one offered.";
     if (!strcmp(state, "other-authority"))
-        return "The sources offer it from another publisher than the installed one; it is not replaced.";
+        return "The sources offer it from a different publisher, so the installed version is kept.";
     if (!strcmp(state, "conflict"))
-        return "The sources disagree about it (two publishers, or versions that cannot be compared); nothing is chosen.";
+        return "The sources offer conflicting versions or publishers, so none is selected.";
     if (!strcmp(state, "system"))
-        return "A system package: it is never changed while AROS runs from it. To update it, start AROS "
-               "from a newer boot ISO and run S:apkg-update-system.";
+        return "System package. To update it, boot from a newer AROS ISO "
+               "and run S:apkg-update-system.";
     if (!strcmp(state, "unavailable")) return "No source offers a build for this system.";
     return "";
 }

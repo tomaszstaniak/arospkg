@@ -172,20 +172,20 @@ void pm_takeover_text(const char *report, const char *root, const char *lead, ch
     out[0] = 0;
     if (lead && lead[0]) k = (size_t)snprintf(out, n, "%s\n\n", lead);
     if (k < n) {
-        if (kept) k += (size_t)snprintf(out + k, n - k, "Your %d installed application%s stayed in %s,\nwith %s settings and icons.",
-                                        kept, kept == 1 ? "" : "s", root, kept == 1 ? "its" : "their");
-        else k += (size_t)snprintf(out + k, n - k, "%s is ready for applications.", root);
+        if (kept) k += (size_t)snprintf(out + k, n - k, "Imported %d application%s from %s.",
+                                        kept, kept == 1 ? "" : "s", root);
+        else k += (size_t)snprintf(out + k, n - k, "No applications were imported from %s.", root);
     }
     if (left && k < n) {
         int shown = 0;
-        k += (size_t)snprintf(out + k, n - k, "\n\nNot managed any more; what is there stays as it is:");
+        k += (size_t)snprintf(out + k, n - k, "\n\nNot imported (their files were left as they are):");
         for (p = report; p && *p && k < n; p = strchr(p, '\n') ? strchr(p, '\n') + 1 : NULL)
             if (!strncmp(p, "left ", 5) && shown++ < 8)
                 k += (size_t)snprintf(out + k, n - k, "\n  %.*s", (int)strcspn(p + 5, "\n"), p + 5);
         if (left > 8 && k < n) k += (size_t)snprintf(out + k, n - k, "\n  and %d more", left - 8);
     }
     if (strcmp(source, "ok") && k < n)
-        snprintf(out + k, n - k, "\n\nAROS Packages could not be reached now (%s).\nPkgManager tries again when it starts.", source);
+        snprintf(out + k, n - k, "\n\nAROS Packages was not added: %s\nPkgManager will try again the next time it starts.", source);
 }
 
 int pm_su_check_text(const su_job *s, const pkg_release *r, const char *version, char *out, size_t n)
@@ -194,15 +194,15 @@ int pm_su_check_text(const su_job *s, const pkg_release *r, const char *version,
     int older = 0, newer = 0, i, shown = 0;
     size_t k;
     if (r->found != 1) {
-        snprintf(out, n, "The latest stable release (%s) has no archive for %s.\nThis PkgManager %s stays as it is.",
+        snprintf(out, n, "The latest release (%s) is not available for %s.\nInstalled: PkgManager %s",
                  r->other_version[0] ? r->other_version : "?", r->target, version);
         return 0;
     }
-    k = (size_t)snprintf(out, n, "Latest stable release: %s\n", r->version);
+    k = (size_t)snprintf(out, n, "Latest release: %s\n", r->version);
     if (s->owner[0]) {
         /* Its files are a system package's: replacing them here would have
            the system's own records say something else than the disk. */
-        if (k < n) snprintf(out + k, n - k, "PkgManager %s is part of this AROS system (package %s)\nand is updated with it: System Updates.",
+        if (k < n) snprintf(out + k, n - k, "PkgManager %s is part of this AROS system (package %s)\nand is updated with the system. See System Updates.",
                             version, s->owner);
         return 0;
     }
@@ -229,8 +229,8 @@ int pm_su_check_text(const su_job *s, const pkg_release *r, const char *version,
     } else if (r->cmp < 0) older++;
     else if (r->cmp > 0) newer++;
     if (k < n)
-        snprintf(out + k, n - k, "\n%s", newer ? "Part of this installation is newer than the release; nothing is offered."
-                 : older ? "A newer version is available. Update apkg installs it." : "Everything is up to date.");
+        snprintf(out + k, n - k, "\n%s", newer ? "Part of this installation is newer than the latest release."
+                 : older ? "Update available." : "Up to date.");
     return !newer && older > 0;
 }
 
@@ -238,9 +238,9 @@ void pm_su_plan_text(const su_job *s, const char *version, char *out, size_t n)
 {
     const su_install *in = &s->in;
     int i;
-    size_t k = (size_t)snprintf(out, n, "\33bUpdate PkgManager and apkg from %s to %s\33n\n\n"
-                                "PkgManager closes now and starts again\nwhen the new files are in place.\n"
-                                "Your applications, icons and settings are kept.\n\n", version, s->st.version);
+    size_t k = (size_t)snprintf(out, n, "\33bUpdate apkg and PkgManager from %s to %s\33n\n\n"
+                                "PkgManager will close and restart after the update.\n"
+                                "Your applications, settings and icons are kept.\n\n", version, s->st.version);
     if (s->st.managed && k < n)
         k += (size_t)snprintf(out + k, n - k, "The package arospkg in %s is replaced as an upgrade (%s -> %s).\n\n",
                               in->root, in->managed_version, s->st.version);
@@ -251,7 +251,7 @@ void pm_su_plan_text(const su_job *s, const char *version, char *out, size_t n)
     for (i = 0; i < in->n && k < n; i++)
         if (in->f[i].act == SU_REPLACE && in->f[i].copy)
             k += (size_t)snprintf(out + k, n - k, "\nAlso %s (%s)", in->f[i].path, in->f[i].version[0] ? in->f[i].version : "?");
-    if (k < n) snprintf(out + k, n - k, "\n\nThe previous files stay beside them, named .old.");
+    if (k < n && !s->st.managed) snprintf(out + k, n - k, "\n\nPrevious versions of replaced files are kept with the suffix .old.");
 }
 
 /* ------------------------------------------------------------- hand-off */

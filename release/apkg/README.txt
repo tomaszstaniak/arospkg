@@ -69,13 +69,15 @@ Install.log in SYS:Tools/PackageManager lists what Install did.
 Using apkg in a Shell
 ---------------------
 
-  apkg source-list SYS:Packages          the software sources
-  apkg source-install SYS:Packages eza   install a program
-  apkg list SYS:Packages                 what is installed
-  apkg verify SYS:Packages eza           check its files
+  apkg update            download the list of available software
+  apkg search eza        find a program
+  apkg install eza       install it
+  apkg list              installed programs
+  apkg upgrade --all     install all updates
+  apkg remove eza        remove a program
 
 Applications go into their own drawers in SYS:Packages. PkgManager does the
-same from its window: Install, Upgrade, Update all, Remove.
+same from its window: Install, Update, Update all, Remove.
 
 
 Updating apkg and PkgManager
