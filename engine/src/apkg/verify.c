@@ -333,42 +333,25 @@ finish:
     return code;
 }
 
-/* Which installed package of ROOT owns FILE: its name in *out, or
- * APKG_NOT_FOUND. For a program that is about to replace its own file. */
-apkg_status apkg_client_owner(const char *root, const char *file, char **out,
-                              apkg_error **error) {
+/* The files a program is about to replace, and who owns them. */
+static int descend(const char *base, const char *full, const char **rel) {
+    size_t n = strlen(base);
+    if (strlen(full) <= n || ak_same_name(full, base, n))
+        return 0;
+    *rel = full + n;
+    if (**rel == '/')
+        ++*rel;
+    else if (base[n - 1] != ':' && base[n - 1] != '/')
+        return 0;
+    return **rel != 0;
+}
+/* The packages of one root against every file that lies in it. */
+static apkg_status owners_in(const char *root, char *const *full, size_t count,
+                             apkg_file_owner *out, apkg_error **error) {
     apkg_open_options options = {0};
     apkg_ctx *ctx = NULL;
     apkg_snapshot *snapshot = NULL;
-    char base[AK_PATH], dir[AK_PATH], parent[AK_PATH], full[AK_PATH];
-    const char *leaf, *rel;
-    size_t n;
     apkg_status code;
-    if (error)
-        *error = NULL;
-    if (!root || !file || !out)
-        return APKG_INVALID;
-    *out = NULL;
-    if (!(leaf = strrchr(file, '/')) && !(leaf = strrchr(file, ':')))
-        return APKG_INVALID;
-    n = (size_t)(leaf - file) + (*leaf == ':');
-    if (n >= sizeof parent)
-        return APKG_LIMIT;
-    memcpy(parent, file, n);
-    parent[n] = 0;
-    leaf++;
-    if (pkg_fs_canonical_dir(root, base, sizeof base) ||
-        pkg_fs_canonical_dir(*parent ? parent : "/", dir, sizeof dir) ||
-        ak_path(full, dir, leaf))
-        return APKG_NOT_FOUND;
-    n = strlen(base);
-    if (ak_same_name(full, base, n) || strlen(full) <= n)
-        return APKG_NOT_FOUND;
-    rel = full + n;
-    if (*rel == '/')
-        rel++;
-    else if (base[n - 1] != ':' && base[n - 1] != '/')
-        return APKG_NOT_FOUND;
     options.contract_version = APKG_CONTRACT_VERSION;
     options.struct_size = sizeof options;
     ak_client_store(&options, NULL);
@@ -376,45 +359,134 @@ apkg_status apkg_client_owner(const char *root, const char *file, char **out,
     code = apkg_open(&options, &ctx, error);
     if (!code)
         code = apkg_snapshot_read(ctx, &snapshot, error);
-    if (!code && snapshot->view.state != APKG_ROOT_READY)
-        code = APKG_NOT_FOUND;
-    for (size_t i = 0; !code && !*out && i < snapshot->nrows; i++) {
+    if (code)
+        goto done;
+    if (snapshot->view.state == APKG_ROOT_ABSENT ||
+        snapshot->view.state == APKG_ROOT_LEGACY)
+        goto done; /* no record of this engine: it owns nothing here */
+    if (snapshot->view.state != APKG_ROOT_READY) {
+        code = snapshot->view.state == APKG_ROOT_PENDING
+                   ? ak_fail(error, APKG_RECOVERY_REQUIRED,
+                             "an operation in this drawer was interrupted", root)
+                   : ak_fail(error, APKG_INVALID,
+                             "the apkg records of this drawer cannot be read", root);
+        goto done;
+    }
+    for (size_t i = 0; !code && i < snapshot->nrows; i++) {
         const char *name = snapshot->rows[i].name.value.data;
         ak_json files = {0};
-        const char *at = rel;
         size_t length = strlen(name);
-        int list, body, placed;
+        int list, body, system;
         code = ak_entry_files(snapshot->records[i], strlen(snapshot->records[i]),
                               &files);
-        if (code)
+        if (code) {
+            code = ak_fail(error, code, "the record of a package cannot be read", name);
             break;
+        }
         list = array(&files);
         body = ak_member(&files, 0, "body");
-        placed = ak_equal(&files, ak_member(&files, body < 0 ? 0 : body, "kind"),
+        system = ak_equal(&files, ak_member(&files, body < 0 ? 0 : body, "kind"),
                           "system");
-        if (!placed) {
-            if (ak_same_name(rel, name, length) || rel[length] != '/')
-                list = -1;
-            else
-                at = rel + length + 1;
-        }
-        for (size_t k = list < 0 ? 0 : (size_t)list + 1;
-             list >= 0 && k < files.tokens[list].next; k = files.tokens[k].next) {
-            char path[AK_PATH];
-            if (ak_string(&files, ak_member(&files, (int)k, "path"), path,
-                          sizeof path) ||
-                strlen(path) != strlen(at) ||
-                ak_same_name(path, at, strlen(at)))
+        for (size_t f = 0; f < count && !code; f++) {
+            const char *at;
+            if (*out[f].package || !descend(root, full[f], &at))
                 continue;
-            if (!(*out = ak_copy(name, length)))
-                code = APKG_NOMEM;
-            break;
+            if (!system) {
+                /* A bundle's paths are inside its own drawer. */
+                if (ak_same_name(at, name, length) || at[length] != '/')
+                    continue;
+                at += length + 1;
+            }
+            for (size_t k = list < 0 ? 0 : (size_t)list + 1;
+                 list >= 0 && k < files.tokens[list].next;
+                 k = files.tokens[k].next) {
+                char path[AK_PATH];
+                if (ak_string(&files, ak_member(&files, (int)k, "path"), path,
+                              sizeof path)) {
+                    code = ak_fail(error, APKG_INVALID,
+                                   "the record of a package cannot be read", name);
+                    break;
+                }
+                if (strlen(path) != strlen(at) ||
+                    ak_same_name(path, at, strlen(at)))
+                    continue;
+                if (length >= sizeof out[f].package ||
+                    strlen(root) >= sizeof out[f].root) {
+                    code = ak_fail(error, APKG_LIMIT, "path too long", root);
+                    break;
+                }
+                strcpy(out[f].package, name);
+                strcpy(out[f].root, root);
+                if (ak_string(&files, ak_member(&files, (int)k, "sha256"),
+                              out[f].sha256, sizeof out[f].sha256))
+                    *out[f].sha256 = 0;
+                out[f].system = system;
+                break;
+            }
         }
         ak_json_free(&files);
     }
-    if (!code && !*out)
-        code = APKG_NOT_FOUND;
+done:
     apkg_snapshot_free(snapshot);
     apkg_close(ctx);
+    return code;
+}
+apkg_status apkg_client_owners(const char *const *file, size_t count,
+                               apkg_file_owner *out, apkg_error **error) {
+    char **full, dir[AK_PATH], up[AK_PATH], meta[AK_PATH];
+    apkg_status code = APKG_OK;
+    if (error)
+        *error = NULL;
+    if (!file || !count || !out)
+        return APKG_INVALID;
+    memset(out, 0, count * sizeof *out);
+    if (!(full = calloc(count, sizeof *full)))
+        return APKG_NOMEM;
+    for (size_t i = 0; i < count && !code; i++) {
+        char parent[AK_PATH], path[AK_PATH];
+        const char *leaf = strrchr(file[i], '/');
+        size_t n;
+        if (!leaf)
+            leaf = strrchr(file[i], ':');
+        n = leaf ? (size_t)(leaf - file[i]) + (*leaf == ':') : 0;
+        if (!leaf || !leaf[1] || n >= sizeof parent) {
+            code = ak_fail(error, APKG_INVALID, "not the full name of a file", file[i]);
+            break;
+        }
+        memcpy(parent, file[i], n);
+        parent[n] = 0;
+        if (pkg_fs_canonical_dir(*parent ? parent : "/", dir, sizeof dir) ||
+            ak_path(path, dir, leaf + 1))
+            code = ak_fail(error, APKG_IO, "cannot find the drawer of this file", file[i]);
+        else if (!(full[i] = ak_copy(path, strlen(path))))
+            code = APKG_NOMEM;
+    }
+    /* Every drawer above a file may be a root: the applications' drawer, the
+     * system's volume, or both. Each is asked once, for all files in it. */
+    for (size_t i = 0; i < count && !code; i++) {
+        strcpy(dir, full[i]);
+        while (!code && !ak_parent(dir, up) && strcmp(up, dir)) {
+            const char *rel;
+            size_t before = 0;
+            int there;
+            strcpy(dir, up);
+            while (before < i && !descend(dir, full[before], &rel))
+                before++;
+            if (before < i)
+                continue; /* asked for an earlier file */
+            if (ak_path(meta, dir, ".apkg")) {
+                code = ak_fail(error, APKG_LIMIT, "path too long", dir);
+                break;
+            }
+            there = ak_exists(meta);
+            if (there < 0)
+                code = ak_fail(error, APKG_IO, "cannot look for apkg's records", dir);
+            else if (there)
+                code = owners_in(dir, full, count, out, error);
+        }
+    }
+    for (size_t i = 0; i < count; i++)
+        free(full[i]);
+    free(full);
     return code;
 }

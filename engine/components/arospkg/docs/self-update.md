@@ -36,6 +36,15 @@ The previous version stays: as `<file>.old` beside each replaced file, or
 for an installed package as its previous revision (`apkg rollback
 arospkg`).
 
+## Files that belong to the AROS system
+
+When apkg and PkgManager are part of an AROS system that apkg manages, they
+are updated with the system. Before it plans, before it writes and when it
+settles an interrupted update, self-update asks the package records who owns
+each file. A file that belongs to an installed package is left alone, also
+when it is recorded as a copy of your own installation. When the records
+cannot be read, nothing is changed.
+
 ## Which installation an apkg belongs to
 
 apkg started from a drawer with PkgManager in it belongs to that drawer. A
@@ -121,6 +130,19 @@ for each file the update listed. For the package `arospkg`:
 ```
 apkg rollback arospkg
 ```
+
+Do this before the applications of arospkg 0.8 are imported. After the import
+apkg and PkgManager are no longer a package. The version from before it then
+comes back together with the package list of arospkg 0.8:
+
+```
+apkg migrate back SYS:Packages
+apkg rollback arospkg
+```
+
+Applications installed, updated or removed since the import stay as they are
+in their drawers, and arospkg 0.8 does not know about those changes. A copy in
+`C:` is not part of the package; the command says how to replace it.
 
 ## If an update was interrupted
 

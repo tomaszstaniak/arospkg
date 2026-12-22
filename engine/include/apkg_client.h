@@ -486,10 +486,21 @@ apkg_status apkg_client_takeover(const char *root, const char *target,
  * create makes it. APKG_NOT_FOUND for a root without a data drawer yet. */
 apkg_status apkg_client_root_data(const char *root, const char *leaf, int create,
                                   char *out, size_t size);
-/* The installed package of ROOT that owns FILE: its name in *out (free with
- * apkg_client_text_free), or APKG_NOT_FOUND. */
-apkg_status apkg_client_owner(const char *root, const char *file, char **out,
-                              apkg_error **error);
+/* Who owns FILE[i], asked before a program replaces files itself: the
+ * package that lists it, in any root whose drawer the file lies in (the
+ * applications' drawer, the volume of a managed system). APKG_OK: every
+ * file is answered, and an empty `package` means that none owns it. Any
+ * other status: for at least one file it could not be established (an
+ * unreadable record, an interrupted operation, a drawer that cannot be
+ * found), and none may be taken as free. */
+typedef struct {
+    char package[256];
+    char root[1024];
+    char sha256[65]; /* of the file as the package installed it */
+    int system;      /* a system package: updated with the system */
+} apkg_file_owner;
+apkg_status apkg_client_owners(const char *const *file, size_t count,
+                               apkg_file_owner *out, apkg_error **error);
 /* Hash current declared paths against the installed signed descriptor.
  * Success means the diagnostic report completed; changed/missing/unknown are
  * report facts, never an implicit repair. Signature invalidity, unsupported

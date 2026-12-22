@@ -93,6 +93,7 @@ static char root[PKG_MAXPATH] = "SYS:Packages";
 /* The system's own root: where its update source is recorded (its data drawer)
    and S/Release says what the system is. Never the applications drawer. */
 static char sys_root[PKG_MAXPATH] = "SYS:";
+static const char *system_update_words(void);
 /* apkg_client_root_status of each: absent, legacy, ready, pending, invalid */
 static char apps_state[16], sys_state[16], apps_diag[200];
 /* SYS:S/Release of a system made with the Distribution Kit */
@@ -118,6 +119,7 @@ static int su_offer;              /* the check found a newer release */
 static int su_confirming;         /* the confirmation shows the update */
 static int su_handed_off;         /* apkg has the update: quit now */
 static int after_update;          /* started again by that apkg */
+static int from_08;               /* and the version before was arospkg 0.8 */
 static char start_note[900];      /* what the update did, said with the takeover */
 /* The plan as the user reads it, made from common_preview_text, and which
    of the two the confirmation shows. A plan that would change the running
@@ -1236,9 +1238,8 @@ static int upgrade_all_gate(rx_job *j)
         status(why);
         if (apps.restarts && !auto_yes && strcmp(j->origin, "arexx"))
             MUI_Request(app, win, 0, (STRPTR)"Update all", (STRPTR)"OK",
-                        (STRPTR)"All applications are up to date.\n\n"
-                                "%ld system update(s) available. To install them, boot from\n"
-                                "a newer AROS ISO and run S:apkg-update-system.", (IPTR)apps.restarts);
+                        (STRPTR)"All applications are up to date.\n\n%s",
+                        (IPTR)system_update_words());
         return 1;
     }
     free(upall_names);
@@ -1488,10 +1489,11 @@ static void su_done(job_kind kind, int code, const char *why)
             pkg_err e;
             memset(&e, 0, sizeof e);
             a = auto_yes ? 1 : MUI_Request(app, win_about, 0, (STRPTR)"Update PkgManager and apkg",
-                                           (STRPTR)"Update it too|Leave it|Cancel",
-                                           (STRPTR)"Another copy of apkg was found: %s (%s).\n"
-                                                   "Update it too? Your choice is remembered.",
-                                           (IPTR)sujob.c_path, (IPTR)sujob.c_version);
+                                           (STRPTR)"_Include|_Skip|_Cancel",
+                                           (STRPTR)"Additional apkg installation\n\n"
+                                                   "C:apkg (%s)\n\n"
+                                                   "Include this copy in current and future updates?",
+                                           (IPTR)sujob.c_version);
             if (a == 0) { busy(0); su_say("Update cancelled. Nothing was changed.", NULL); return; }
             if (su_record(sujob.c_path, a == 1 ? in->drawer : "", &e) != PKG_OK) {
                 snprintf(line, sizeof line, "%s (%s)", e.summary, e.subject);
@@ -1540,9 +1542,8 @@ static int takeover_offer(int ask)
     if (busy_now() || !pm_takeover_due(root, apps_state)) return 0;
     if (ask && MUI_Request(app, win, 0, (STRPTR)"Import applications", (STRPTR)"_Import|_Not now",
                            (STRPTR)"Import applications from arospkg 0.8?\n\n"
-                                   "Your applications will stay in %s\n"
-                                   "with their settings and icons.\n"
-                                   "After import, arospkg 0.8 can no longer manage them.", (IPTR)root) != 1)
+                                   "Applications, settings and icons will remain in\n%s.\n\n"
+                                   "After import, arospkg 0.8 can no longer manage\nthese applications.", (IPTR)root) != 1)
         return 1;
     begin(JOB_TAKEOVER, NULL, "start");
     return 1;
@@ -1556,6 +1557,8 @@ static void su_at_start(void)
         logline("self-update result: ok=%d changed=%d %s -> %s: %s | %s", r.ok, r.changed, r.from, r.to, r.summary, r.detail);
         /* Started from its icon it gets no argument that says so. */
         if (r.ok && r.changed) after_update = 1;
+        /* Any later version may have been told "Not now". */
+        from_08 = r.ok && r.changed && !strncmp(r.from, "0.", 2);
         if (r.ok && r.changed && r.to[0])
             snprintf(start_note, sizeof start_note, "Updated apkg and PkgManager to %s.", r.to);
         else snprintf(start_note, sizeof start_note, "%s\n%s", r.summary, r.detail);
@@ -1656,6 +1659,47 @@ static void source_words(char *out, size_t n)
     snprintf(out, n, "%s", h ? h + 3 : sys_src.endpoint);
 }
 
+/* The volume of the managed system by the name on the disk, which it keeps
+   when the computer is started from an ISO; DH0: and the like may be another
+   disk there. Not given when two mounted volumes share the name, or when a
+   Shell could not take it as one plain word. */
+static int system_volume(char *out, size_t n)
+{
+    char name[PKG_MAXPATH], *c;
+    struct DosList *d;
+    int same = 0;
+    BPTR l = Lock((CONST_STRPTR)sys_root, SHARED_LOCK);
+    if (!l) return 0;
+    if (!NameFromLock(l, (STRPTR)name, sizeof name)) name[0] = 0;
+    UnLock(l);
+    if (!(c = strchr(name, ':')) || c[1] || c == name) return 0;
+    *c = 0;
+    if (strspn(name, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-") != strlen(name)) return 0;
+    d = LockDosList(LDF_VOLUMES | LDF_READ);
+    while ((d = NextDosEntry(d, LDF_VOLUMES))) {
+        LONG k = d->dol_Name ? (LONG)AROS_BSTR_strlen(d->dol_Name) : 0;
+        if (k == (LONG)strlen(name) && !strncasecmp((const char *)AROS_BSTR_ADDR(d->dol_Name), name, (size_t)k)) same++;
+    }
+    UnLockDosList(LDF_VOLUMES | LDF_READ);
+    if (same != 1) return 0;
+    snprintf(out, n, "%s:", name);
+    return 1;
+}
+
+/* How a system update is installed. */
+static const char *system_update_words(void)
+{
+    static char text[400];
+    char volume[PKG_MAXPATH];
+    if (system_volume(volume, sizeof volume))
+        snprintf(text, sizeof text, "System update requires a newer AROS ISO.\n\nBoot from the ISO and run:\n\n"
+                 "Execute S:apkg-update-system %s", volume);
+    else
+        snprintf(text, sizeof text, "System update requires a newer AROS ISO.\n\nBoot from the ISO and run:\n\n"
+                 "Execute S:apkg-update-system DH0:\n\nReplace DH0: with the volume this system is installed on.");
+    return text;
+}
+
 static void sys_show(void)
 {
     int managed = !strcmp(sys_state, "ready");
@@ -1678,9 +1722,7 @@ static void sys_show(void)
         if (k < sizeof sys_line)
             k += (size_t)snprintf(sys_line + k, sizeof sys_line - k, "\33bUpdate source:\33n %s\n\n%s",
                                   sys_src.set ? from : "none recorded",
-                                  sys_src.set ? "To install an update, boot from a newer AROS ISO with\n"
-                                                "this disk attached and run S:apkg-update-system\n"
-                                                "(see Details...)."
+                                  sys_src.set ? system_update_words()
                                               : "No update source is recorded for this system, so it cannot be checked.");
         if (sys_check[0] && k < sizeof sys_line)
             snprintf(sys_line + k, sizeof sys_line - k, "\n\n%s", sys_check);
@@ -1695,12 +1737,11 @@ static void sys_details(void)
     char text[1600];
     snprintf(text, sizeof text,
              "System root: %s\nUpdate source: %s\nAddress: %s\nChannel id: %s\nSystem package: %s\n%s%s%s%s%s%s"
-             "\nTo update: boot from a newer AROS ISO with this disk attached\n(here DH0:) and type in a Shell:\n"
-             "  Execute S:apkg-update-system DH0:\n\nIn a Shell on this system: apkg system-source %s",
+             "\n\n%s\n\nIn a Shell on this system: apkg system-source %s",
              sys_root, sys_src.set ? sys_src.name : "none", sys_src.set ? sys_src.endpoint : "-",
              sys_src.set ? sys_src.channel : "-", sys_src.package[0] ? sys_src.package : "aros-base",
              rel.read ? "Distribution: " : "", rel.read ? rel.distribution : "", rel.read ? "\nAROS commit: " : "",
-             rel.read ? rel.commit : "", rel.read ? "\nBase snapshot: " : "", rel.read ? rel.snapshot : "", sys_root);
+             rel.read ? rel.commit : "", rel.read ? "\nBase snapshot: " : "", rel.read ? rel.snapshot : "", system_update_words(), sys_root);
     MUI_Request(app, win_prefs, 0, (STRPTR)"System Updates: details", (STRPTR)"OK", (STRPTR)"%s", (IPTR)text);
 }
 
@@ -1960,7 +2001,7 @@ static void setup_start(void)
 /* At the start, in a drawer that is not ready to use: what to do now. */
 static void first_run_offer(void)
 {
-    if (after_update && takeover_offer(0)) return;
+    if (from_08 && takeover_offer(0)) return;
     if (!busy_now() && !strcmp(apps_state, "ready") && !srcs.n && pm_source_due(root)) {
         /* Agreed to with the takeover: nothing to ask again. */
         job_args ja;

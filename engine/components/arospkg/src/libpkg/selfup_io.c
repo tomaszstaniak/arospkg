@@ -14,6 +14,7 @@
  * again. */
 #include "internal.h"
 #include "selfup.h"
+#include "apkg_client.h"
 #include "net.h"
 #include "util.h"
 #include "sha256.h"
@@ -162,7 +163,56 @@ static int add_file(su_install *in, su_role role, const char *path, int copy)
     return 0;
 }
 
-int su_add_copy(su_install *in, const char *path) { return add_file(in, SU_APKG, path, 1); }
+/* Who owns `f[0..n-1]`: 0 with each answered, -1 with the reason. */
+static int ask_owners(su_file **f, int n, char *why, size_t wn)
+{
+    const char *path[SU_MAXFILES + 1];
+    apkg_file_owner *o;
+    apkg_error *err = NULL;
+    apkg_status s;
+    int i;
+    why[0] = 0;
+    if (!n) return 0;
+    if (!(o = (apkg_file_owner *)calloc((size_t)n, sizeof *o))) { snprintf(why, wn, "Out of memory."); return -1; }
+    for (i = 0; i < n; i++) path[i] = f[i]->path;
+    s = apkg_client_owners(path, (size_t)n, o, &err);
+    if (s != APKG_OK) {
+        const apkg_error_view *v = err ? apkg_error_get(err) : NULL;
+        if (v && v->message.size)
+            snprintf(why, wn, "%.*s: %.*s", (int)v->subject.size, v->subject.data ? v->subject.data : "",
+                     (int)v->message.size, v->message.data);
+        else snprintf(why, wn, "The records of installed packages cannot be read (status %d).", (int)s);
+    }
+    for (i = 0; i < n && s == APKG_OK; i++) {
+        snprintf(f[i]->owner, sizeof f[i]->owner, "%s", o[i].package);
+        snprintf(f[i]->owner_root, sizeof f[i]->owner_root, "%s", o[i].root);
+        snprintf(f[i]->owner_sha, sizeof f[i]->owner_sha, "%s", o[i].sha256);
+        f[i]->owner_system = o[i].system;
+    }
+    apkg_error_free(err);
+    free(o);
+    return s == APKG_OK ? 0 : -1;
+}
+
+void su_owners(su_install *in)
+{
+    su_file *f[SU_MAXFILES + 1];
+    int i, n = 0;
+    for (i = 0; i < in->n; i++) f[n++] = &in->f[i];
+    if (in->started[0]) {
+        in->self.role = in->self.role == SU_PKGMANAGER ? SU_PKGMANAGER : SU_APKG;
+        snprintf(in->self.path, sizeof in->self.path, "%s", in->started);
+        f[n++] = &in->self;
+    }
+    in->owners_known = ask_owners(f, n, in->owners_why, sizeof in->owners_why) == 0;
+}
+
+int su_add_copy(su_install *in, const char *path)
+{
+    if (add_file(in, SU_APKG, path, 1) != 0) return -1;
+    su_owners(in);
+    return 0;
+}
 
 /* ------------------------------------------------------------- record */
 
@@ -435,6 +485,8 @@ pkg_status su_locate(const char *started, int started_is_apkg, const char *root,
     } else if (w->kind == SU_WHERE_ALONE && started_is_apkg) {
         add_file(in, SU_APKG, f->started, 1);
     }
+    in->self.role = started_is_apkg ? SU_APKG : SU_PKGMANAGER;
+    su_owners(in);
     return PKG_OK;
 }
 
@@ -450,6 +502,11 @@ int su_unrecorded_c_apkg(const su_install *in, char *path, size_t n, char *versi
     memset(&f, 0, sizeof f);
     f.role = SU_APKG;
     snprintf(f.path, sizeof f.path, "%s", c);
+    {
+        /* A package's file, or one it cannot be said of, is not offered. */
+        su_file *one = &f;
+        if (ask_owners(&one, 1, why, sizeof why) != 0 || f.owner[0]) return 0;
+    }
     file_facts(&f);
     snprintf(path, n, "%s", c);
     snprintf(version, vn, "%s", f.version[0] ? f.version : "unknown version");
@@ -946,7 +1003,9 @@ pkg_status su_precheck(const su_install *in, const char *root, int from_window, 
 {
     const char *roots[2];
     int i, un = 0, mine;
-    char *have;
+    char *have, line[160], text[700];
+    if ((i = su_may_update(in, line, sizeof line, text, sizeof text)) != SU_FREE)
+        return pkg_fail(e, i == SU_OWNED ? PKG_E_CONFLICT : PKG_E_IO, line, text, "");
     roots[0] = root;
     roots[1] = in->home == SU_HOME_MANAGED ? in->root : "";
     for (i = 0; i < 2; i++) {
@@ -1033,6 +1092,26 @@ pkg_status su_apply(su_install *in, const su_stage *st, const char *root, pkg_er
                          "Close it first, or use Update apkg in its About window. Nothing was changed.", in->drawer);
             goto out;
         }
+    }
+
+    {
+        /* Whose the files are, once more: this may be a plan another program
+           made (PkgManager's hand-off), from before a system update. */
+        su_file *f[SU_MAXFILES];
+        int n = 0;
+        for (i = 0; i < in->n; i++) if (in->f[i].act == SU_REPLACE) f[n++] = &in->f[i];
+        if (ask_owners(f, n, why, sizeof why) != 0) {
+            s = pkg_fail(e, PKG_E_IO, "cannot tell whether these programs belong to an installed package",
+                         "Nothing was changed.", why);
+            goto out;
+        }
+        for (i = 0; i < n; i++)
+            if (f[i]->owner[0]) {
+                snprintf(why, sizeof why, "It belongs to the package %s in %s. Nothing was changed. "
+                         "Check for updates again.", f[i]->owner, f[i]->owner_root);
+                s = pkg_fail(e, PKG_E_CONFLICT, "a file of this update belongs to an installed package", why, f[i]->path);
+                goto out;
+            }
     }
 
     /* 1. Every new file beside its target, checked. Nothing is renamed yet. */
@@ -1173,6 +1252,54 @@ out:
 
 /* ------------------------------------------------------------- recover */
 
+/* The journal's files that a package lists are the package's to say: such a
+   file gets back what the package installed if that lies beside it as .old
+   and this update's version, or nothing, is in its place, and is otherwise
+   not touched. It then leaves the journal; the rest is settled without it.
+   `note` names them. -1: the owners could not be established. */
+static int settle_owned(su_journal *j, char *note, size_t nn, char *why, size_t wn)
+{
+    su_file *q = (su_file *)calloc(SU_MAXFILES, sizeof *q), *f[SU_MAXFILES];
+    int at[SU_MAXFILES], i, k, n = 0, rc = 0;
+    size_t used = 0;
+    note[0] = 0;
+    if (!q) { snprintf(why, wn, "Out of memory."); return -1; }
+    scan_journal(j);
+    for (i = 0; i < j->n; i++) {
+        /* A drawer that is gone has nothing left to replace. */
+        if (j->f[i].now == SU_J_ABSENT && !j->f[i].have_new && !j->f[i].have_old) continue;
+        snprintf(q[n].path, sizeof q[n].path, "%s", j->f[i].path);
+        f[n] = &q[n]; at[n++] = i;
+    }
+    if (ask_owners(f, n, why, wn) != 0) rc = -1;
+    for (k = n - 1; k >= 0 && rc == 0; k--) {
+        su_jfile *x = &j->f[at[k]];
+        char o[PKG_MAXPATH + 8], nw[PKG_MAXPATH + 8];
+        int back;
+        if (!q[k].owner[0]) continue;
+        snprintf(o, sizeof o, "%s.old", x->path);
+        snprintf(nw, sizeof nw, "%s.new", x->path);
+        back = su_owned_restore(x->now, file_is(x->path, q[k].owner_sha), file_is(o, q[k].owner_sha));
+        if (back) {
+            u_delete(nw);
+            if ((u_exists(x->path) && !Rename((CONST_STRPTR)x->path, (CONST_STRPTR)nw))
+                || !Rename((CONST_STRPTR)o, (CONST_STRPTR)x->path)) {
+                snprintf(why, wn, "Cannot put back %s, a file of the package %s.", x->path, q[k].owner);
+                rc = -1;
+                break;
+            }
+        }
+        u_delete(nw);
+        if (used < nn)
+            used += (size_t)snprintf(note + used, nn - used, "; %s belongs to the package %s and was %s", x->path,
+                                     q[k].owner, back ? "put back" : "left as it is");
+        memmove(x, x + 1, (size_t)(j->n - at[k] - 1) * sizeof *x);
+        j->n--;
+    }
+    free(q);
+    return rc;
+}
+
 pkg_status su_recover(int *found, char *steps, size_t n, pkg_err *e)
 {
     su_journal j;
@@ -1180,6 +1307,7 @@ pkg_status su_recover(int *found, char *steps, size_t n, pkg_err *e)
     roots rs;
     pkg_status s;
     int managed = -1, d, i, bad = 0;
+    char note[600], why[300];
 
     *found = 0;
     steps[0] = 0;
@@ -1200,6 +1328,14 @@ pkg_status su_recover(int *found, char *steps, size_t n, pkg_err *e)
        settles its transaction; its registry then says which way to go. */
     if ((s = take_roots(&rs, NULL, j.root, e)) != PKG_OK) { su_unlock(); return s; }
     if (j.root[0]) managed = managed_at(j.root, j.managed_to) ? 1 : 0;
+    if (settle_owned(&j, note, sizeof note, why, sizeof why) != 0) {
+        snprintf(steps, n, "%s\nThe interrupted update was left as it is. Settle that first, then run "
+                 "apkg self-update --recover again.\n", why);
+        drop_roots(&rs);
+        su_unlock();
+        return pkg_fail(e, PKG_E_IO, "cannot tell whether the files of the interrupted update belong to an "
+                        "installed package", steps, SU_JOURNAL_FILE);
+    }
     scan_journal(&j);
     d = su_recover_decide(&j, managed, steps, n);
     for (i = 0; i < j.n && !bad; i++) {
@@ -1214,9 +1350,11 @@ pkg_status su_recover(int *found, char *steps, size_t n, pkg_err *e)
     if (d == SU_REC_STUCK) {
         s = pkg_fail(e, PKG_E_UNRESOLVED_TXN, "an interrupted update of apkg cannot be recovered", steps, SU_JOURNAL_FILE);
     } else {
-        snprintf(steps, n, "%s", d == SU_REC_FORWARD ? "finished: the new version is in place"
+        /* Files a package took back are all there was to do, or part of it. */
+        if (d == SU_REC_DONE && note[0]) snprintf(steps, n, "%s", note + strspn(note, "; "));
+        else snprintf(steps, n, "%s%s", d == SU_REC_FORWARD ? "finished: the new version is in place"
                                : d == SU_REC_BACKWARD ? "undone: the previous version is back"
-                               : "no changes were needed");
+                               : "no changes were needed", note);
         clean_news(&j);
         u_delete(SU_JOURNAL_FILE);
         s = PKG_OK;

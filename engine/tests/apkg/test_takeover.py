@@ -168,6 +168,51 @@ class Takeover(unittest.TestCase):
         self.ok(self.take())
         self.assertEqual(sorted(self.installed()), ['local', 'newer', 'same'])
 
+    def test_back_after_the_package_manager_updated_itself(self):
+        """Its record names what is in the drawer; nothing else in it changes."""
+        def files(version):
+            return {'apkg': b'apkg ' + version, 'PkgManager': b'window ' + version, 'BUILD.txt': b'build ' + version,
+                    'application.json': json.dumps(dict(schema=1, id='arospkg', version=version.decode())).encode(),
+                    'README.txt': b'read me'}
+        legacy(self.root, 'arospkg', '1.1.0', files(b'1.1.0'), revision=2)
+        record = self.root / 'db/installed/arospkg.json'
+        first = json.loads(record.read_bytes()) | {'note': 'a "quoted" \\ line\nand the next', 'previous': {'registry': 'db/previous/arospkg.json'}}
+        record.write_text(json.dumps(first))
+        others = {p.name: p.read_bytes() for p in record.parent.iterdir() if p != record}
+        self.ok(self.take())
+        for name, data in files(b'1.1.1').items():
+            (self.root / 'arospkg' / name).write_bytes(data)
+        # Not one of the four an update replaces: this change is the user's.
+        (self.root / 'arospkg/README.txt').write_bytes(b'my notes')
+        self.ok(cli('migrate', 'back', self.root))
+        now = json.loads(record.read_bytes())
+        for entry in now['contents']:
+            data = files(b'1.1.1')[entry['path']]
+            self.assertEqual((entry['sha256'], entry['size']), (hashlib.sha256(data).hexdigest(), len(data)))
+        self.assertEqual((now['version'], now['revision']), ('1.1.1', 0))
+        self.assertEqual({k: v for k, v in now.items() if k not in ('version', 'revision', 'contents')},
+                         {k: v for k, v in first.items() if k not in ('version', 'revision', 'contents')})
+        self.assertEqual({p.name: p.read_bytes() for p in record.parent.iterdir() if p != record}, others)
+        # Once more round: nothing left to bring up to date.
+        same = record.read_bytes()
+        self.ok(self.take())
+        self.ok(cli('migrate', 'back', self.root))
+        self.assertEqual(record.read_bytes(), same)
+
+    def test_the_package_manager_is_no_application_after_the_import(self):
+        self.ok(self.take())
+        back = cli('rollback', 'arospkg', '--root', self.root, '--yes')
+        self.assertEqual(back.returncode, 10)
+        self.assertIn('no longer installed as a package', back.stderr)
+        self.assertNotIn('migrate back', back.stderr)
+        (self.root / '.apkg-legacy/db/previous').mkdir()
+        (self.root / '.apkg-legacy/db/previous/arospkg.json').write_bytes(b'{}')
+        back = cli('rollback', 'arospkg', '--root', self.root, '--yes')
+        self.assertIn(f'apkg migrate back "{self.root}"', back.stderr)
+        up = cli('upgrade', 'arospkg', '--root', self.root, '--yes')
+        self.assertEqual(up.returncode, 10)
+        self.assertIn('apkg self-update', up.stderr)
+
     def test_a_refusal_gives_the_old_registry_back(self):
         before = tree(self.root)
         lib.apkg_test_fault.argtypes = [C.c_int, C.c_int]

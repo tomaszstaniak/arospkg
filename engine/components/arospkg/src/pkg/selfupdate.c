@@ -123,6 +123,24 @@ static const char *choose(const su_facts *f, char *buf, size_t n)
     return buf;
 }
 
+/* A package's program is not updated here. The question "is there an
+   update" is answered with that; the update itself is refused. */
+static int refused(const su_install *in, int check)
+{
+    char line[160], why[700];
+    switch (su_may_update(in, line, sizeof line, why, sizeof why)) {
+    case SU_FREE: return -1;
+    case SU_OWNED:
+        if (!check) return fail(line, why);
+        printf("%s", line);
+        if (in->self.owner[0]) printf(" (package %s)", in->self.owner);
+        printf(".\n");
+        pr_text(why, 0);
+        return 0;
+    default: return fail(line, why);
+    }
+}
+
 static int yes_no(const char *q)
 {
     char ans[16];
@@ -191,6 +209,8 @@ int apkg_self_update(const char *current, const char *root, const su_opts *o)
     if (su_locate(self, 1, root, chosen, &in, &w, &f, &e) != PKG_OK) return fail_e(&e);
     if (w.kind == SU_WHERE_BROKEN) return fail("cannot tell which installation this apkg belongs to", w.why);
     if (w.kind == SU_WHERE_CHOOSE) {
+        /* Not asked where a system's own apkg belongs: it belongs to the system. */
+        if ((rc = refused(&in, o->check)) >= 0) return rc;
         if (o->check) {
             list_candidates(&f);
             printf("Run apkg self-update to choose one. Updates were not checked.\n");
@@ -200,7 +220,10 @@ int apkg_self_update(const char *current, const char *root, const su_opts *o)
         if (su_locate(self, 1, root, chosen, &in, &w, &f, &e) != PKG_OK) return fail_e(&e);
         if (w.kind == SU_WHERE_BROKEN) return fail("cannot use that installation", w.why);
     }
-    if (w.record && !o->check) {
+    if ((rc = refused(&in, o->check)) >= 0) return rc;
+    if (in.self.owner[0])
+        printf("%s belongs to the package %s and is not updated here.\n\n", self, in.self.owner);
+    else if (w.record && !o->check) {
         if (su_record(self, w.kind == SU_WHERE_ALONE ? "" : w.drawer, &e) != PKG_OK) return fail_e(&e);
         printf("Recorded: %s %s.\n\n", self, w.kind == SU_WHERE_ALONE ? "is used on its own"
                                                                        : "belongs to that installation");
@@ -210,9 +233,9 @@ int apkg_self_update(const char *current, const char *root, const su_opts *o)
            asked about once, never searched for anywhere else. */
         char cp[PKG_MAXPATH], cv[48];
         if (su_unrecorded_c_apkg(&in, cp, sizeof cp, cv, sizeof cv)) {
-            printf("Another copy of apkg was found: %s (%s).\n", cp, cv);
+            printf("Additional apkg installation: %s (%s)\n", cp, cv);
             if (IsInteractive(Input())) {
-                int y = yes_no("Update it too? Your choice is remembered.");
+                int y = yes_no("Include this copy in current and future updates?");
                 if (su_record(cp, y ? in.drawer : "", &e) != PKG_OK) {
                     fail_e(&e);
                     printf("Nothing was changed.\n");
@@ -385,4 +408,35 @@ int apkg_self_update_apply(const char *handoff)
         return s == PKG_OK ? 5 : 10;
     }
     return s == PKG_OK ? 0 : 10;
+}
+
+int apkg_self_rollback(const char *root)
+{
+    pkg_ctx *c = NULL;
+    pkg_err e;
+    pkg_status s;
+    char drawer[PKG_MAXPATH], own[PKG_MAXPATH], said[PKG_MAXPATH + 200];
+    memset(&e, 0, sizeof e);
+    if ((s = pkg_open(root, PKG_OPEN_WRITE, &c, &e)) == PKG_OK) {
+        s = pkg_rollback(c, "arospkg", PKG_STOP_NONE, &e);
+        pkg_close(c);
+    }
+    if (s != PKG_OK) {
+        snprintf(said, sizeof said, "Could not go back to the previous version: %s", e.summary);
+        pr_text(said, 0);
+        if (e.detail[0]) pr_text(e.detail, 2);
+        return 10;
+    }
+    u_join(drawer, sizeof drawer, root, "arospkg");
+    printf("The previous version of apkg and PkgManager is back in %s.\n", drawer);
+    /* A copy such as C:apkg is no part of the package. Left as it is it would
+       import this root with its next command. */
+    BPTR there = Lock((CONST_STRPTR)drawer, SHARED_LOCK);
+    int inside = there && SameLock(there, GetProgramDir()) == LOCK_SAME;
+    if (there) UnLock(there);
+    if (!inside && self_path(own, sizeof own) == 0) {
+        printf("This apkg is a separate copy and was not changed. To go on with the\n"
+               "previous version here too:\n  Copy \"%s/apkg\" \"%s\"\n", drawer, own);
+    }
+    return 0;
 }

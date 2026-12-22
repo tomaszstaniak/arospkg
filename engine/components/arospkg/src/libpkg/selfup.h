@@ -29,6 +29,14 @@
  * self-update, or PkgManager at its start -- finishes or undoes the set
  * from what is on the disk, never from what the journal guesses.
  *
+ * A file another package lists is that package's: apkg and PkgManager that
+ * came with a managed AROS system are updated with the system, whatever the
+ * record of copies says. Every target is asked about (su_owners) when the
+ * installation is read, again under the locks before the first rename, and
+ * when an interrupted update is settled. A home that is owned is refused; an
+ * owned copy is left out. "Cannot be established" refuses too: it is never
+ * taken for "nobody's".
+ *
  * selfup.c holds the decisions, which the host tests run; selfup_io.c the
  * AROS side. */
 #ifndef PKG_SELFUP_H
@@ -61,6 +69,10 @@ typedef struct {
     char version[40];             /* programs: what the file says it is; "" unknown */
     char sha[65];                 /* now */
     char want_sha[65];            /* the release's, once staged */
+    char owner[64];               /* the package that lists it, "" for none */
+    char owner_root[PKG_MAXPATH]; /*   ...and the root that package is in */
+    char owner_sha[65];           /* what the package installed there */
+    int  owner_system;            /* a package of the AROS system itself */
     su_act act;
 } su_file;
 
@@ -71,6 +83,9 @@ typedef struct {
     char managed_version[64];     /* SU_HOME_MANAGED: the registry's */
     long managed_revision;
     char started[PKG_MAXPATH];    /* the program that asked */
+    su_file self;                 /*   ...its path and owner; not a target */
+    int  owners_known;            /* 0: could not be established, owners_why */
+    char owners_why[300];
     su_file f[SU_MAXFILES];
     int  n;
     char note[400];               /* how the home was found, in the user's words */
@@ -146,8 +161,20 @@ int su_plan(su_install *in, const char *release, char *why, size_t n);
    replaced by an older self-update), so the record says what is there. */
 int su_managed_behind(const su_install *in, const char *release);
 
+/* Whether this installation may be updated here at all, asked before
+   anything is recorded, downloaded or closed. 0 yes; else `why` says it in
+   the user's words, and `summary` in one line. SU_OWNED: its program is a
+   package's. SU_UNKNOWN: the owners could not be established. */
+enum { SU_FREE = 0, SU_OWNED, SU_UNKNOWN };
+int su_may_update(const su_install *in, char *summary, size_t sn, char *why, size_t n);
+/* A file of an interrupted update that a package lists by now: 1 when the
+   .old beside it is what the package installed and has to come back, 0 when
+   the file is not to be touched. `now` is SU_J_*. */
+int su_owned_restore(int now, int is_packages, int old_is_packages);
+
 /* --check, before anything is downloaded: per program file, "current",
-   "older", "newer" or "unknown" against the release's version. */
+   "older", "newer" or "unknown" against the release's version, or "system"
+   and "package" for one that is not this update's to replace. */
 const char *su_state_word(const su_file *, const char *release);
 /* Every program already says the release's version, and a managed home's
    record does too: nothing to download. */
@@ -202,9 +229,12 @@ pkg_status su_locate(const char *started, int started_is_apkg, const char *root,
                      const char *chosen, su_install *in, su_where *where,
                      su_facts *facts, pkg_err *);
 
-/* C:apkg when it is an apkg for this CPU and ABI, not `in`'s own file and
-   not recorded at all: a copy the user should be asked about. Returns 1
-   with its path and version. */
+/* Fill the owner of each file of `in`, and of the program that asked. */
+void su_owners(su_install *in);
+
+/* C:apkg when it is an apkg for this CPU and ABI, not `in`'s own file, no
+   package's and not recorded at all: a copy the user should be asked about.
+   Returns 1 with its path and version. */
 int su_unrecorded_c_apkg(const su_install *in, char *path, size_t n, char *version, size_t vn);
 /* Add a copy to `in` (after the user said so). */
 int su_add_copy(su_install *in, const char *path);

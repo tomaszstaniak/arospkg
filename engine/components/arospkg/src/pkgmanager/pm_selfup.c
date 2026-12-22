@@ -4,11 +4,13 @@
  * window hands its update to this version's apkg and the other way round. */
 #include "pm_selfup.h"
 #include "../libpkg/util.h"
+#include "../libpkg/internal.h"
 #include "apkg_client.h"
 #include <dos/dosextens.h>
 #include <dos/dostags.h>
 #include <proto/dos.h>
 #include <proto/exec.h>
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -43,17 +45,6 @@ static void on_progress(void *user, const pkg_progress_ev *ev, int *cancel)
     *cancel = j->cancel;
 }
 
-static void owned_by(su_job *s, const char *system_root)
-{
-    char *name = NULL;
-    apkg_error *e = NULL;
-    s->owner[0] = 0;
-    if (system_root && system_root[0] && apkg_client_owner(system_root, s->program, &name, &e) == APKG_OK && name)
-        snprintf(s->owner, sizeof s->owner, "%s", name);
-    apkg_client_text_free(name);
-    apkg_error_free(e);
-}
-
 pkg_status pm_su_check(void *arg, pkg_err *e)
 {
     job *j = arg;
@@ -63,7 +54,6 @@ pkg_status pm_su_check(void *arg, pkg_err *e)
            apkg or a copy of it is behind. */
         pkg_err e2;
         memset(&e2, 0, sizeof e2);
-        owned_by(j->su, j->common_pool);
         j->su->located = su_locate(j->su->program, 0, j->root, NULL, &j->su->in, &j->su->where,
                                    &j->su->facts, &e2) == PKG_OK;
     }
@@ -77,6 +67,12 @@ pkg_status pm_su_locate(void *arg, pkg_err *e)
     su_job *s = j->su;
     pkg_status st = su_locate(s->program, 0, j->root, NULL, &s->in, &s->where, &s->facts, e);
     s->c_path[0] = 0;
+    if (st == PKG_OK) {
+        /* Refused before the first question, and before anything is fetched. */
+        char line[160], why[700];
+        int may = su_may_update(&s->in, line, sizeof line, why, sizeof why);
+        if (may != SU_FREE) st = pkg_fail(e, may == SU_OWNED ? PKG_E_CONFLICT : PKG_E_IO, line, why, "");
+    }
     if (st == PKG_OK && s->in.home != SU_HOME_NONE)
         su_unrecorded_c_apkg(&s->in, s->c_path, sizeof s->c_path, s->c_version, sizeof s->c_version);
     outcome(j, st);
@@ -199,12 +195,22 @@ int pm_su_check_text(const su_job *s, const pkg_release *r, const char *version,
         return 0;
     }
     k = (size_t)snprintf(out, n, "Latest release: %s\n", r->version);
-    if (s->owner[0]) {
-        /* Its files are a system package's: replacing them here would have
-           the system's own records say something else than the disk. */
-        if (k < n) snprintf(out + k, n - k, "PkgManager %s is part of this AROS system (package %s)\nand is updated with the system. See System Updates.",
-                            version, s->owner);
-        return 0;
+    if (s->located) {
+        /* Files a package lists: replacing them here would have its records
+           say something else than the disk. */
+        char line[160], why[700];
+        const char *owner = in->self.owner[0] ? in->self.owner : NULL;
+        int may = su_may_update(in, line, sizeof line, why, sizeof why);
+        if (may == SU_OWNED && owner && in->self.owner_system) {
+            if (k < n) snprintf(out + k, n - k, "PkgManager %s is part of this AROS system (package %s)\nand is updated with the system. See System Updates.",
+                                version, owner);
+            return 0;
+        }
+        if (may != SU_FREE) {
+            line[0] = (char)toupper((unsigned char)line[0]);
+            if (k < n) snprintf(out + k, n - k, "%s.\n%s", line, why);
+            return 0;
+        }
     }
     if (s->located && s->where.kind == SU_WHERE_HOME) {
         int pkg_current = in->home == SU_HOME_MANAGED && in->managed_version[0]
@@ -213,6 +219,7 @@ int pm_su_check_text(const su_job *s, const pkg_release *r, const char *version,
             const su_file *f = &in->f[i];
             const char *w;
             if (f->role != SU_APKG && f->role != SU_PKGMANAGER) continue;
+            if (f->owner[0]) continue;      /* a copy that is a package's */
             w = su_state_word(f, r->version);
             if (!(pkg_current && !f->copy)) {
                 if (!strcmp(w, "older") || !strcmp(w, "unknown")) older++;

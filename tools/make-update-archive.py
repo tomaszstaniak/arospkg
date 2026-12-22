@@ -16,6 +16,11 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
 LIBRARIES = ['muimaster.library', 'cybergraphics.library', 'diskfont.library']
+SYSTEMS = {'x86_64-aros-v11': 'x86_64 ABIv11 distributions', 'x86_64-aros-v1': 'mainline AROS (x86_64 ABIv1)',
+           'aarch64-aros-raspi': 'AROS on the Raspberry Pi (AArch64 ABIv1)'}
+# With the ARexx examples, as arospkg 0.8.8 had them: an update of an
+# installed package takes away what the new archive does not bring.
+AREXX = {'x86_64-aros-v11'}
 # target: ELF machine, ABI tag in the programs, os/arch/abi of application.json
 TARGETS = {
     'x86_64-aros-v11': (62, 'v11', 'x86_64', ['crt.library', 'stdlib.library']),
@@ -67,6 +72,20 @@ def main():
         'requires_system': [{'type': 'library', 'id': i} for i in libraries + LIBRARIES],
         'launch': {'executable': 'PkgManager', 'mode': 'workbench', 'working_directory': '.'},
     }, indent=2) + '\n').encode()
+    heading = f'apkg {version}'
+    readme = (HERE / 'release/README-update.txt').read_text()
+    for key, value in {'@VERSION@\n@RULE@': f'{version}\n{"=" * len(heading)}', '@SYSTEM@': SYSTEMS[a.target],
+                       '@EXAMPLES@': '  Examples/ARexx/   scripts that drive PkgManager\n' if a.target in AREXX else ''}.items():
+        if key not in readme:
+            sys.exit(f'README-update.txt has no {key}')
+        readme = readme.replace(key, value)
+    files['README.txt'] = readme.encode()
+    if a.target in AREXX:
+        examples = sorted((HERE / 'examples/arexx').glob('*.rexx'))
+        if not examples:
+            sys.exit('examples/arexx has no scripts')
+        for script in examples:
+            files[f'Examples/ARexx/{script.name}'] = script.read_bytes()
     files['LICENSE'] = (HERE / 'release/LICENSE').read_bytes()
     third = engine / 'components/arospkg/third_party'
     licences = {'apkg-LICENSE': engine / 'LICENSE', 'MbedTLS-LICENSE': third / 'mbedtls/LICENSE',
@@ -84,7 +103,8 @@ def main():
     a.out.mkdir(parents=True, exist_ok=True)
     out = a.out / f'{top}.zip'
     with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-        for name in [''] + (['licenses/'] if licences else []) + sorted(files):
+        folders = {'/'.join(name.split('/')[:k]) + '/' for name in files for k in range(1, name.count('/') + 1)}
+        for name in [''] + sorted(folders | set(files)):
             data = files.get(name, b'')
             folder = name.endswith('/') or not name
             info = zipfile.ZipInfo(f'{top}/{name}', stamp)

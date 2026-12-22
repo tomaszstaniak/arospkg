@@ -12,6 +12,9 @@ typedef struct {
    Returns a Shell return code. */
 int apkg_self_update(const char *current, const char *root, const su_opts *o);
 int apkg_self_update_apply(const char *handoff);
+/* The package arospkg of a root arospkg 0.8 manages, back to the version
+   before its last update. */
+int apkg_self_rollback(const char *root);
 /* Testing only: another release base URL (https, ending in "/"), and a
    local SHA256SUMS instead of the release's. Failure injection is
    su_test_fail in libpkg/selfup.h. */

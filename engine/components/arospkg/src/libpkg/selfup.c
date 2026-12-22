@@ -156,6 +156,7 @@ void su_decide_where(const su_facts *f, su_where *w)
 const char *su_state_word(const su_file *f, const char *release)
 {
     int c;
+    if (f->owner[0]) return f->owner_system ? "system" : "package";
     if (f->want_sha[0] && f->sha[0] && !strcmp(f->sha, f->want_sha)) return "current";
     if (!f->version[0]) return "unknown";
     c = pkg_release_vercmp(f->version, release);
@@ -168,15 +169,53 @@ int su_all_current(const su_install *in, const char *release)
     if (su_managed_behind(in, release)) return 0;
     for (i = 0; i < in->n; i++) {
         if (in->f[i].role != SU_APKG && in->f[i].role != SU_PKGMANAGER) continue;
+        if (in->f[i].copy && in->f[i].owner[0]) continue;
         programs++;
         if (!in->f[i].version[0] || pkg_release_vercmp(in->f[i].version, release) != 0) return 0;
     }
     return programs > 0;
 }
 
+static const su_file *owned_home(const su_install *in)
+{
+    int i;
+    for (i = 0; i < in->n; i++) if (!in->f[i].copy && in->f[i].owner[0]) return &in->f[i];
+    /* Without a home the program that asked is the installation. */
+    return in->home == SU_HOME_NONE && in->self.owner[0] ? &in->self : NULL;
+}
+
+int su_may_update(const su_install *in, char *summary, size_t sn, char *why, size_t n)
+{
+    const su_file *f;
+    summary[0] = why[0] = 0;
+    if (!in->owners_known) {
+        snprintf(summary, sn, "cannot tell whether these programs belong to an installed package");
+        snprintf(why, n, "%s%sNothing was changed.", in->owners_why, in->owners_why[0] ? "\n" : "");
+        return SU_UNKNOWN;
+    }
+    if (!(f = owned_home(in))) return SU_FREE;
+    if (f->owner_system) {
+        snprintf(summary, sn, "%s is part of this AROS system", su_role_name(f->role));
+        snprintf(why, n, "%s belongs to the system package %s and is updated with the system. "
+                 "Nothing was changed.", f->path, f->owner);
+    } else {
+        snprintf(summary, sn, "%s is installed as the package %s", su_role_name(f->role), f->owner);
+        snprintf(why, n, "Update it as an application in %s: apkg upgrade %s\nNothing was changed.",
+                 f->owner_root, f->owner);
+    }
+    return SU_OWNED;
+}
+
+int su_owned_restore(int now, int is_packages, int old_is_packages)
+{
+    return !is_packages && old_is_packages && (now == SU_J_ABSENT || now == SU_J_TO);
+}
+
 int su_plan(su_install *in, const char *release, char *why, size_t n)
 {
     int i, count = 0;
+    char line[160];
+    if (su_may_update(in, line, sizeof line, why, n) != SU_FREE) return -1;
     if (in->home == SU_HOME_MANAGED && in->managed_version[0]
         && pkg_release_vercmp(in->managed_version, release) > 0) {
         snprintf(why, n, "the package arospkg in %s is %s, newer than the release (%s); nothing is "
@@ -186,6 +225,7 @@ int su_plan(su_install *in, const char *release, char *why, size_t n)
     for (i = 0; i < in->n; i++) {
         su_file *f = &in->f[i];
         f->act = SU_KEEP;
+        if (f->owner[0]) continue;      /* a copy that is a package's */
         if (!f->want_sha[0] || !strcmp(f->sha, f->want_sha)) continue;
         if (!f->sha[0]) {
             /* Without its checksum it could never be put back. */

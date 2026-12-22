@@ -98,6 +98,7 @@ static su_install inst(void)
     su_install in;
     memset(&in, 0, sizeof in);
     in.home = SU_HOME_DRAWER;
+    in.owners_known = 1;
     strcpy(in.drawer, "Work:arospkg");
     in.n = 4;
     in.f[0].role = SU_APKG;       strcpy(in.f[0].path, "Work:arospkg/apkg");       strcpy(in.f[0].version, "0.6.0"); strcpy(in.f[0].sha, SA);
@@ -250,9 +251,57 @@ static void escapes(void)
           "escapes undone");
 }
 
+/* Files a package lists are never this update's, whoever recorded them. */
+static void owned(void)
+{
+    su_install in;
+    char why[700], line[160];
+    int i, n;
+
+    in = inst();
+    for (i = 0; i < in.n; i++) strcpy(in.f[i].want_sha, SB);
+    strcpy(in.f[3].owner, "apkg"); strcpy(in.f[3].owner_root, "System:"); in.f[3].owner_system = 1;
+    strcpy(in.f[3].version, "9.0");
+    n = su_plan(&in, "0.7.0", why, sizeof why);
+    CHECK(in.f[3].copy && n == 3 && in.f[3].act == SU_KEEP,
+          "a copy that is the system's is left out, and does not hold the rest back when it is newer");
+    CHECK(!strcmp(su_state_word(&in.f[3], "0.7.0"), "system"), "it is shown as the system's");
+    for (i = 0; i < 3; i++) strcpy(in.f[i].version, "0.7.0");
+    strcpy(in.f[3].version, "0.6.0");
+    CHECK(su_all_current(&in, "0.7.0"), "an old copy of the system's is no reason to update");
+
+    in = inst();
+    for (i = 0; i < in.n; i++) strcpy(in.f[i].want_sha, SB);
+    strcpy(in.f[2].owner, "aros-base"); in.f[2].owner_system = 1;
+    CHECK(su_plan(&in, "0.7.0", why, sizeof why) == -1 && strstr(why, "aros-base") && in.f[0].act == SU_KEEP,
+          "a home with one file of the system's is refused as a whole");
+    in.f[2].owner_system = 0; strcpy(in.f[2].owner, "arospkg"); strcpy(in.f[2].owner_root, "SYS:Packages");
+    CHECK(su_may_update(&in, line, sizeof line, why, sizeof why) == SU_OWNED && strstr(why, "apkg upgrade arospkg"),
+          "an application package's home: updated as an application");
+
+    in = inst();
+    for (i = 0; i < in.n; i++) strcpy(in.f[i].want_sha, SB);
+    in.owners_known = 0; strcpy(in.owners_why, "System:: an operation in this drawer was interrupted");
+    CHECK(su_plan(&in, "0.7.0", why, sizeof why) == -1 && strstr(why, "interrupted")
+          && su_may_update(&in, line, sizeof line, why, sizeof why) == SU_UNKNOWN,
+          "owners that could not be established: refused, never taken for nobody's");
+
+    memset(&in, 0, sizeof in);
+    in.home = SU_HOME_NONE; in.owners_known = 1; in.n = 1; in.f[0].copy = 1;
+    strcpy(in.self.path, "System:C/apkg"); strcpy(in.f[0].path, in.self.path);
+    CHECK(su_may_update(&in, line, sizeof line, why, sizeof why) == SU_FREE, "an apkg on its own that nobody owns (--apkg-only)");
+    strcpy(in.self.owner, "apkg"); in.self.owner_system = 1; strcpy(in.f[0].owner, "apkg");
+    CHECK(su_may_update(&in, line, sizeof line, why, sizeof why) == SU_OWNED, "--apkg-only for the system's apkg: refused");
+
+    CHECK(su_owned_restore(SU_J_TO, 0, 1) && su_owned_restore(SU_J_ABSENT, 0, 1),
+          "recovery: the system's file comes back from .old");
+    CHECK(!su_owned_restore(SU_J_TO, 1, 1) && !su_owned_restore(SU_J_OTHER, 0, 1) && !su_owned_restore(SU_J_TO, 0, 0)
+          && !su_owned_restore(SU_J_FROM, 1, 0), "recovery: otherwise the system's file is not touched");
+}
+
 int main(void)
 {
-    versions(); where(); plan(); record(); journal(); targets(); escapes();
+    versions(); where(); owned(); plan(); record(); journal(); targets(); escapes();
     printf(bad ? "\nFAILED %d\n" : "\nall self-update checks pass\n", bad);
     return bad != 0;
 }

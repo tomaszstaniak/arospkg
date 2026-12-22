@@ -3,6 +3,10 @@
  * The everyday commands (classic.h). */
 #include "classic.h"
 #include "apkg_client.h"
+#include "apkg_release.h"
+#ifdef APKG_RELEASE_UPDATE
+#include "selfupdate.h"
+#endif
 #include "internal.h"
 #include "../../components/arospkg/src/pkgmanager/pm_plan.h"
 #include <stdio.h>
@@ -283,6 +287,49 @@ static int prepare(const line *l) {
     }
     apkg_error_free(e);
     return 0;
+}
+
+/* "arospkg" was a package of 0.8 and is apkg with its PkgManager. In a root
+ * 0.8 still manages it can go back to its previous version there, and must do
+ * so before the import: afterwards it is no package. -1: not this case. */
+static int own_rollback(const line *l) {
+#ifdef APKG_RELEASE_UPDATE
+    char *state = NULL;
+    int legacy = 0;
+    if (strcmp(l->command, "rollback") || strcmp(l->names[0], "arospkg") || l->dry)
+        return -1;
+    if (!apkg_client_root_status(l->root, 0, &state, NULL))
+        legacy = !strncmp(state, "legacy", 6);
+    apkg_client_text_free(state);
+    return legacy ? apkg_self_rollback(l->root) : -1;
+#else
+    (void)l;
+    return -1;
+#endif
+}
+/* The same name once the root is imported: what to do instead. */
+static int own_program(const line *l, const char *name) {
+    char drawer[AK_PATH], record[AK_PATH];
+    const char *root = strcmp(l->root, "SYS:Packages") ? l->root : "";
+    if (strcmp(name, "arospkg") || ak_path(drawer, l->root, "arospkg") || ak_exists(drawer) != 1)
+        return 0;
+    if (!strcmp(l->command, "rollback")) {
+        fputs("apkg and PkgManager are no longer installed as a package,\n"
+              "so there is no package version to go back to.\n", stderr);
+        if (!ak_path(record, l->root, ".apkg-legacy/db/previous/arospkg.json") && ak_exists(record) == 1)
+            fprintf(stderr, "The version from before the import can be restored together\n"
+                            "with the package list of arospkg 0.8:\n"
+                            "  apkg migrate back \"%s\"\n"
+                            "  apkg rollback arospkg%s%s%s\n"
+                            "Applications installed, updated or removed since the import\n"
+                            "stay as they are now. arospkg 0.8 will not know about those\n"
+                            "changes.\n",
+                    l->root, *root ? " --root \"" : "", root, *root ? "\"" : "");
+    } else if (!strcmp(l->command, "install") || !strcmp(l->command, "upgrade"))
+        fputs("apkg and PkgManager are updated with: apkg self-update\n", stderr);
+    else
+        return 0;
+    return 1;
 }
 
 /* One tab-separated row of apkg_client_source_search. */
@@ -584,6 +631,10 @@ static int change(const line *l, const char *name) {
     const char *cmd = l->command;
     int remove = !strcmp(cmd, "remove"), back = !strcmp(cmd, "rollback"), rc = 0;
     code = read_installed(l->root, &before, &nb, &e);
+    if (!code && !find(before, nb, name) && own_program(l, name)) {
+        free(before);
+        return 10;
+    }
     if (!code && (remove || !strcmp(cmd, "upgrade")) && !find(before, nb, name)) {
         fprintf(stderr, "%s is not installed.\n", name);
         free(before);
@@ -783,6 +834,8 @@ int apkg_classic_main(int argc, char **argv) {
         fprintf(stderr, "apkg %s: %s\n", c, (one || change_) && !l.nnames ? "which package?" : "see apkg --help");
         return 5;
     }
+    if ((rc = own_rollback(&l)) >= 0)
+        return rc;
     if ((rc = prepare(&l)))
         return rc;
     if (!strcmp(c, "list") && !l.json)

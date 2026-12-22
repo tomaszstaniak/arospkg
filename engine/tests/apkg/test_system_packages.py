@@ -103,6 +103,21 @@ def system_root(directory, seed=None, populate=None):
     return root, c
 
 
+class Owner(C.Structure):
+    _fields_ = [('package', C.c_char * 256), ('root', C.c_char * 1024), ('sha256', C.c_char * 65), ('system', C.c_int)]
+
+
+lib.apkg_client_owners.argtypes = [C.POINTER(C.c_char_p), C.c_size_t, C.POINTER(Owner), C.POINTER(C.c_void_p)]
+
+
+def owners(files):
+    """(status, answers, None)."""
+    names = (C.c_char_p * len(files))(*[str(f).encode() for f in files])
+    out = (Owner * len(files))()
+    code = lib.apkg_client_owners(names, len(files), out, None)
+    return code, out, None
+
+
 def folder(path):
     return dict(path=path, type='directory')
 
@@ -520,6 +535,57 @@ class SystemPackages(unittest.TestCase):
             lib.apkg_snapshot_free(s)
             # A bundle transaction can still be rolled back; the system one cannot.
             lib.apkg_close(c)
+
+    def test_owners_of_the_files_a_program_would_replace(self):
+        """A program that replaces its own files asks whose they are: a
+        system package's, an application's, nobody's, or not known."""
+        with tempfile.TemporaryDirectory() as d:
+            root, c = system_root(d)
+            apply(self, c, system([folder('C'), payload('C/apkg', 'one')]))
+            install_bundle(self, c, descriptor(name='demo'))
+            (root / 'Tools').mkdir()
+            (root / 'Tools/apkg').write_text('mine')
+            (Path(d) / 'plain').mkdir()
+            (Path(d) / 'plain/apkg').write_text('mine')
+            asked = [root / 'C/apkg', root / 'Tools/apkg', root / 'demo/hello', Path(d) / 'plain/apkg']
+            code, found, _ = owners(asked)
+            self.assertEqual(code, 0)
+            self.assertEqual([(f.package, f.system) for f in found],
+                             [(b'aros-system', 1), (b'', 0), (b'demo', 0), (b'', 0)])
+            self.assertEqual(found[0].root.decode(), str(root.resolve()))
+            self.assertEqual(found[0].sha256.decode(), hashlib.sha256(b'one').hexdigest())
+            # What cannot be established is never "nobody's", but only for
+            # files that lie in the root concerned.
+            held = (root / '.apkg/state').read_bytes()
+            (root / '.apkg/state').write_bytes(b'not a record')
+            code, found, _ = owners([root / 'Tools/apkg'])
+            self.assertNotIn(code, (0, 5))
+            self.assertEqual(owners([Path(d) / 'plain/apkg'])[0], 0)
+            (root / '.apkg/state').unlink()
+            self.assertNotIn(owners([root / 'Tools/apkg'])[0], (0, 5))
+            (root / '.apkg/state').write_bytes(held)
+            self.assertEqual(owners([root / 'Tools/apkg'])[0], 0)
+            # A drawer of applications inside the managed system: its own
+            # records and the system's are both asked.
+            inner = root / 'Packages'
+            init(inner)
+            code, found, _ = owners([inner / 'free' / 'apkg'])
+            self.assertNotEqual(code, 0, 'a drawer that is not there is not an answer')
+            (inner / 'free').mkdir()
+            code, found, _ = owners([inner / 'free' / 'apkg', root / 'C/apkg'])
+            self.assertEqual((code, found[0].package, found[1].package), (0, b'', b'aros-system'))
+            lib.apkg_close(c)
+
+    def test_owners_where_no_root_is_managed(self):
+        """An ordinary AROS, and a drawer arospkg 0.8 still manages."""
+        with tempfile.TemporaryDirectory() as d:
+            work = Path(d) / 'SYS'
+            (work / 'C').mkdir(parents=True)
+            (work / 'Packages/db/installed').mkdir(parents=True)
+            (work / 'Packages/db/transactions/left').mkdir(parents=True)
+            (work / 'Packages/arospkg').mkdir()
+            code, found, _ = owners([work / 'C/apkg', work / 'Packages/arospkg/apkg'])
+            self.assertEqual((code, [f.package for f in found]), (0, [b'', b'']))
 
     def test_a_live_edit_after_the_preview_is_stale(self):
         with tempfile.TemporaryDirectory() as d:

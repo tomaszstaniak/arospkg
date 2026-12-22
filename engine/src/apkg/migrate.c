@@ -3118,6 +3118,105 @@ apkg_status apkg_client_takeover(const char *root, const char *target,
     free(m);
     return code;
 }
+/* A JSON value as it was read, with whatever was changed in it since. */
+static void mj_put_text(ak_buf *b, const char *s) {
+    ak_buf_add(b, "\"");
+    for (; *s; s++) {
+        unsigned char c = (unsigned char)*s;
+        if (c == '"' || c == '\\')
+            ak_buf_add(b, "\\%c", c);
+        else if (c < 32)
+            ak_buf_add(b, "\\u%04x", c);
+        else
+            ak_buf_add(b, "%c", c);
+    }
+    ak_buf_add(b, "\"");
+}
+static void mj_write(ak_buf *b, const mj *v) {
+    if (v->type == '{' || v->type == '[') {
+        ak_buf_add(b, "%c", v->type);
+        for (const mj *c = v->child; c; c = c->next) {
+            ak_buf_add(b, c == v->child ? "\n" : ",\n");
+            if (v->type == '{') {
+                mj_put_text(b, c->key);
+                ak_buf_add(b, ":");
+            }
+            mj_write(b, c);
+        }
+        ak_buf_add(b, "%c", v->type == '{' ? '}' : ']');
+    } else if (v->type == '"')
+        mj_put_text(b, v->text);
+    else if (v->type == '0')
+        ak_buf_add(b, "%s", v->text);
+    else
+        ak_buf_add(b, "%s", v->type == 't' ? "true" : v->type == 'f' ? "false" : "null");
+}
+static int mj_set(const mj *object, const char *key, const char *text) {
+    mj *v = (mj *)mj_get(object, key);
+    char *copy;
+    if (!v || (v->type != '"' && v->type != '0') || !(copy = ak_copy(text, strlen(text))))
+        return -1;
+    free(v->text);
+    v->text = copy;
+    return 0;
+}
+/* The package manager updates itself in its drawer while the registry of 0.8
+ * is set aside, and that registry still names the version of the takeover.
+ * Before it is used again its record gets the version in the drawer and the
+ * checksums of the four files such an update replaces. Everything else in
+ * it, and a record that already names that version, stays as it is. */
+static apkg_status tk_own_record(mg *m, const char *root, const char *old) {
+    static const char *const files[] = {"apkg", "PkgManager", "BUILD.txt", "application.json"};
+    char record[AK_PATH], next[AK_PATH], drawer[AK_PATH], path[AK_PATH], sha[65], size_text[32];
+    unsigned char *raw = NULL, *app = NULL, head[64];
+    size_t n = 0, an = 0, hn;
+    uint64_t size;
+    mj *r = NULL, *a = NULL;
+    const mj *list;
+    const char *was, *is, *name;
+    ak_buf b = {0};
+    apkg_status code = APKG_OK;
+    b.max = AK_MAX;
+    if (ak_path(record, old, "installed/arospkg.json") || ak_path(next, old, "installed/arospkg.new") ||
+        ak_path(drawer, root, "arospkg") || ak_path(path, drawer, "application.json"))
+        return refuse(m, APKG_LIMIT, "path too long", root);
+    if (ak_exists(record) != 1 || ak_exists(path) != 1)
+        return APKG_OK;
+    if (ak_read(record, &raw, &n, AK_MAX) || mj_parse(raw, n, &r) || ak_read(path, &app, &an, AK_MAX) ||
+        mj_parse(app, an, &a) || !(was = mj_text(mj_get(r, "version"))) || !(is = mj_text(mj_get(a, "version"))) ||
+        !*is || !strcmp(was, is))
+        goto out; /* nothing to be said about it: it stays what it was */
+    list = mj_get(r, "contents");
+    for (const mj *f = list ? list->child : NULL; f && !code; f = f->next) {
+        int ours = 0;
+        name = mj_text(mj_get(f, "path"));
+        for (int i = 0; name && i < 4; i++)
+            ours |= !strcmp(name, files[i]);
+        if (!ours || ak_path(path, drawer, name) || ak_exists(path) != 1)
+            continue;
+        if (ak_stream_hash(path, &size, sha, head, &hn))
+            code = refuse(m, APKG_IO, "cannot read; nothing was changed", path);
+        snprintf(size_text, sizeof size_text, "%" PRIu64, size);
+        if (!code && (mj_set(f, "sha256", sha) || mj_set(f, "size", size_text)))
+            code = refuse(m, APKG_INVALID, "the record of arospkg cannot be brought up to date; nothing was changed", record);
+    }
+    if (!code && (mj_set(r, "version", is) || (mj_get(r, "revision") && mj_set(r, "revision", "0"))))
+        code = refuse(m, APKG_INVALID, "the record of arospkg cannot be brought up to date; nothing was changed", record);
+    if (!code) {
+        mj_write(&b, r);
+        ak_buf_add(&b, "\n");
+        unlink(next); /* of a run that was cut off */
+        if (b.bad || ak_write(next, b.data, b.size, 0) || rename(next, record))
+            code = refuse(m, APKG_IO, "cannot write; nothing was changed", record);
+    }
+out:
+    free(b.data);
+    mj_free(r);
+    mj_free(a);
+    free(raw);
+    free(app);
+    return code;
+}
 /* The registry of 0.8 back in its place; this engine's state goes aside. */
 static apkg_status tk_back(mg *m, const char *typed, int quiet) {
     char root[AK_PATH], db[AK_PATH], old[AK_PATH], state[AK_PATH],
@@ -3134,6 +3233,9 @@ static apkg_status tk_back(mg *m, const char *typed, int quiet) {
                       "this drawer holds no registry of arospkg 0.8 set aside "
                       "by a takeover",
                       root);
+    apkg_status code = tk_own_record(m, root, old);
+    if (code)
+        return code;
     for (unsigned i = 1; ak_exists(state) == 1; i++) {
         char leaf[64];
         snprintf(leaf, sizeof leaf, MG_ARCHIVE "/apkg-%u", i);
