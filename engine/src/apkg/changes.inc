@@ -37,6 +37,22 @@ static int tree_matches(apkg_ctx *c, const char *path, const char *expected,
         errno = ENOMEM;
     return bad;
 }
+/* An adoption that leaves a drawer exactly as it is changes records only: the
+ * drawer is neither copied nor renamed, and a program running from it is no
+ * obstacle. Read from the approved plan, so recovery decides the same. */
+int ak_change_keeps(const ak_json *plan, size_t i) {
+    int before = ak_member(plan, (int)i, "before"),
+        next = ak_member(plan, (int)i, "next");
+    uint64_t kind;
+    if (ak_u64(plan, ak_member(plan, ak_member(plan, 0, "body"), "kind"), &kind) ||
+        kind != APKG_PLAN_ADOPT || before < 0 || next < 0 ||
+        plan->tokens[before].type == 'n')
+        return 0;
+    size_t n = plan->tokens[before].end - plan->tokens[before].start;
+    return n == (size_t)(plan->tokens[next].end - plan->tokens[next].start) &&
+           !memcmp(plan->text + plan->tokens[before].start,
+                   plan->text + plan->tokens[next].start, n);
+}
 /* Called after tree_matches; without object numbers it compares the volume. */
 static int new_identity(const char *txn, size_t i, const char *tree,
                         int write) {
@@ -199,7 +215,11 @@ static apkg_status recover_changes_locked(apkg_ctx *c, apkg_result *r,
             goto done;
         }
         held = ak_exists(backup);
-        if (decision)
+        if (ak_change_keeps(plan, i))
+            /* Never moved. What a program wrote to it since is no part of
+             * this change and does not stand in the way of its recovery. */
+            bad = held != 0 || ak_exists(live) != 1;
+        else if (decision)
             bad = tree_matches(c, live, to, 0, 0) ||
                   (strcmp(to, "null") && new_identity(txn, index, live, 0)) ||
                   (strcmp(was, "null") && held != 1) ||
@@ -228,6 +248,8 @@ static apkg_status recover_changes_locked(apkg_ctx *c, apkg_result *r,
             char name[256], live[AK_PATH], backup[AK_PATH], restored[AK_PATH];
             int oldtok = ak_member(plan, (int)i, "before");
             int was_absent = plan->tokens[oldtok].type == 'n';
+            if (ak_change_keeps(plan, i))
+                continue;
             ak_string(plan, ak_member(plan, (int)i, "name"), name, sizeof name);
             if (ak_path(live, c->root, name) ||
                 change_path(backup, txn, "old", index) ||
@@ -321,11 +343,11 @@ static int changes_preflight(apkg_ctx *c, const apkg_plan *p, const ak_json *j,
          i = j->tokens[i].next, index++) {
         char name[256], path[AK_PATH], *raw;
         uint64_t dev = 0, ino = 0;
-        int bad;
+        int bad, keeps = ak_change_keeps(j, i);
         if (ak_string(j, ak_member(j, (int)i, "name"), name, sizeof name) ||
             ak_path(path, c->root, name))
             return -1;
-        if (!after) {
+        if (!after || keeps) {
             ak_u64(j, ak_member(j, (int)i, "dev"), &dev);
             ak_u64(j, ak_member(j, (int)i, "ino"), &ino);
         }
@@ -333,9 +355,9 @@ static int changes_preflight(apkg_ctx *c, const apkg_plan *p, const ak_json *j,
         if (!raw)
             return -1;
         bad = tree_matches(c, path, raw, dev, ino);
-        if (!bad && after && strcmp(raw, "null"))
+        if (!bad && after && !keeps && strcmp(raw, "null"))
             bad = new_identity(txn, index, path, 0);
-        if (!bad && after) {
+        if (!bad && after && !keeps) {
             char backup[AK_PATH];
             char *old = ak_slice(j, ak_member(j, (int)i, "before"));
             ak_u64(j, ak_member(j, (int)i, "dev"), &dev);
@@ -358,7 +380,7 @@ static apkg_status change_in_use(apkg_ctx *c, const ak_json *j, size_t i,
                                  int point, apkg_error **e) {
     char name[256], live[AK_PATH], held[AK_PATH];
     int before = ak_member(j, (int)i, "before"), busy;
-    if (before < 0 || j->tokens[before].type == 'n')
+    if (before < 0 || j->tokens[before].type == 'n' || ak_change_keeps(j, i))
         return APKG_OK;
     if (ak_string(j, ak_member(j, (int)i, "name"), name, sizeof name) ||
         ak_path(live, c->root, name))
@@ -474,6 +496,8 @@ static apkg_status execute_changes_locked(apkg_ctx *c, const apkg_plan *p,
         packages++;
     for (i = (size_t)arr + 1; i < j.tokens[arr].next;
          i = j.tokens[i].next, index++) {
+        if (ak_change_keeps(&j, i))
+            continue;
         char staged[AK_PATH], origin[AK_PATH], name[256],
             *raw = ak_slice(&j, ak_member(&j, (int)i, "next"));
         if (ak_string(&j, ak_member(&j, (int)i, "name"), name, sizeof name) ||
@@ -551,6 +575,8 @@ static apkg_status execute_changes_locked(apkg_ctx *c, const apkg_plan *p,
         char name[256], live[AK_PATH], backup[AK_PATH], staged[AK_PATH];
         int before = ak_member(&j, (int)i, "before"),
             next = ak_member(&j, (int)i, "next");
+        if (ak_change_keeps(&j, i))
+            continue;
         ak_string(&j, ak_member(&j, (int)i, "name"), name, sizeof name);
         ak_path(live, c->root, name);
         change_path(backup, txn, "old", index);

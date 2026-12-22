@@ -168,6 +168,45 @@ class Takeover(unittest.TestCase):
         self.ok(self.take())
         self.assertEqual(sorted(self.installed()), ['local', 'newer', 'same'])
 
+    def test_a_refusal_gives_the_old_registry_back(self):
+        before = tree(self.root)
+        lib.apkg_test_fault.argtypes = [C.c_int, C.c_int]
+        # 1202: while the root is set up; 1203: while the packages are registered.
+        for point in (1202, 1203, 1203):
+            text, err = C.c_void_p(), C.c_void_p()
+            lib.apkg_test_fault(point, 1)
+            try:
+                code = lib.apkg_client_takeover(str(self.root).encode(), TARGET_V11.encode(), None,
+                                                C.byref(text), C.byref(err))
+            finally:
+                lib.apkg_test_fault(0, 0)
+            self.assertNotEqual(code, 0)
+            now = {k: v for k, v in tree(self.root).items() if not k.startswith('.apkg-legacy')}
+            self.assertEqual(now, before)
+            self.assertEqual(list((self.root / '.apkg-legacy').iterdir()), [])
+        self.ok(self.take())
+        self.assertEqual(sorted(self.installed()), ['local', 'newer', 'same'])
+
+    def test_the_old_client_started_once_more(self):
+        def started():
+            for name in ('installed', 'transactions', 'doctor'):
+                (self.root / 'db' / name).mkdir(parents=True)
+        self.ok(self.take())
+        started()
+        self.ok(self.take())
+        self.assertFalse((self.root / 'db').exists())
+        self.assertEqual(sorted(self.installed()), ['local', 'newer', 'same'])
+        # The same before the takeover is finished.
+        (self.root / '.apkg-legacy/takeover').write_bytes(b'1\n')
+        started()
+        self.ok(self.take())
+        self.assertFalse((self.root / 'db').exists())
+        # With a package in it, it is somebody's: both stay.
+        started()
+        (self.root / 'db/installed/other.json').write_bytes(b'{}')
+        self.assertEqual(self.take().returncode, 14)
+        self.assertTrue((self.root / 'db/installed/other.json').exists())
+
     def test_a_killed_takeover_is_finished_by_the_next_call(self):
         before = self.programs()
         delay, kills = 0.002, 0

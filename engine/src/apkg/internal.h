@@ -193,6 +193,7 @@ int ak_same_snapshot(apkg_ctx *, const apkg_snapshot *);
 char *ak_slice(const ak_json *, int);
 apkg_status ak_tree_read(const char *, size_t, char **, ak_identity *);
 apkg_status ak_changes_format(const apkg_plan *, char **);
+int ak_change_keeps(const ak_json *plan, size_t change); /* changes.inc */
 int ak_relations_valid(const ak_json *, int);
 int ak_requirement_matches(const ak_json *, int, const apkg_package *);
 apkg_status ak_relations_check(apkg_package *const *, size_t);

@@ -2920,6 +2920,38 @@ static apkg_status tk_register(mg *m, const char *root, const ak_buf *rows,
     unlink(manifest);
     return code;
 }
+/* arospkg 0.8, started once more after a takeover, makes itself an empty
+ * registry. One that names no package and holds no work under way is set
+ * aside. 1 done, 0 it holds something, -1 it could not be moved. */
+static int tk_empty_away(const char *root) {
+    static const char *const lists[] = {"db/installed", "db/transactions"};
+    static const char *const work[] = {"db/lock.owner", "db/replace.json"};
+    char path[AK_PATH], leaf[64], db[AK_PATH], **names;
+    size_t n;
+    for (int i = 0; i < 2; i++) {
+        names = NULL;
+        n = 0;
+        if (ak_path(path, root, lists[i]))
+            return -1;
+        apkg_status code = names_read(path, &names, &n);
+        names_free(names, n);
+        if ((code && code != APKG_NOT_FOUND) || n)
+            return 0;
+        if (ak_path(path, root, work[i]) || ak_exists(path))
+            return 0;
+    }
+    if (ak_path(db, root, "db"))
+        return -1;
+    for (unsigned i = 1; i < 1000; i++) {
+        snprintf(leaf, sizeof leaf, MG_ARCHIVE "/empty-db-%u", i);
+        if (ak_path(path, root, leaf))
+            return -1;
+        if (!ak_exists(path))
+            return rename(db, path) || ak_sync_dir(root) ? -1 : 1;
+    }
+    return -1;
+}
+static apkg_status tk_back(mg *m, const char *typed, int quiet);
 static apkg_status takeover(mg *m, const char *root, const char *target,
                             const apkg_observer *observer, char **text,
                             apkg_error **e) {
@@ -2934,7 +2966,9 @@ static apkg_status takeover(mg *m, const char *root, const char *target,
         ak_path(archive, root, MG_ARCHIVE) ||
         ak_path(old, root, MG_ARCHIVE "/db"))
         return refuse(m, APKG_LIMIT, "path too long", root);
-    int begun = ak_exists(mark) == 1, moved = ak_exists(old) == 1;
+    int begun = ak_exists(mark) == 1, moved = ak_exists(old) == 1, made = 0;
+    if (moved && ak_exists(db) == 1 && tk_empty_away(root) < 0)
+        return refuse(m, APKG_IO, "cannot set aside", db);
     if (!begun && ak_exists(db) != 1)
         goto done; /* nothing of 0.8 here */
     if (!target) {
@@ -2971,7 +3005,7 @@ static apkg_status takeover(mg *m, const char *root, const char *target,
             goto done;
         }
     } else {
-        if (!begun) {
+        if (ak_exists(db)) {
             code = refuse(m, APKG_CONFLICT,
                           "this drawer was taken over before, and has a new "
                           "registry of arospkg 0.8 again; one of the two has "
@@ -3006,8 +3040,9 @@ static apkg_status takeover(mg *m, const char *root, const char *target,
         code = ak_root_setup(root, target, ak_packages_policy,
                              strlen(ak_packages_policy), mv_yes, NULL,
                              observer, e);
+        made = 1;
         if (code)
-            goto done;
+            goto refused;
     }
     code = APKG_OK;
     if (count) {
@@ -3027,12 +3062,32 @@ static apkg_status takeover(mg *m, const char *root, const char *target,
         if (!tk_registered(root, name))
             code = tk_register(m, root, &rows, observer, e);
     }
+    if (code)
+        goto refused;
     /* AROS Packages is added next, by apkg_client_packages_setup. Without a
      * network that waits for a later start; this says that it is owed. */
     if (!code && !ak_path(old, root, AK_SOURCE_DUE) && ak_exists(old) != 1)
         ak_write(old, "1\n", 2, 0);
     if (!code && unlink(mark))
         code = refuse(m, APKG_IO, "cannot remove", mark);
+    goto done;
+refused:
+    /* Nothing of the refused change is pending: 0.8 gets its registry back
+     * and goes on. When that fails the mark stays, and the next call finishes
+     * the takeover. */
+    if (code != APKG_RECOVERY_REQUIRED) {
+        char state[AK_PATH], why[sizeof m->why];
+        apkg_status first = m->code;
+        if (made && !ak_path(state, root, ".apkg/state")) {
+            unlink(state);
+            if (!ak_path(state, root, ".apkg"))
+                rmdir(state);
+        }
+        memcpy(why, m->why, sizeof why);
+        (void)tk_back(m, root, 1);
+        memcpy(m->why, why, sizeof why);
+        m->code = first;
+    }
 done:
     free(rows.data);
     if (!code)
@@ -3064,7 +3119,7 @@ apkg_status apkg_client_takeover(const char *root, const char *target,
     return code;
 }
 /* The registry of 0.8 back in its place; this engine's state goes aside. */
-static apkg_status tk_back(mg *m, const char *typed) {
+static apkg_status tk_back(mg *m, const char *typed, int quiet) {
     char root[AK_PATH], db[AK_PATH], old[AK_PATH], state[AK_PATH],
         aside[AK_PATH], mark[AK_PATH];
     ak_identity identity;
@@ -3072,6 +3127,8 @@ static apkg_status tk_back(mg *m, const char *typed) {
         ak_path(old, root, MG_ARCHIVE "/db") || ak_path(state, root, ".apkg") ||
         ak_path(mark, root, TK_MARK))
         return refuse(m, APKG_LIMIT, "path too long", typed);
+    if (ak_exists(old) == 1 && ak_exists(db) == 1 && tk_empty_away(root) < 0)
+        return refuse(m, APKG_IO, "cannot set aside", db);
     if (ak_exists(old) != 1 || ak_exists(db))
         return refuse(m, APKG_NOT_FOUND,
                       "this drawer holds no registry of arospkg 0.8 set aside "
@@ -3093,6 +3150,8 @@ static apkg_status tk_back(mg *m, const char *typed) {
                       old);
     unlink(mark);
     ak_sync_dir(root);
+    if (quiet)
+        return APKG_OK;
     printf("%s is again managed by arospkg 0.8, with the packages it knew "
            "before the takeover.\n"
            "Changes made since then are in the drawers, not in its records.\n",
@@ -3187,7 +3246,7 @@ int ak_migrate_main(int argc, char **argv) {
             words[nwords++] = argv[i];
     }
     if (!bad && nwords == 2 && !strcmp(words[0], "back")) {
-        code = tk_back(m, words[1]);
+        code = tk_back(m, words[1], 0);
         if (code)
             fprintf(stderr, "refused: %s\n", m->why);
         free(v);

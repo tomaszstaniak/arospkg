@@ -188,9 +188,25 @@ class Adoption(unittest.TestCase):
             self.assertEqual(json.loads((root/'.apkg/state').read_bytes())['body']['installed'],[])
             lib.apkg_approval_free(a);lib.apkg_plan_free(p);lib.apkg_close(c)
 
+    def test_a_drawer_in_use_is_registered_where_it_is(self):
+        # A program may run from the drawer: nothing of it is copied or renamed.
+        for point in (1301,1302):
+            with self.subTest(point=point),tempfile.TemporaryDirectory() as d:
+                root=Path(d)/'root';c=init(root);self.setup_bundle(root);before=tree(root/'demo')
+                inodes=[p.stat().st_ino for p in sorted([root/'demo',*(root/'demo').rglob('*')])]
+                data=descriptor();code,p=adopt(c,data,evidence(data));self.assertEqual(code,0)
+                lib.apkg_test_fault(point,1)
+                try:self.assertEqual(run_plan(c,p),(0,1))
+                finally:lib.apkg_test_fault(0,0)
+                self.assertEqual(tree(root/'demo'),before)
+                self.assertEqual([p.stat().st_ino for p in sorted([root/'demo',*(root/'demo').rglob('*')])],inodes)
+                lib.apkg_plan_free(p);lib.apkg_close(c)
+
     @needs_protections
     def test_common_journal_interruption_and_repeat_recovery(self):
-        for point in (101,102,4,5):
+        # 2: the journal is ready, nothing decided. No drawer is moved, so there is
+        # no point between two renames (101, 102) to be cut off at.
+        for point in (2,4,5):
             with self.subTest(point=point),tempfile.TemporaryDirectory() as d:
                 root=Path(d)/'root';c=init(root);self.setup_bundle(root);before=tree(root/'demo')
                 data=descriptor();code,p=adopt(c,data,evidence(data));self.assertEqual(code,0)

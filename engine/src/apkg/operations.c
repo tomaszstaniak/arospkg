@@ -1265,8 +1265,8 @@ apkg_status apkg_plan_rollback(apkg_ctx *c, const apkg_snapshot *s,
                 goto done;
             }
             /* Old payloads must still be retained and match the approved
-             * archive. */
-            if (strcmp(was, "null")) {
+             * archive. A drawer that was only registered has none. */
+            if (strcmp(was, "null") && !ak_change_keeps(&plan, i)) {
                 char *retained = NULL;
                 ak_identity held;
                 snprintf(leaf, sizeof leaf, "old-%zu", index);

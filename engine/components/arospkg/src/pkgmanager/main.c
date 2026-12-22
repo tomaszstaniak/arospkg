@@ -2171,8 +2171,13 @@ static int on_message(pm_msg *m)
         if (kind == JOB_TAKEOVER) {
             static char text[2400];
             if (ok) pm_takeover_text(m->common_record, root, start_note, text, sizeof text);
-            else snprintf(text, sizeof text, "%s%sThe applications in %s could not be taken over:\n%s\n\nThey were not changed. "
+            else snprintf(text, sizeof text, "%s%sThe applications in %s could not be taken over:\n%s\n\nThe applications themselves were not changed. "
                           "Settings > Set up AROS Packages tries again.", start_note, start_note[0] ? "\n\n" : "", root, why);
+            if (!ok) {
+                static char broken[sizeof text];
+                wrap_text(text, 72, broken, sizeof broken);
+                strcpy(text, broken);
+            }
             start_note[0] = 0;
             logline("takeover: %s", m->common_record ? m->common_record : why);
             FreeVec(m->common_record); m->common_record = NULL;
@@ -2979,7 +2984,8 @@ static int real_main(int argc, char **argv)
         End),
         SubWindow, (win_about = WindowObject,
             MUIA_Window_Title, (IPTR)"About PkgManager",
-            MUIA_Window_ID, MAKE_ID('P','K','G','A'),
+            /* Not PKGA: the size remembered for the About of 0.8 is a row too low. */
+            MUIA_Window_ID, MAKE_ID('P','K','G','B'),
             MUIA_Window_Width, 460,
             WindowContents, (VGroup,
                 Child, lk_view(LK_ABOUT, 12, 0, 50),

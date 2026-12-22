@@ -63,7 +63,7 @@ class AdoptionSets(unittest.TestCase):
             lib.apkg_plan_free(p);lib.apkg_package_free(pkg);lib.apkg_snapshot_free(s);lib.apkg_close(c)
 
     def test_set_journal_recovers_all_or_none(self):
-        for point in (101,102,4,5):
+        for point in (2,4,5):
             with self.subTest(point=point),tempfile.TemporaryDirectory() as d:
                 root=Path(d)/'root';c,data=self.setup(root);code,p=plan_many(c,data);self.assertEqual(code,0);code,a=approve(c,p);pid=os.fork()
                 if pid==0:lib.apkg_test_fault(point,2);execute(c,p,a);os._exit(98)
@@ -214,7 +214,7 @@ class MigrationCopies(unittest.TestCase):
         confirm_type=C.CFUNCTYPE(C.c_int,C.c_void_p,C.c_void_p,C.c_char_p)
         lib.apkg_client_apply.argtypes=[C.c_int,C.c_char_p,C.c_char_p,C.c_char_p,confirm_type,C.c_void_p,C.c_void_p,C.POINTER(C.c_void_p),C.c_void_p]
         lib.apkg_client_apply.restype=C.c_int
-        for point in (101,102,4,5):
+        for point in (2,4,5):
             with self.subTest(point=point),tempfile.TemporaryDirectory() as d:
                 source,destination,mapping,seed,artifact=self.setup_fixture(d);prepared=self.prepare(source,destination,mapping,seed);before=migration.inventory(source)
                 receipt=json.loads((destination/migration.RECEIPT).read_bytes());expected=migration.canonical(receipt['body']['plan'])
