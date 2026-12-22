@@ -48,7 +48,7 @@ aros-v11)
     ;;
 raspi)
     : "${AROS_CC:?set AROS_CC to the Pi clang wrapper}" "${AROS_AR:?set AROS_AR}"
-    OUT=${OUT:-$here/build/apkg/aarch64-aros-v1-raspi} sh "$engine/tools/build-pkgmanager-mainline.sh"
+    AROS_RUNTIME=raspi OUT=${OUT:-$here/build/apkg/aarch64-aros-v1-raspi} sh "$engine/tools/build-pkgmanager-mainline.sh"
     ;;
 pomaros)
     out=${OUT:-$here/build/apkg/aarch64-aros-v1-pomaros}

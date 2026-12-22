@@ -15,7 +15,9 @@
 #                 the Pi's aarch64-aros-clang and aarch64-aros-ar
 #   AROS_OBJCOPY  the objcopy that strips debug information (default: beside
 #                 the archiver)
-#   AROS_ABI      v1 (default), or v11 for a compile and link check
+#   AROS_ABI      v1 (default), or v11
+#   AROS_RUNTIME  native (default), or raspi for the Raspberry Pi: the last part
+#                 of the target whose packages the programs look for
 #   OUT           output directory (default build-aros/x86_64-aros-v1)
 #
 # The SDK is passed as the sysroot: the compiler's built-in sysroot may be
@@ -35,7 +37,7 @@ mkdir -p "$out"
 cd "$repo"
 sources=$(make -s print-apkg-sources)
 warn="-Wall -Wextra -Werror=implicit-function-declaration -Werror=int-conversion -Werror=incompatible-pointer-types -Werror=return-type"
-set -- -O2 -std=gnu11 --sysroot="$sdk" -DPKG_ABI=\"${AROS_ABI:-v1}\" -DPKG_RUNTIME=\"native\" -DPKG_BUILD_ID=\"$(git rev-parse --short HEAD)\" -Iinclude -Isrc/apkg
+set -- -O2 -std=gnu11 --sysroot="$sdk" -DPKG_ABI=\"${AROS_ABI:-v1}\" -DPKG_RUNTIME=\"${AROS_RUNTIME:-native}\" -DPKG_BUILD_ID=\"$(git rev-parse --short HEAD)\" -Iinclude -Isrc/apkg
 
 # Mbed TLS of the engine (third_party/mbedtls) for the command; compiled for
 # size, once. MBEDTLS_TEST_SW_INET_PTON: posixc has no inet_pton.
