@@ -106,10 +106,10 @@ int ak_metadata_supported(const char *path, const struct stat *st) {
 static int names(const void *a, const void *b) {
     return strcmp(*(char *const *)a, *(char *const *)b);
 }
-static int scan(const char *, const char *, ak_buf *, unsigned, size_t *);
+static int scan(const char *, const char *, ak_buf *, unsigned, size_t *, int);
 static int scan_in(const char *base, const char *rel, ak_buf *out,
                    unsigned depth, size_t *names_memory, char *path,
-                   char *sub, char *full) {
+                   char *sub, char *full, int plain) {
     DIR *d;
     struct dirent *e;
     char **list = NULL;
@@ -181,8 +181,9 @@ static int scan_in(const char *base, const char *rel, ak_buf *out,
             break;
         }
         char *attributes = NULL;
-        bad = ak_attributes_read(full, (uint64_t)(st.st_mode & 0777),
-                                 &attributes);
+        unsigned mode = plain ? AK_PLAIN_MODE : (unsigned)(st.st_mode & 0777);
+        bad = plain ? APKG_OK
+                    : ak_attributes_read(full, (uint64_t)mode, &attributes);
         if (bad)
             break;
         ak_buf prefix = {0};
@@ -200,8 +201,8 @@ static int scan_in(const char *base, const char *rel, ak_buf *out,
             ak_buf_add(
                 out,
                 "%s{%s\"mode\":\"%u\",\"path\":\"%s\",\"type\":\"directory\"}",
-                out->size ? "," : "", meta, (unsigned)(st.st_mode & 0777), sub);
-            bad = scan(base, sub, out, depth + 1, names_memory);
+                out->size ? "," : "", meta, mode, sub);
+            bad = scan(base, sub, out, depth + 1, names_memory, plain);
         } else if (S_ISREG(st.st_mode) && st.st_nlink == 1) {
             uint64_t len = 0;
             unsigned char head[64];
@@ -217,7 +218,7 @@ static int scan_in(const char *base, const char *rel, ak_buf *out,
                        "\"sha256\":\"%s\",\"size\":\"%" PRIu64
                        "\",\"type\":\"file\"}",
                        out->size ? "," : "", meta, sha,
-                       (unsigned)(st.st_mode & 0777), sub, sha, len);
+                       mode, sub, sha, len);
 
         } else
             bad = APKG_UNSUPPORTED;
@@ -234,13 +235,13 @@ static int scan_in(const char *base, const char *rel, ak_buf *out,
 /* One level's three path buffers live on the heap: 32 levels of 12 KiB
  * would overrun a 256 KiB AROS worker stack, which has no guard page. */
 static int scan(const char *base, const char *rel, ak_buf *out, unsigned depth,
-                size_t *names_memory) {
+                size_t *names_memory, int plain) {
     char *paths = malloc(3 * (size_t)AK_PATH);
     int r;
     if (!paths)
         return APKG_NOMEM;
     r = scan_in(base, rel, out, depth, names_memory, paths, paths + AK_PATH,
-                paths + 2 * AK_PATH);
+                paths + 2 * AK_PATH, plain);
     free(paths);
     return r;
 }
@@ -249,14 +250,17 @@ static int records(const void *a, const void *b) {
     return strcmp(((const ak_tree_row *)a)->path,
                   ((const ak_tree_row *)b)->path);
 }
+/* A managed tree on a plain volume is listed with AK_PLAIN_MODE. */
 static apkg_status tree_read(const char *base, size_t max, char **out,
-                             ak_identity *identity) {
+                             ak_identity *identity, int managed) {
     ak_buf files = {0}, result = {0};
     ak_json j = {0};
     ak_tree_row *rows = NULL;
     size_t count = 0, i, k = 0;
     int code;
     char *rootattrs = NULL;
+    int plain = 0;
+    unsigned rootmode = AK_PLAIN_MODE;
     *out = NULL;
     files.max = result.max = max;
     if (ak_lstat(base, identity)) {
@@ -268,14 +272,18 @@ static apkg_status tree_read(const char *base, size_t max, char **out,
     }
     if (!S_ISDIR(identity->metadata.st_mode) || !metadata_supported(base, &identity->metadata))
         return APKG_UNSUPPORTED;
-    code = ak_attributes_read(base, (uint64_t)(identity->metadata.st_mode & 0777),
-                              &rootattrs);
+    if (!managed || !identity->by_path)
+        rootmode = (unsigned)(identity->metadata.st_mode & 0777);
+    else
+        plain = 1;
+    code = plain ? APKG_OK
+                 : ak_attributes_read(base, (uint64_t)rootmode, &rootattrs);
     if (code) {
         free(rootattrs);
         return code;
     }
     size_t names_memory = 0;
-    code = scan(base, "", &files, 0, &names_memory);
+    code = scan(base, "", &files, 0, &names_memory, plain);
     if (code)
         goto done;
     /* Parse an array to sort complete records without changing their bytes. */
@@ -328,8 +336,7 @@ static apkg_status tree_read(const char *base, size_t max, char **out,
                    (int)(j.tokens[t].end - j.tokens[t].start),
                    j.text + j.tokens[t].start);
     }
-    ak_buf_add(&files, "],\"mode\":\"%u\"}",
-               (unsigned)(identity->metadata.st_mode & 0777));
+    ak_buf_add(&files, "],\"mode\":\"%u\"}", rootmode);
     code = files.bad;
     if (!code) {
         *out = files.data;
@@ -350,11 +357,11 @@ done:
 }
 apkg_status ak_tree_read(const char *base, size_t max, char **out,
                          ak_identity *identity) {
-    return tree_read(base, max, out, identity);
+    return tree_read(base, max, out, identity, 1);
 }
 apkg_status ak_tree_source_read(const char *base, size_t max, char **out,
                                 ak_identity *identity) {
-    return tree_read(base, max, out, identity);
+    return tree_read(base, max, out, identity, 0);
 }
 /* Observe exactly one selected authoring entry, without enumerating siblings
  * or reading their content. The caller supplies a validated relative name. */

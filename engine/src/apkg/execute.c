@@ -369,6 +369,8 @@ static int stage_package(apkg_ctx *c, const char *tree, const ak_json *j,
         if (ak_u64(j, ak_member(j, (int)i, "size"), &n) ||
             ak_u64(j, ak_member(j, (int)i, "mode"), &mode))
             return -1;
+        if (c->binding.by_path)
+            mode |= AK_PLAIN_MODE; /* FAT would make it read-only */
         int blob = ak_member(j, (int)i, "blob");
         if (blob >= 0) {
             char sha[65], source[AK_PATH];
@@ -551,6 +553,7 @@ static int verify_tree(const char *tree, const ak_json *j) {
     size_t i;
     struct stat root;
     known_index k;
+    int plain = ak_plain_volume(tree);
     if (lstat(tree, &root) || !S_ISDIR(root.st_mode) || known_build(j, &k))
         return -1;
     int walked = walk_known(tree, "", &k);
@@ -578,7 +581,7 @@ static int verify_tree(const char *tree, const ak_json *j) {
             return -1;
         if (!ak_equal(j, ak_member(j, (int)i, "sha256"), hex) ||
             ak_u64(j, ak_member(j, (int)i, "mode"), &mode) ||
-            (st.st_mode & 0777) != (mode_t)mode)
+            (!plain && (st.st_mode & 0777) != (mode_t)mode))
             return -1;
     }
     return 0;

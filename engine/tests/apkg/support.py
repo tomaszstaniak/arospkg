@@ -4,6 +4,7 @@ import ctypes as C
 import hashlib
 import json
 import os
+import unittest
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 lib = C.CDLL(os.environ.get('APKG_TEST_LIBRARY') or str(ROOT / 'build/libapkg-test.dylib'))
@@ -121,3 +122,10 @@ def drafts(root):
 def history_entry(root,hid):
  d=data_dir(root);root=Path(root);return d/'history'/hid if d else root.with_name(root.name+'.apkg-history.'+hid)
 journal_of=journal  # for tests whose local variable is called journal
+
+
+# make test-apkg-fat: every root is on a modelled FAT volume of AROS, without
+# object numbers, protections and comments.
+FAT = bool(os.environ.get('APKG_TEST_NO_OBJECT_NUMBERS'))
+needs_object_numbers = unittest.skipIf(FAT, 'FAT: a replaced object at the same path is not noticed')
+needs_protections = unittest.skipIf(FAT, 'FAT keeps no protections and comments')

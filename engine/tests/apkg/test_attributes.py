@@ -46,6 +46,7 @@ def upgrade(c,data):
 
 class Attributes(unittest.TestCase):
  def tearDown(self):lib.apkg_test_fault(0,0);lib.apkg_test_fail_alloc(0)
+ @needs_protections
  def test_archive_roundtrip_directories_ids_fullword_and_opaque_fields(self):
   with tempfile.TemporaryDirectory() as d:
    root=Path(d)/'root';c=init(root);source=Path(d)/'source';source.write_bytes(b'body')
@@ -54,6 +55,7 @@ class Attributes(unittest.TestCase):
    data=desc([directory,f]);pkg=archive(Path(d)/'package',data,[('objects/'+f['blob'],source)])
    code,obj=import_package(c,pkg);self.assertEqual(code,0);code,s=snapshot(c);code,p=install_plan(c,s,obj);self.assertEqual(code,0);self.assertEqual(run_plan(c,p),(0,1));self.assertEqual(observed(root/'demo/program'),value);self.assertEqual(observed(root/'demo/Empty'),directory['amiga']);self.assertEqual((root/'demo/program').stat().st_mode&0o777,0o600);self.assertEqual((root/'demo/Empty').stat().st_mode&0o777,0o750);self.assertEqual((root/'demo/program').stat().st_uid,os.geteuid());self.assertEqual((root/'demo/program').stat().st_gid,os.getegid())
    lib.apkg_plan_free(p);lib.apkg_package_free(obj);lib.apkg_snapshot_free(s);lib.apkg_close(c)
+ @needs_protections
  def test_upgrade_merges_metadata_independently_from_bytes_and_per_bit(self):
   with tempfile.TemporaryDirectory() as d:
    root=Path(d)/'root';c=init(root);install(c,desc([entry()]));file=root/'demo/program';personal=attrs(comment='personal',protection='6');setattrs(file,personal)
@@ -64,9 +66,11 @@ class Attributes(unittest.TestCase):
   for value in (attrs(),attrs(comment='',uid=None,gid=None)):
    with self.subTest(value=value),tempfile.TemporaryDirectory() as d:
     root=Path(d)/'root';c=init(root);install(c,desc([entry(value=value)]));code,p=op(c,'remove');self.assertEqual(code,0);self.assertEqual(run_plan(c,p),(0,1));self.assertFalse((root/'demo').exists());lib.apkg_plan_free(p);lib.apkg_close(c)
+ @needs_protections
  def test_late_metadata_edit_invalidates_approved_plan(self):
   with tempfile.TemporaryDirectory() as d:
    root=Path(d)/'root';c=init(root);install(c,desc([entry()]));code,p=op(c,'remove');self.assertEqual(code,0);setattrs(root/'demo/program',attrs(comment='late edit'));self.assertEqual(run_plan(c,p),(8,0));self.assertEqual(observed(root/'demo/program')['comment'],b'late edit'.hex());lib.apkg_plan_free(p);lib.apkg_close(c)
+ @needs_protections
  def test_malformed_metadata_and_unrepresented_xattrs_refuse_without_writes(self):
   vectors=[dict(comment=b'\xff'.hex()),dict(comment=('x'*80).encode().hex()),dict(comment=b'\n'.hex()),dict(comment='☃'.encode().hex()),dict(uid=str(2**32)),dict(protection='0'),dict(extra=[dict(key=b'uid'.hex(),value=b'x'.hex())]),dict(comment='GG'),dict(unknown='fact')]
   with tempfile.TemporaryDirectory() as d:
@@ -74,6 +78,7 @@ class Attributes(unittest.TestCase):
    for changes in vectors:
     value=attrs();value.update(changes);data=desc([entry(value=value)]);code,pkg=package(c,data,sign(data));self.assertEqual(code,2,changes);self.assertFalse(pkg)
    self.assertEqual((root/'.apkg/state').read_bytes(),before);install(c,desc([entry()]));putattr(root/'demo/program','user.unrepresented',b'fact');self.assertEqual(op(c,'repair')[0],2);dropattr(root/'demo/program','user.unrepresented');putattr(root/'demo/program',ATTR,b'broken');self.assertEqual(op(c,'repair')[0],1);lib.apkg_close(c)
+ @needs_protections
  def test_crash_recovery_and_offline_rollback_preserve_metadata(self):
   for point in (101,102,4,5):
    with self.subTest(point=point),tempfile.TemporaryDirectory() as d:
@@ -97,6 +102,7 @@ class Attributes(unittest.TestCase):
       finally:os._exit(exitcode)
      _,status=os.waitpid(pid,0);self.assertEqual(os.waitstatus_to_exitcode(status),0);self.assertEqual((root/'.apkg/state').read_bytes(),before);self.assertEqual(observed(file),attrs(comment='personal'));self.assertFalse(journal(root).exists())
    lib.apkg_close(c)
+ @needs_protections
  def test_metadata_executor_allocation_failures_preserve_or_recover(self):
   for nth in range(1,351):
    with self.subTest(nth=nth),tempfile.TemporaryDirectory() as d:
@@ -107,6 +113,7 @@ class Attributes(unittest.TestCase):
       lib.apkg_test_fail_alloc(nth);code,outcome=execute(c,p,a);lib.apkg_test_fail_alloc(0);exitcode=0 if code in (0,4,9) else 100+code
      finally:os._exit(exitcode)
     _,status=os.waitpid(pid,0);self.assertEqual(os.waitstatus_to_exitcode(status),0);self.assertEqual(recover(c)[0],0);self.assertEqual(recover(c),(0,0));self.assertIn(file.read_text(),('damage','first'));self.assertEqual(observed(file),attrs(comment='personal'));self.assertEqual((root/'demo/readonly').stat().st_mode&0o777,0o500);self.assertEqual((root/'demo/readonly/file').read_text(),'retained');lib.apkg_approval_free(a);lib.apkg_plan_free(p);lib.apkg_close(c)
+ @needs_protections
  def test_actual_cli_and_worker_install_identical_metadata(self):
   import test_client as clients
   with tempfile.TemporaryDirectory() as d:

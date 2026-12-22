@@ -210,6 +210,8 @@ apkg_status ak_attributes_read(const char *path, uint64_t mode, char **out) {
 #else
     unsigned long long word = 0;
     char comment[256];
+    if (ak_plain_volume(path))
+        return APKG_OK;
     int native = pkg_fs_amiga_get(path, &word, comment, sizeof comment);
     if (native < 0)
         return APKG_IO;
@@ -260,6 +262,8 @@ apkg_status ak_attributes_write(const char *path, const char *raw,
         return errno == ENOMEM ? APKG_NOMEM : APKG_INVALID;
     }
     ak_json_free(&j);
+    if (ak_plain_volume(path))
+        return APKG_OK;
 #if defined(__APPLE__) || defined(__linux__)
 #ifdef __APPLE__
     int result =
@@ -311,6 +315,8 @@ static char *attributes_at(const ak_json *j, int entry) {
     return default_attributes(mode);
 }
 int ak_attributes_equal(const ak_json *a, int x, const ak_json *b, int y) {
+    if (a->plain || b->plain)
+        return 1;
     if (ak_member(a, x, "amiga") < 0 && ak_member(b, y, "amiga") < 0)
         return 1;
     char *left = attributes_at(a, x), *right = attributes_at(b, y);

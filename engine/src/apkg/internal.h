@@ -55,6 +55,7 @@ typedef struct {
     int nomem; /* the token array could not grow */
     size_t limit; /* tokens this parse may hold */
     int over;     /* it needed more */
+    int plain; /* a tree on a volume that keeps no protections (AK_PLAIN_MODE) */
 } ak_json;
 /* As ak_json_parse, with the token array charged to a working-memory budget:
  * -3 when the object needs more tokens than half of `memory` holds. A
@@ -271,6 +272,11 @@ apkg_status ak_sources_delta(const char *before_state, const char *after_state,
 int ak_stat(const char *, ak_identity *);
 int ak_lstat(const char *, ak_identity *);
 int ak_identity_known(const ak_identity *);
+/* AROS's FAT has neither object numbers nor protections and comments. A tree
+ * there is listed with this one mode for every entry and no attributes, and
+ * compared with signed records by type and contents only. */
+#define AK_PLAIN_MODE 0755
+int ak_plain_volume(const char *path);
 int ak_tree_find(const ak_json *, const char *);
 /* System requirements (system.c). */
 int ak_system_valid(const ak_json *, int);

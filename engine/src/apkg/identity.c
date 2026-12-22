@@ -135,3 +135,7 @@ int ak_lstat(const char *path, ak_identity *st) {
 }
 #endif
 int ak_identity_known(const ak_identity *st) { return st->st_ino != 0; }
+int ak_plain_volume(const char *path) {
+    ak_identity st;
+    return !ak_lstat(path, &st) && st.by_path;
+}

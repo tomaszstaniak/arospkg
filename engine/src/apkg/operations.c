@@ -99,6 +99,8 @@ static int same_file(const ak_json *a, int x, const ak_json *b, int y) {
         return 0;
     if (!strcmp(type, "directory")) {
         char other[24] = "448";
+        if (a->plain || b->plain)
+            return 1;
         if (ak_string(a, ak_member(a, x, "mode"), mode, sizeof mode))
             strcpy(mode, "448");
         if (ak_member(b, y, "mode") >= 0)
@@ -107,8 +109,9 @@ static int same_file(const ak_json *a, int x, const ak_json *b, int y) {
     }
     return !ak_string(a, ak_member(a, x, "sha256"), hash, sizeof hash) &&
            ak_equal(b, ak_member(b, y, "sha256"), hash) &&
-           !ak_string(a, ak_member(a, x, "mode"), mode, sizeof mode) &&
-           ak_equal(b, ak_member(b, y, "mode"), mode);
+           (a->plain || b->plain ||
+            (!ak_string(a, ak_member(a, x, "mode"), mode, sizeof mode) &&
+             ak_equal(b, ak_member(b, y, "mode"), mode)));
 }
 static int pathcmp(const void *a, const void *b) {
     return strcmp(((const ak_tree_row *)a)->path,
@@ -116,10 +119,12 @@ static int pathcmp(const void *a, const void *b) {
 }
 /* Three-way merge: signed old, signed new, actual tree. Unknown/edited bytes
  * survive uninstall/update; repair replaces non-config damage from signed data.
+ * On a plain volume the result is written as such a volume lists it.
  */
 static apkg_status desired(const char *observed, const ak_json *old,
                            const ak_json *nw, const char *guard_record,
-                           apkg_plan_kind kind, size_t max, char **out) {
+                           apkg_plan_kind kind, size_t max, int plain,
+                           char **out) {
     ak_json live = {0}, guards = {0};
     ak_tree_row *rows = NULL, *folded = NULL;
     file_index old_index = {0}, live_index = {0}, new_index = {0};
@@ -131,6 +136,9 @@ static apkg_status desired(const char *observed, const ak_json *old,
     b.max = max;
     if (ak_json_parse(observed, strlen(observed), &live))
         return errno == ENOMEM ? APKG_NOMEM : APKG_INVALID;
+    live.plain = plain;
+    if (plain)
+        snprintf(mode, sizeof mode, "%d", AK_PLAIN_MODE);
     if (strcmp(observed, "null") &&
         ak_string(&live, ak_member(&live, 0, "mode"), mode, sizeof mode)) {
         code = APKG_INVALID;
@@ -323,7 +331,9 @@ static apkg_status desired(const char *observed, const ak_json *old,
         if (ak_member(j, t, "mode") >= 0)
             ak_u64(j, ak_member(j, t, "mode"), &entrymode);
         char *attributes = NULL;
-        if (guard_record && ak_adoption_protected(&guards, rows[i].path) &&
+        if (plain) {
+            /* nothing to keep */
+        } else if (guard_record && ak_adoption_protected(&guards, rows[i].path) &&
             t >= 0 && j == &live) {
             int at = ak_member(j, t, "amiga");
             if (at >= 0) {
@@ -348,6 +358,8 @@ static apkg_status desired(const char *observed, const ak_json *old,
             int mt = ak_member(j, t, "mode");
             if (mt >= 0)
                 ak_string(j, mt, dm, sizeof dm);
+            if (plain)
+                snprintf(dm, sizeof dm, "%d", AK_PLAIN_MODE);
             ak_buf_add(
                 &b, "\"mode\":\"%s\",\"path\":\"%s\",\"type\":\"directory\"}",
                 dm, rows[i].path);
@@ -358,6 +370,8 @@ static apkg_status desired(const char *observed, const ak_json *old,
             ak_string(j, ak_member(j, t, "sha256"), sha, sizeof sha);
             ak_string(j, ak_member(j, t, "size"), sz, sizeof sz);
             ak_string(j, ak_member(j, t, "mode"), fm, sizeof fm);
+            if (plain)
+                snprintf(fm, sizeof fm, "%d", AK_PLAIN_MODE);
             int data = ak_member(j, t, "data");
             if (data >= 0) {
                 char *bytes = ak_slice(j, data);
@@ -729,14 +743,15 @@ apkg_status ak_plan_state(apkg_ctx *c, const apkg_snapshot *s,
                    strcmp(live, "null")) {
             ak_json empty = {0};
             code = desired(live, &empty, &empty, NULL, APKG_PLAN_ADOPT,
-                           state.max, &next);
+                           state.max, c->binding.by_path, &next);
             if (!code && strcmp(live, next))
                 code = APKG_UNSUPPORTED;
         } else {
             ak_json empty = {0};
             code = desired(live, old ? &old->json : &empty,
                            nw ? &nw->json : &empty, old ? old->adoption : NULL,
-                           nw ? kind : APKG_PLAN_REMOVE, state.max, &next);
+                           nw ? kind : APKG_PLAN_REMOVE, state.max,
+                           c->binding.by_path, &next);
         }
         if (!code)
             ak_buf_add(
@@ -1262,7 +1277,7 @@ apkg_status apkg_plan_rollback(apkg_ctx *c, const apkg_snapshot *s,
                 code = desired(live, &nextj, &wasj, NULL,
                                !strcmp(was, "null") ? APKG_PLAN_REMOVE
                                                     : APKG_PLAN_ROLLBACK,
-                               max, &desired_tree);
+                               max, c->binding.by_path, &desired_tree);
             if (!code)
                 ak_buf_add(
                     &changes,

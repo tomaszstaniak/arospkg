@@ -64,6 +64,7 @@ class Adoption(unittest.TestCase):
         attributes.setattrs(root/'demo',attributes.attrs(comment='personal drawer',protection='0'))
         attributes.setattrs(root/'demo/empty',attributes.attrs(comment='keep empty',protection='0'))
 
+    @needs_protections
     def test_adoption_preserves_tree_and_rollback_returns_unmanaged(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)/'root'; c = init(root); self.setup_bundle(root)
@@ -123,6 +124,7 @@ class Adoption(unittest.TestCase):
                 self.assertFalse((root/'demo/hello').exists());self.assertFalse((root/'demo/missing').exists())
                 self.assertTrue((root/'demo/empty').is_dir());lib.apkg_close(c)
 
+    @needs_protections
     def test_personal_attributes_and_unowned_bundle_drawer_survive(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d)/'root';c=init(root);(root/'demo').mkdir();(root/'demo/hello').write_bytes(b'hello\n');(root/'demo/hello').chmod(0o644)
@@ -185,6 +187,7 @@ class Adoption(unittest.TestCase):
             self.assertEqual(json.loads((root/'.apkg/state').read_bytes())['body']['installed'],[])
             lib.apkg_approval_free(a);lib.apkg_plan_free(p);lib.apkg_close(c)
 
+    @needs_protections
     def test_common_journal_interruption_and_repeat_recovery(self):
         for point in (101,102,4,5):
             with self.subTest(point=point),tempfile.TemporaryDirectory() as d:
@@ -233,6 +236,7 @@ class AdoptionClients(unittest.TestCase):
     commit = clients.OperationClients.commit
     worker = clients.OperationClients.worker
     compare = clients.OperationClients.compare
+    @needs_protections
     def test_cli_worker_adoption_and_inspection_equivalence(self):
         with tempfile.TemporaryDirectory() as d:
             a,pa=self.setup_root_package(d,'left');b,pb=self.setup_root_package(d,'right')

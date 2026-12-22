@@ -156,6 +156,7 @@ static apkg_status prepare_adoption(apkg_ctx *c, const apkg_snapshot *s,
         code = errno == ENOMEM ? APKG_NOMEM : APKG_INVALID;
         goto done;
     }
+    live.plain = binding.by_path;
     int b = ak_member(&spec, 0, "body"),
         baseline = ak_member(&spec, b, "baseline"),
         a = ak_member(&live, 0, "files");
@@ -188,7 +189,8 @@ static apkg_status prepare_adoption(apkg_ctx *c, const apkg_snapshot *s,
                 edited =
                     !ak_equal(&live, ak_member(&live, i, "type"), "file") ||
                     !ak_equal(&live, ak_member(&live, i, "sha256"), hash) ||
-                    !ak_equal(&live, ak_member(&live, i, "mode"), mode) ||
+                    (!live.plain &&
+                     !ak_equal(&live, ak_member(&live, i, "mode"), mode)) ||
                     !equal;
             }
             if ((!pass && !owned) || (pass && owned && edited))

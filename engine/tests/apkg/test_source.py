@@ -11,6 +11,7 @@ from test_payload import desc,archive,import_package
 from test_operations import run_plan
 
 class Sources(unittest.TestCase):
+ @needs_protections
  def test_ameta_source_archive_installed_inventory_agree(self):
   with tempfile.TemporaryDirectory() as d:
    source=Path(d)/'source';source.mkdir();(source/'.hidden').write_bytes(b'payload');(source/'plain').write_bytes(b'default');(source/'Empty').mkdir();(source/'nested').mkdir();(source/'nested/tool').write_bytes(b'data');(source/'nested/tool').chmod(0o751)

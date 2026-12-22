@@ -95,6 +95,7 @@ class Preparation(unittest.TestCase):
   for mode in ('single','changes'):
    with self.subTest(mode=mode),tempfile.TemporaryDirectory() as d:
     root,c,p,before=scenario(Path(d),mode);pid=crash(c,p,1204,3);stopped(pid);self.addCleanup(reap,pid);active=journal(root);active.mkdir(mode=0o700);(active/'foreign').write_bytes(b'keep me');os.kill(pid,signal.SIGCONT);_,status=os.waitpid(pid,0);self.assertEqual(os.waitstatus_to_exitcode(status),108);self.assertEqual(contents(root),before);self.assertEqual((active/'foreign').read_bytes(),b'keep me');self.assertEqual(drafts(root),[]);self.assertEqual(recover(c),(9,3));(active/'foreign').unlink();active.rmdir();self.assertEqual(run_plan(c,p),(0,1));lib.apkg_plan_free(p);lib.apkg_close(c)
+ @needs_object_numbers
  def test_replaced_draft_identity_is_refused_without_deleting_foreign_bytes(self):
   with tempfile.TemporaryDirectory() as d:
    root,c,p,before=scenario(Path(d),'single');pid=crash(c,p,1204,3);stopped(pid);self.addCleanup(reap,pid);draft=drafts(root)[0];held=Path(d)/'held-preparation';draft.rename(held);draft.mkdir(mode=0o700);(draft/'foreign').write_bytes(b'keep me');os.kill(pid,signal.SIGCONT);_,status=os.waitpid(pid,0);self.assertEqual(os.waitstatus_to_exitcode(status),106);self.assertEqual((draft/'foreign').read_bytes(),b'keep me');self.assertTrue((held/'ready').is_file());self.assertFalse(journal(root).exists());self.assertEqual(contents(root),before);self.assertEqual(recover(c),(0,0));self.assertEqual(run_plan(c,p),(0,1));lib.apkg_plan_free(p);lib.apkg_close(c)

@@ -78,7 +78,7 @@ static int same(const ak_json *expected, int x, const ak_json *live, int y) {
     if (ak_member(expected, x, "mode") >= 0 &&
         ak_u64(expected, ak_member(expected, x, "mode"), &a))
         return 0;
-    if (ak_u64(live, ak_member(live, y, "mode"), &b) || a != b)
+    if (ak_u64(live, ak_member(live, y, "mode"), &b) || (a != b && !live->plain))
         return 0;
     int attributes = ak_attributes_equal(expected, x, live, y);
     if (attributes <= 0)
@@ -206,6 +206,7 @@ apkg_status apkg_client_verify_summary(const char *root, const char *name,
         int parsed = ak_json_parse(tree, strlen(tree), &live);
         if (parsed)
             code = parsed == -2 ? APKG_NOMEM : APKG_INVALID;
+        live.plain = identity.by_path;
     }
     int declarations = code ? -1 : array(&expected),
         actual = code ? -1 : array(&live);

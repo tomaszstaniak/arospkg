@@ -33,6 +33,7 @@ class Context(unittest.TestCase):
     (a/'.apkg/state').write_bytes(bad);r,s=snapshot(c);self.assertNotEqual(r,0);self.assertFalse(s.value)
    lib.apkg_close(c)
    state(a);r,c=open_ctx(a,budget=20);r,s=snapshot(c);self.assertEqual(r,3);lib.apkg_close(c)
+ @needs_object_numbers
  def test_rebinding_is_detected(self):
   with tempfile.TemporaryDirectory() as d:
    a=Path(d)/'a';state(a);r,c=open_ctx(a);a.rename(Path(d)/'old');state(a);r,s=snapshot(c);self.assertEqual(r,7);lib.apkg_close(c)

@@ -16,6 +16,7 @@ HEADERS = r'''
 #include <stdlib.h>
 #include <string.h>
 typedef const char *CONST_STRPTR;
+typedef char *STRPTR;
 typedef uintptr_t BPTR;
 #define BADDR(p) ((void *)(uintptr_t)(p))
 #define AROS_BSTR_ADDR(p) ((unsigned char *)(p) + 1)
@@ -32,9 +33,14 @@ static unsigned char volume_name[] = {4, 'T', 'e', 's', 't'};
 static struct DeviceList volume = {volume_name, {1, 2, 3}};
 static struct FileLock object = {0x12345678abcdef01ull};
 static uintptr_t cursor = 0x11110001;
-static int fail_lock, fail_info;
+static int fail_lock, fail_info, fail_name;
+static const char *lock_name = "Test:folder";
 static BPTR Lock(CONST_STRPTR path, int mode) {
     (void)path; (void)mode; return fail_lock ? 0 : (BPTR)&object;
+}
+static int NameFromLock(BPTR lock, STRPTR out, long size) {
+    (void)lock; if (fail_name) return 0;
+    strncpy(out, lock_name, (size_t)size - 1); return 1;
 }
 static void UnLock(BPTR lock) { (void)lock; }
 static void *AllocVec(size_t size, int flags) { (void)flags; return calloc(1, size); }
@@ -78,8 +84,21 @@ int main(void) {
     object.fl_Key = before.st_ino;
     volume.dl_VolumeDate[0]++;
     assert(!ak_stat("RAM:folder", &after)); assert(before.st_dev != after.st_dev);
+    assert(!before.by_path && !after.by_path);
+    /* AROS's FAT: every key is 0, the path names the object. */
     object.fl_Key = 0;
+    {
+        ak_identity fat, again;
+        assert(!ak_stat("RAM:unknown", &fat));
+        assert(ak_identity_known(&fat) && fat.by_path);
+        assert(!ak_stat("RAM:unknown", &again) && again.st_ino == fat.st_ino);
+        assert(ak_plain_volume("RAM:unknown"));
+        lock_name = "Test:other";
+        assert(!ak_stat("RAM:unknown", &again) && again.st_ino != fat.st_ino);
+    }
+    fail_name = 1;
     assert(!ak_stat("RAM:unknown", &after)); assert(!ak_identity_known(&after));
+    fail_name = 0;
     object.fl_Key = before.st_ino; fail_info = 1;
     assert(!ak_stat("RAM:no-volume", &after)); assert(!ak_identity_known(&after));
     fail_info = 0; fail_lock = 1;

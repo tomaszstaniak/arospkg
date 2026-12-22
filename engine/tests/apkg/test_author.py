@@ -100,6 +100,7 @@ class Authors(unittest.TestCase):
     self.assertIn(code,(2,4),'allocation %d: %d'%(fault,code))
    self.assertEqual((root/'.apkg/state').read_bytes(),before)
 
+ @needs_protections
  def test_real_toml_ameta_archive_cli_worker_and_unchanged_source(self):
   with tempfile.TemporaryDirectory() as d:
    d=Path(d);source=d/'Drawer';mp=author_fixture(source);icon=d/'Drawer.info';icon.write_bytes(b'icon fixture');mp.write_text(mp.read_text()+'icon = \"Drawer.info\"\n');key=key_fixture(d/'key');before={p.name:p.read_bytes() for p in source.iterdir() if p.is_file()};out=d/'package.pkg';result=build(source,out,key);self.assertEqual(result.returncode,0,result.stderr);answer=json.loads(result.stdout);self.assertEqual(answer['public_key'],PK.hex());self.assertEqual(answer['publication_mode'],'unpublished');packed=members(out);self.assertEqual(packed['signature.json'],sign(packed['descriptor.json']));descriptor=json.loads(packed['descriptor.json']);self.assertEqual(descriptor['body']['revision'],'3');self.assertEqual(descriptor['body']['version'],'1.2');files=descriptor['body']['files'];self.assertIn('Drawer/Empty',[f['path'] for f in files]);self.assertIn('Drawer/.hidden',[f['path'] for f in files]);self.assertFalse(any(f['path'].endswith('.ameta') for f in files));original=next(f for f in files if f['path']=='Drawer/Package.arospkg.toml');self.assertEqual(packed['objects/'+original['blob']],mp.read_bytes());self.assertEqual(before,{p.name:p.read_bytes() for p in source.iterdir() if p.is_file()})
@@ -151,6 +152,7 @@ class Authors(unittest.TestCase):
      _,status=os.waitpid(pid,0);self.assertEqual(os.waitstatus_to_exitcode(status),99);self.assertEqual(len(list(d.glob('.apkg-build-*'))),1)
     self.assertFalse(output.exists());self.assertEqual(manifest.read_bytes(),before);result=build(source,output,key);self.assertEqual(result.returncode,0,result.stderr);self.assertTrue(output.is_file())
 
+ @needs_protections
  def test_readonly_source_drawer_mode_survives_generated_provenance(self):
   with tempfile.TemporaryDirectory() as d:
    d=Path(d);source=d/'Drawer';author_fixture(source);source.chmod(0o500);key=key_fixture(d/'key');output=d/'package';result=build(source,output,key);self.assertEqual(result.returncode,0,result.stderr);self.assertEqual(source.stat().st_mode&0o777,0o500);self.assertFalse((source/'Package.arospkg.toml').exists());body=json.loads(members(output)['descriptor.json'])['body'];self.assertEqual(next(f for f in body['files'] if f['path']=='Drawer')['mode'],'320');helper=clients.OperationClients();root,_=helper.setup_root_package(d,'root');helper.commit('install',root,output);self.assertEqual((root/'demo/Drawer').stat().st_mode&0o777,0o500)
@@ -163,14 +165,17 @@ class Authors(unittest.TestCase):
   with tempfile.TemporaryDirectory() as d:
    d=Path(d);source=d/'Drawer';author_fixture(source);key=key_fixture(d/'key');output=d/'package';parent=d/'.ameta';parent.write_text('ameta 1\nfile Drawer\ncomment parent metadata\n');result=build(source,output,key);self.assertEqual(result.returncode,0,result.stderr);self.assertEqual(parent.read_text(),'ameta 1\nfile Drawer\ncomment parent metadata\n');body=json.loads(members(output)['descriptor.json'])['body'];self.assertEqual(next(f for f in body['files'] if f['path']=='Drawer')['amiga']['comment'],b'parent metadata'.hex());output.unlink();parent.unlink();inside=source/'output';inside.mkdir();alias=d/'alias';alias.symlink_to(inside,target_is_directory=True);result=build(source,alias/'package',key);self.assertNotEqual(result.returncode,0);self.assertFalse(list(inside.iterdir()));self.assertFalse((source/'Package.arospkg.toml').exists())
 
+ @needs_protections
  def test_parent_drawer_and_icon_metadata_select_only_authored_entries(self):
   with tempfile.TemporaryDirectory() as d:
    d=Path(d);source=d/'Drawer';manifest=author_fixture(source);manifest.write_text(manifest.read_text()+'icon = "Drawer.info"\n');icon=d/'Drawer.info';icon.write_bytes(b'icon bytes');key=key_fixture(d/'key');unrelated=d/'private-sibling';unrelated.write_bytes(b'NEVER PACKAGE THIS');unrelated.chmod(0);parent=d/'.ameta';parent.write_text('ameta 1\nfile Drawer\ncomment drawer comment\nprot 0x40\nuid 42\ngid 123\ncolour blue\nfile Drawer.info\ncomment icon comment\nprot 0x8\nfile private-sibling\ncomment unselected\nfile absent-unselected\ncomment stale outside scope\n');before=parent.read_bytes();output=d/'package';result=build(source,output,key);self.assertEqual(result.returncode,0,result.stderr);packed=members(output);body=json.loads(packed['descriptor.json'])['body'];files={f['path']:f for f in body['files']};self.assertEqual(files['Drawer']['amiga'],attrs(comment='drawer comment',protection='64',extra=[dict(key=b'colour'.hex(),value=b'blue'.hex())]));self.assertEqual(files['Drawer.info']['amiga'],attrs(comment='icon comment',protection='10',uid=None,gid=None));self.assertFalse(any('private-sibling' in path or 'absent-unselected' in path for path in files));self.assertNotIn(b'NEVER PACKAGE THIS',b''.join(packed.values()));self.assertEqual(parent.read_bytes(),before);self.assertEqual(unrelated.stat().st_mode&0o777,0)
    helper=clients.OperationClients();a,_=helper.setup_root_package(d,'cli');b,_=helper.setup_root_package(d,'worker');helper.commit('install',a,output);helper.worker(b,output,0);helper.compare(a,b);self.assertEqual(observed(a/'demo/Drawer'),files['Drawer']['amiga']);self.assertEqual(observed(a/'demo/Drawer.info'),files['Drawer.info']['amiga']);self.assertEqual(observed(a/'demo/Drawer'),observed(b/'demo/Drawer'))
+ @needs_protections
  def test_root_live_semantic_metadata_survives_host_snapshot(self):
   from test_attributes import setattrs
   with tempfile.TemporaryDirectory() as d:
    d=Path(d);source=d/'Drawer';author_fixture(source);value=attrs(comment='live drawer',protection='0');setattrs(source,value);key=key_fixture(d/'key');output=d/'package';result=build(source,output,key);self.assertEqual(result.returncode,0,result.stderr);files=json.loads(members(output)['descriptor.json'])['body']['files'];self.assertEqual(next(f for f in files if f['path']=='Drawer')['amiga'],value);helper=clients.OperationClients();root,_=helper.setup_root_package(d,'root');helper.commit('install',root,output);self.assertEqual(observed(root/'demo/Drawer'),value);self.assertEqual(observed(source),value)
+ @needs_protections
  def test_parent_metadata_upgrade_keeps_personal_comment_and_repair_equivalence(self):
   from test_attributes import setattrs
   with tempfile.TemporaryDirectory() as d:
@@ -182,6 +187,7 @@ class Authors(unittest.TestCase):
     self.assertEqual(observed(root/'demo/Drawer')['comment'],b'personal drawer'.hex());self.assertEqual(observed(root/'demo/Drawer')['protection'],'72');self.assertEqual((root/'demo/Drawer/program').read_bytes(),b'new program');self.assertEqual((root/'demo/Drawer/.hidden').read_bytes(),b'personal settings');(root/'demo/Drawer/program').write_bytes(b'damage')
    helper.commit('repair',a,'demo');helper.worker(b,'demo',2);helper.compare(a,b)
    for root in (a,b):self.assertEqual((root/'demo/Drawer/program').read_bytes(),b'new program');self.assertEqual(observed(root/'demo/Drawer')['comment'],b'personal drawer'.hex());self.assertEqual((root/'demo/Drawer/.hidden').read_bytes(),b'personal settings')
+ @needs_protections
  def test_snapshot_retains_validated_metadata_when_host_copy_loses_xattrs(self):
   import runpy
   import shutil

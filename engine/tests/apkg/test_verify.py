@@ -64,6 +64,7 @@ class Verify(unittest.TestCase):
             self.assertFalse((root / 'demo/hello').exists())
             self.assertEqual((root / 'demo/personal').read_bytes(), b'keep')
 
+    @needs_protections
     def test_permissions_amiga_metadata_and_directory_types_are_verified(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / 'root'; before = setup(root)
