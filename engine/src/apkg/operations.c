@@ -304,7 +304,13 @@ static apkg_status desired(const char *observed, const ak_json *old,
             }
         }
 
-    if (!k && kind == APKG_PLAN_REMOVE && !guard_record &&
+    /* An adopted drawer is the user's and stays, even empty. One arospkg 0.8
+     * made for its package goes with the last thing in it. */
+    int evidence = ak_member(&guards, ak_member(&guards, 0, "evidence"), "body");
+    if (!k && kind == APKG_PLAN_REMOVE &&
+        (!guard_record ||
+         ak_equal(&guards, ak_member(&guards, evidence, "source"),
+                  "arospkg-v1")) &&
         ak_member(&live, 0, "amiga") < 0) {
         *out = ak_copy("null", 4);
         code = *out ? APKG_OK : APKG_NOMEM;
@@ -587,6 +593,14 @@ apkg_status ak_plan_state(apkg_ctx *c, const apkg_snapshot *s,
             k++;
         }
         code = ak_relations_check(packages, n);
+        if (code == APKG_DEPENDENCY) {
+            char who[256], what[256];
+            ak_relations_unmet(packages, n, who, what);
+            if (*who && kind == APKG_PLAN_REMOVE)
+                code = ak_fail(e, code, "another installed package needs it", who);
+            else if (*who)
+                code = ak_fail(e, code, "a package it needs is not installed", what);
+        }
         if (code)
             goto done;
     }
@@ -684,7 +698,10 @@ apkg_status ak_plan_state(apkg_ctx *c, const apkg_snapshot *s,
             code = ak_verified_entry(c, s->records[i], &old);
             if (code)
                 goto done;
+            /* A signed build may replace an unsigned entry; the way back is
+             * only the rollback of that very change. */
             if (nw && strcmp(old->authority, nw->authority) &&
+                !(ak_package_unsigned(nw) && kind == APKG_PLAN_ROLLBACK) &&
                 (!ak_package_unsigned(old) || ak_package_unsigned(nw))) {
                 apkg_package_free(old);
                 code = APKG_TRUST;
@@ -707,8 +724,9 @@ apkg_status ak_plan_state(apkg_ctx *c, const apkg_snapshot *s,
         }
         if (nw && ak_package_unsigned(nw)) {
             /* An unsigned entry holds no bytes. It enters state through
-             * adoption only; no other plan may add or change one. */
-            if (kind != APKG_PLAN_ADOPT) {
+             * adoption only; a rollback of this root's own last change may
+             * bring one back, no other plan may add or change one. */
+            if (kind != APKG_PLAN_ADOPT && kind != APKG_PLAN_ROLLBACK) {
                 apkg_package_free(old);
                 code = APKG_TRUST;
                 goto done;

@@ -27,7 +27,9 @@ typedef enum { JOB_NONE, JOB_INSTALL, JOB_REMOVE, JOB_UPDATE,
                JOB_PRESENT_FETCH, JOB_PRESENT_GALLERY,
                /* PkgManager 1.0: a source by its address, the setup of the
                   applications drawer, and the system's update check */
-               JOB_COMMON_SOURCE_DISCOVER, JOB_COMMON_SETUP, JOB_COMMON_SYSTEM_CHECK } job_kind;
+               JOB_COMMON_SOURCE_DISCOVER, JOB_COMMON_SETUP, JOB_COMMON_SYSTEM_CHECK,
+               /* PkgManager 1.1: the applications of arospkg 0.8, where they are */
+               JOB_TAKEOVER } job_kind;
 #ifdef APKG_FUSION
 /* ARexx mutations still use the window's common-plan approval flow. */
 static inline job_kind job_for_common_rexx(rx_cmd command) {
@@ -71,6 +73,7 @@ typedef struct {
     char        stage_dir[PKG_MAXPATH];
     char        c_path[PKG_MAXPATH];   /* an unrecorded C:apkg to ask about */
     char        c_version[48];
+    char        owner[64];             /* the system package this program is part of, or "" */
     int         located;               /* JOB_CHECK_RELEASE: in/where describe this installation */
 } su_job;
 
@@ -183,5 +186,8 @@ void plan_signature(const pkg_install_plan *pl, char *out, size_t n);
 void job_set_slow(int ms);      /* testing only */
 void job_test_nomem(void);      /* testing only */
 long job_wait_gone(long report_ms, void (*still)(long ms));
+
+/* The engine's events as messages to the window; USER is the job. */
+apkg_event_action pm_job_progress(void *user, const apkg_event *event);
 
 #endif

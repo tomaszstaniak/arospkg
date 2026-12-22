@@ -816,7 +816,14 @@ static pkg_status take_roots(roots *rs, const char *root, const char *managed_ro
             want[n++] = root;
     }
     for (i = 0; i < n; i++) {
-        pkg_status st = pkg_open(want[i], PKG_OPEN_WRITE, &rs->c[rs->n], e);
+        pkg_status st;
+        /* The lock is arospkg 0.8's and lies in its registry. A drawer of
+           the common engine has none, and must not be given one: the update
+           replaces programs, never the applications in it. */
+        u_join(ca, sizeof ca, want[i], "db");
+        u_join(cb, sizeof cb, want[i], ".apkg");
+        if (!u_isdir(ca) || u_isdir(cb)) continue;
+        st = pkg_open(want[i], PKG_OPEN_WRITE, &rs->c[rs->n], e);
         if (st != PKG_OK) {
             while (rs->n) pkg_close(rs->c[--rs->n]);
             if (st == PKG_E_LOCKED)

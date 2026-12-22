@@ -21,6 +21,8 @@
 #include "pm_plan.h"
 #include "pm_present.h"
 #include "pm_media.h"
+#include "pm_selfup.h"
+#include "../libpkg/util.h"
 #include <dos/dostags.h>
 #include <proto/exec.h>
 #include <proto/dos.h>
@@ -64,7 +66,7 @@ enum { ID_SEARCH = 1, ID_INSTALL, ID_REMOVE, ID_UPDATE, ID_CANCEL, ID_SELECT, ID
        ID_SYSUPDATES, ID_MAIN, ID_DETAILS, ID_BACK, ID_QUIT, ID_ROWCLICK, ID_ROWDOUBLE, ID_ONLYINST,
        ID_UPGRADEALL, ID_PREFS, ID_PREFS_CLOSE, ID_SRC_SELECT, ID_SRC_CLICK, ID_SRC_DOUBLE, ID_SRC_ADD,
        ID_SRC_REMOVE, ID_SRC_TOGGLE, ID_SRC_REFRESH, ID_SYS_CHECK, ID_SYS_DETAILS, ID_ADD_OK, ID_ADD_CANCEL,
-       ID_ADD_ADVANCED, ID_SETUP, ID_TECH,
+       ID_ADD_ADVANCED, ID_SETUP, ID_TECH, ID_CHECK, ID_SELFUPDATE,
        ID_PREV, ID_NEXT };
 
 static Object *app, *win, *menus, *str_search, *lst_side, *lst_sidelist, *txt_view, *lst, *lst_list,
@@ -74,7 +76,7 @@ static Object *app, *win, *menus, *str_search, *lst_side, *lst_sidelist, *txt_vi
               *win_confirm, *btn_proceed, *btn_decline, *btn_tech,
               /* The page's pictures: the icon, and the screenshots in a strip */
               *pic_icon2, *pic_car[PM_SHOTS], *grp_car, *virt_car, *grp_carnav, *btn_prev, *btn_next, *txt_caption,
-              *win_about, *btn_about_close, *btn_sysupdates,
+              *win_about, *btn_about_close, *btn_sysupdates, *btn_check, *btn_selfupdate,
               *pg_main, *reg_page, *txt_name, *txt_name2, *txt_facts, *txt_sum2, *txt_facts2,
               /* Preferences: Software Sources and System Updates */
               *win_prefs, *reg_prefs, *lst_src, *lst_srclist, *btn_src_add, *btn_src_remove, *btn_src_toggle,
@@ -109,6 +111,14 @@ static char *upall_names;         /* Update all: the names, one per line */
 static int upall_count;           /* ...and how many */
 static char log_path[PKG_MAXPATH];
 static char self_program[PKG_MAXPATH];
+/* Updating PkgManager and apkg (pm_selfup.h) */
+static pm_self self;
+static su_job sujob;
+static int su_offer;              /* the check found a newer release */
+static int su_confirming;         /* the confirmation shows the update */
+static int su_handed_off;         /* apkg has the update: quit now */
+static int after_update;          /* started again by that apkg */
+static char start_note[900];      /* what the update did, said with the takeover */
 /* The plan as the user reads it, made from common_preview_text, and which
    of the two the confirmation shows. A plan that would change the running
    system cannot be accepted here (confirm_blocked). */
@@ -609,7 +619,7 @@ static void catalogue_read(void)
     if (!strcmp(apps_state, "absent"))
         snprintf(cat_line, sizeof cat_line, "\33bapkg is not set up for applications yet.\33n Choose Settings > Set up AROS Packages.");
     else if (!strcmp(apps_state, "legacy"))
-        snprintf(cat_line, sizeof cat_line, "\33b%s belongs to arospkg 0.8.\33n To move it to this apkg, run the Install script of the apkg archive.", root);
+        snprintf(cat_line, sizeof cat_line, "\33b%s has applications of arospkg 0.8.\33n Settings > Set up AROS Packages manages them here.", root);
     else if (!strcmp(apps_state, "pending"))
         snprintf(cat_line, sizeof cat_line, "\33bAn operation on %s did not finish.\33n In a Shell, run: apkg recover %s", root, root);
     else if (!strcmp(apps_state, "invalid"))
@@ -1038,6 +1048,8 @@ static void busy(int on)
     SetAttrs(gauge, MUIA_Gauge_Current, 0, MUIA_Gauge_InfoText, (IPTR)(on ? "starting" : ""), TAG_DONE);
     SetAttrs(grp_progress, MUIA_ShowMe, on, TAG_DONE);
     if (on) show_actions(1); else show_detail();
+    if (btn_check) SetAttrs(btn_check, MUIA_Disabled, on, TAG_DONE);
+    if (btn_selfupdate) SetAttrs(btn_selfupdate, MUIA_Disabled, on || !su_offer, TAG_DONE);
     prefs_busy();
 }
 
@@ -1051,7 +1063,8 @@ static const char *opname(job_kind k)
     case JOB_CHECK_RELEASE: return "check";
     case JOB_VERIFY: return "verify";
     case JOB_RUN: return "run";
-    case JOB_COMMON_SELF_UPDATE: return "self-update";
+    case JOB_COMMON_SELF_UPDATE: case JOB_SU_LOCATE: case JOB_SU_STAGE: return "self-update";
+    case JOB_TAKEOVER: return "takeover";
     case JOB_COMMON_SOURCES_REFRESH: return "update";
     case JOB_COMMON_UPGRADE_ALL: return "upgrade-all";
     case JOB_COMMON_SOURCE_ADD: return "source-add";
@@ -1119,13 +1132,13 @@ static int start(job_kind kind, const job_args *ja)
         kind = JOB_COMMON_INSTALL;
         break;
     case JOB_UPGRADE: kind = JOB_COMMON_SOURCE_INSTALL; break;
-    case JOB_COMMON_SOURCE_ADD: case JOB_COMMON_SELF_UPDATE: case JOB_CHECK_RELEASE:
+    case JOB_COMMON_SOURCE_ADD: case JOB_COMMON_SELF_UPDATE:
         if (!ja || !ja->endpoint || !ja->channel) return -1;
         snprintf(cur.common_package, sizeof cur.common_package, "%s", ja->endpoint);
         snprintf(cur.common_pool, sizeof cur.common_pool, "%s", ja->channel);
         if (kind != JOB_COMMON_SOURCE_ADD) {
             snprintf(cur.common_executable, sizeof cur.common_executable, "%s", self_program);
-            cur.common_action = kind == JOB_CHECK_RELEASE;
+            cur.common_action = 0;
         }
         break;
     case JOB_COMMON_SOURCE_DISCOVER:
@@ -1144,6 +1157,13 @@ static int start(job_kind kind, const job_args *ja)
         snprintf(cur.common_pool, sizeof cur.common_pool, "%s", ja->channel);
         break;
     case JOB_COMMON_UPGRADE_ALL: cur.common_names = upall_names; break;
+    case JOB_CHECK_RELEASE: case JOB_SU_LOCATE: case JOB_SU_STAGE:
+        cur.su = &sujob;
+        snprintf(sujob.program, sizeof sujob.program, "%s", self_program);
+        snprintf(cur.common_pool, sizeof cur.common_pool, "%s", sys_root);
+        cur.run = kind == JOB_CHECK_RELEASE ? pm_su_check : kind == JOB_SU_LOCATE ? pm_su_locate : pm_su_stage;
+        break;
+    case JOB_TAKEOVER: cur.run = pm_takeover_job; break;
     case JOB_PRESENT_FETCH: case JOB_PRESENT_GALLERY:
         /* Not the engine's: the catalogue's pictures and dates. */
         cur.run = pm_media_job;
@@ -1162,6 +1182,10 @@ static int start(job_kind kind, const job_args *ja)
            kind == JOB_COMMON_UPGRADE_ALL ? "Preparing the updates..." :
            kind == JOB_PRESENT_FETCH ? "Downloading the catalogue's pictures and dates..." :
            kind == JOB_PRESENT_GALLERY ? "Downloading the screenshots..." :
+           kind == JOB_CHECK_RELEASE ? "Asking for the latest release..." :
+           kind == JOB_SU_LOCATE ? "Looking at this installation..." :
+           kind == JOB_SU_STAGE ? "Downloading and checking the new version..." :
+           kind == JOB_TAKEOVER ? "Taking over your applications from arospkg 0.8..." :
            kind == JOB_VERIFY ? "Checking the installed files..." :
            kind == JOB_RUN ? "Starting..." :
            kind == JOB_COMMON_SOURCE_ADD ? "Reading the new source..." :
@@ -1177,7 +1201,7 @@ static int start(job_kind kind, const job_args *ja)
     in_flight = 1;
     /* The catalogue's pictures are fetched file by file, and the cancel
        flag is read between them, at any time. */
-    if (kind == JOB_PRESENT_FETCH || kind == JOB_PRESENT_GALLERY) {
+    if (kind == JOB_PRESENT_FETCH || kind == JOB_PRESENT_GALLERY || kind == JOB_SU_STAGE) {
         last_can_cancel = 1;
         SetAttrs(btn_cancel, MUIA_Disabled, FALSE, TAG_DONE);
     }
@@ -1335,10 +1359,14 @@ static void confirm_show(void)
     SetAttrs(btn_proceed, MUIA_Disabled, confirm_blocked, TAG_DONE);
 }
 
+static void su_proceed(void);
+static void su_decline(const char *how);
+
 static void proceed(const char *how)
 {
     rx_job *j = active;
     if (!confirming) return;
+    if (su_confirming) { su_proceed(); return; }
     if (confirm_blocked) { logline("proceed refused: the plan changes the running system"); return; }
     logline("%s %s %s", j ? j->op : "-", j ? j->package : "-", how);
     if (common_waiting) {
@@ -1357,6 +1385,7 @@ static void decline(const char *how)
 {
     rx_job *j = active;
     if (!confirming) return;
+    if (su_confirming) { su_decline(how); return; }
     logline("%s %s %s", j ? j->op : "-", j ? j->package : "-", how);
     confirm_close();
     if (common_waiting) {
@@ -1379,6 +1408,190 @@ static void about_text(const char *raw)
     lk_begin(LK_RELEASE);
     lk_add(LK_RELEASE, raw, NULL, 0);
     lk_end(LK_RELEASE);
+}
+
+/* The line under the list, and the same or more in About. */
+static void su_say(const char *line, const char *about)
+{
+    about_text(about ? about : line);
+    status(line);
+    logline("self-update: %s", line);
+}
+
+static void su_show_failure(const char *why)
+{
+    static char text[1200];
+    snprintf(text, sizeof text, "PkgManager was not updated. Nothing was changed.\n%s", why);
+    su_say("PkgManager was not updated. Nothing was changed.", text);
+    if (!auto_yes)
+        MUI_Request(app, win, 0, (STRPTR)"Update PkgManager and apkg", (STRPTR)"OK", (STRPTR)"%s", (IPTR)text);
+}
+
+static void su_leave(const su_stage *st)
+{
+    char why[1000];
+    if (pm_su_hand_off(&self, &sujob, st, why, sizeof why) == 0) { su_handed_off = 1; return; }
+    if (st->dir[0]) u_deltree(st->dir);
+    su_show_failure(why);
+}
+
+static void su_proceed(void)
+{
+    confirm_close();
+    su_confirming = 0;
+    logline("self-update: confirmed");
+    su_leave(&sujob.st);
+    busy(0);
+}
+
+static void su_decline(const char *how)
+{
+    confirm_close();
+    su_confirming = 0;
+    u_deltree(sujob.stage_dir);
+    logline("self-update: %s", how);
+    su_say("Update cancelled. Nothing was changed.", NULL);
+    busy(0);
+}
+
+/* "Update PkgManager and apkg", pressed in About. */
+static void su_begin(void)
+{
+    char run[SU_MAXCAND][PKG_MAXPATH];
+    int un = 0, n, i, mine = 0;
+    if (busy_now()) return;
+    n = su_running_pkgmanagers(run, SU_MAXCAND, &un);
+    for (i = 0; i < n; i++) if (!strcasecmp(run[i], self.drawer)) mine++;
+    if (mine > 1 || un) { su_say("Close the other PkgManager windows first: they would keep running the old version.", NULL); return; }
+    if (su_journal_pending()) { su_say("An earlier update did not finish: start PkgManager again to repair it.", NULL); return; }
+    memset(&sujob.in, 0, sizeof sujob.in);
+    memset(&sujob.st, 0, sizeof sujob.st);
+    sujob.stage_dir[0] = 0;
+    begin(JOB_SU_LOCATE, NULL, "window");
+}
+
+/* JOB_SU_LOCATE and JOB_SU_STAGE ended; returns with the next one begun, or
+ * with the window idle again. */
+static void su_done(job_kind kind, int code, const char *why)
+{
+    static char line[900];
+    su_install *in = &sujob.in;
+    if (code != APKG_OK) {
+        if (kind == JOB_SU_STAGE && sujob.stage_dir[0]) u_deltree(sujob.stage_dir);
+        busy(0);
+        if (code == APKG_CANCELLED) su_say("Update cancelled. Nothing was changed.", NULL);
+        else su_show_failure(why);
+        return;
+    }
+    if (kind == JOB_SU_LOCATE) {
+        if (sujob.where.kind != SU_WHERE_HOME) {
+            busy(0);
+            su_show_failure("This PkgManager is not in a drawer of its own release (no apkg, BUILD.txt or package record beside it).");
+            return;
+        }
+        if (sujob.c_path[0]) {
+            /* C: is where a copy of apkg usually is; whether it is this
+               installation's is the user's to say, once. */
+            LONG a;
+            pkg_err e;
+            memset(&e, 0, sizeof e);
+            a = auto_yes ? 1 : MUI_Request(app, win_about, 0, (STRPTR)"Update PkgManager and apkg",
+                                           (STRPTR)"Update it too|Leave it|Cancel",
+                                           (STRPTR)"%s (%s) is another apkg on this machine.\n"
+                                                   "Update it together with this PkgManager?",
+                                           (IPTR)sujob.c_path, (IPTR)sujob.c_version);
+            if (a == 0) { busy(0); su_say("Update cancelled. Nothing was changed.", NULL); return; }
+            if (su_record(sujob.c_path, a == 1 ? in->drawer : "", &e) != PKG_OK) {
+                snprintf(line, sizeof line, "%s (%s)", e.summary, e.subject);
+                busy(0); su_show_failure(line); return;
+            }
+            if (a == 1 && su_add_copy(in, sujob.c_path) != 0) {
+                snprintf(line, sizeof line, "Cannot read %s.", sujob.c_path);
+                busy(0); su_show_failure(line); return;
+            }
+            logline("self-update: %s recorded as %s", sujob.c_path, a == 1 ? "part of this installation" : "on its own");
+        }
+        snprintf(sujob.stage_dir, sizeof sujob.stage_dir, "%sarospkg-update-%s", u_exists("T:") ? "T:" : "RAM:", self.nonce);
+        about_text("Downloading and checking the new version...\n"
+                   "Progress is shown in the main window; Cancel there stops it. Nothing is changed yet.");
+        if (!begin(JOB_SU_STAGE, NULL, "window")) busy(0);
+        return;
+    }
+    if (!sujob.st.nreplace && !sujob.st.managed) {
+        u_deltree(sujob.stage_dir);
+        busy(0);
+        su_say("PkgManager and apkg are up to date.", NULL);
+        return;
+    }
+    {
+        static char text[2400];
+        pm_su_plan_text(&sujob, PM_VERSION, text, sizeof text);
+        logline("self-update: plan to %s, %d file(s)%s, waits for confirmation", sujob.st.version,
+                sujob.st.nreplace, sujob.st.managed ? " and the package" : "");
+        su_confirming = confirming = 1;
+        status("Read the plan, then choose Proceed or Cancel.");
+        if (auto_yes) { su_proceed(); return; }
+        SetAttrs(btn_proceed, MUIA_Disabled, FALSE, TAG_DONE);
+        SetAttrs(btn_tech, MUIA_Disabled, TRUE, TAG_DONE);
+        SetAttrs(win_confirm, MUIA_Window_Open, TRUE, TAG_DONE);
+        lk_show1(LK_CONFIRM, text);
+        SetAttrs(win_confirm, MUIA_Window_ActiveObject, (IPTR)btn_proceed, TAG_DONE);
+    }
+}
+
+/* The applications of arospkg 0.8 in this drawer: managed from here on,
+ * where they are. After an update from 0.8 without a question, which was
+ * asked before the update; otherwise the user says so, because the 0.8
+ * they came from may still be in use. */
+static int takeover_offer(int ask)
+{
+    if (busy_now() || !pm_takeover_due(root, apps_state)) return 0;
+    if (ask && MUI_Request(app, win, 0, (STRPTR)"Applications of arospkg 0.8", (STRPTR)"_Manage them here|_Not now",
+                           (STRPTR)"%s has applications installed with arospkg 0.8.\n\n"
+                                   "PkgManager can go on managing them. They stay where they are,\n"
+                                   "with their settings and icons; nothing is downloaded.\n"
+                                   "arospkg 0.8 does not manage them any more after that.", (IPTR)root) != 1)
+        return 1;
+    begin(JOB_TAKEOVER, NULL, "start");
+    return 1;
+}
+
+/* At the start: what the last update did, or an update left unfinished. */
+static void su_at_start(void)
+{
+    su_result r;
+    if (su_result_take(&r)) {
+        logline("self-update result: ok=%d changed=%d %s -> %s: %s | %s", r.ok, r.changed, r.from, r.to, r.summary, r.detail);
+        /* Started from its icon it gets no argument that says so. */
+        if (r.ok && r.changed) after_update = 1;
+        if (r.ok && r.changed && r.to[0])
+            snprintf(start_note, sizeof start_note, "PkgManager and apkg were updated to %s.", r.to);
+        else snprintf(start_note, sizeof start_note, "%s\n%s", r.summary, r.detail);
+        status(start_note);
+        about_text(start_note);
+        /* With applications to take over, one message says both. */
+        if (!auto_yes && !(r.ok && pm_takeover_due(root, apps_state))) {
+            MUI_Request(app, win, 0, (STRPTR)"Update of PkgManager", (STRPTR)"OK", (STRPTR)"%s", (IPTR)start_note);
+            start_note[0] = 0;
+        }
+    }
+    if (su_journal_pending()) {
+        /* Not repaired by itself under --yes: a repair that cannot succeed
+           would start this window again, and again. */
+        LONG a = auto_yes ? 0 : MUI_Request(app, win, 0, (STRPTR)"Update of PkgManager", (STRPTR)"_Repair now|_Later",
+                                            (STRPTR)"An update of PkgManager and apkg did not finish.\n\n"
+                                                    "PkgManager closes, the update is finished or undone,\n"
+                                                    "and PkgManager starts again.", NULL);
+        logline("self-update: unfinished update found; %s", a ? "repair" : "later");
+        if (a) {
+            static su_stage none;
+            memset(&none, 0, sizeof none);
+            memset(&sujob.in, 0, sizeof sujob.in);
+            snprintf(sujob.in.drawer, sizeof sujob.in.drawer, "%s", self.drawer);
+            snprintf(none.dir, sizeof none.dir, "%sarospkg-repair-%s", u_exists("T:") ? "T:" : "RAM:", self.nonce);
+            if (u_mkdir(none.dir) == 0) su_leave(&none);
+        } else status("An update did not finish: start PkgManager again to repair it.");
+    }
 }
 
 /* ------------------------------------------------------- preferences */
@@ -1738,13 +1951,9 @@ static void setup_start(void)
     char policy[PKG_MAXPATH];
     job_args ja;
     if (busy_now()) return;
-    if (!setup_policy(policy, sizeof policy)) {
-        MUI_Request(app, win, 0, (STRPTR)"Set up apkg", (STRPTR)"OK", (STRPTR)"%s",
-                    (IPTR)"PkgManager cannot set up apkg here: the trust policy of AROS Packages\n"
-                          "(policy-apps.json) is not beside PkgManager.\n\n"
-                          "Run Install from the apkg archive again.");
-        return;
-    }
+    if (takeover_offer(1)) return;
+    /* None beside it (updated from arospkg 0.8): the engine carries it. */
+    if (!setup_policy(policy, sizeof policy)) policy[0] = 0;
     if (MUI_Request(app, win, 0, (STRPTR)"Set up apkg", (STRPTR)"_Set up AROS Packages|_Cancel", (STRPTR)"%s%s%s",
                     (IPTR)"\33bSet up apkg\33n\n\nInstall and update applications from AROS Packages.\n\n"
                           "PkgManager sets up ", (IPTR)root,
@@ -1759,7 +1968,17 @@ static void setup_start(void)
 /* At the start, in a drawer that is not ready to use: what to do now. */
 static void first_run_offer(void)
 {
+    if (after_update && takeover_offer(0)) return;
+    if (!busy_now() && !strcmp(apps_state, "ready") && !srcs.n && pm_source_due(root)) {
+        /* Agreed to with the takeover: nothing to ask again. */
+        job_args ja;
+        memset(&ja, 0, sizeof ja);
+        ja.endpoint = ""; ja.channel = "";
+        begin_args(JOB_COMMON_SETUP, &ja, "start");
+        return;
+    }
     if (auto_yes || no_auto || busy_now()) return;
+    if (takeover_offer(1)) return;
     if (!strcmp(apps_state, "absent")) { setup_start(); return; }
     if (!strcmp(apps_state, "ready") && !srcs.n) {
         LONG r = MUI_Request(app, win, 0, (STRPTR)"Software Sources", (STRPTR)"Add _AROS Packages|Add _another source...|_Cancel",
@@ -1840,6 +2059,26 @@ static void refresh_words(const char *report, char *line, size_t n)
         snprintf(line + k, n - k, " %s refused: its signature or key does not match this system's trust policy.", refused);
 }
 
+/* TEXT in lines of about WIDTH characters: broken at spaces, and a word
+   longer than that, an address, after one of its slashes. */
+static void wrap_text(const char *text, int width, char *out, size_t n)
+{
+    size_t k = 0, space = 0, slash = 0;
+    int col = 0;
+    for (; *text && k + 2 < n; text++) {
+        out[k++] = *text;
+        col++;
+        if (*text == '\n') { col = 0; space = slash = 0; continue; }
+        if (*text == ' ') space = k;
+        else if (*text == '/') slash = k;
+        if (col < width) continue;
+        if (space) { out[space - 1] = '\n'; col = (int)(k - space); if (slash < space) slash = 0; }
+        else if (slash) { memmove(out + slash + 1, out + slash, k - slash); out[slash] = '\n'; k++; col = (int)(k - slash - 1); slash = 0; }
+        space = 0;
+    }
+    out[k] = 0;
+}
+
 static int on_message(pm_msg *m)
 {
     if (!in_flight || m->seq != cur.seq) {
@@ -1905,6 +2144,50 @@ static int on_message(pm_msg *m)
         free(confirm_readable); confirm_readable = NULL;
         apkg_cancel_free(cur.common_cancel); cur.common_cancel = NULL;
         logline("done %s %s status=%d outcome=%d%s%s", opname(kind), name, code, m->common_outcome, ok ? "" : " ", ok ? "" : why);
+        if (kind == JOB_CHECK_RELEASE || kind == JOB_SU_LOCATE || kind == JOB_SU_STAGE) {
+            static char text[900];
+            if (!ok && m->err.detail[0]) snprintf(text, sizeof text, "%s\n%s", why, m->err.detail);
+            else snprintf(text, sizeof text, "%s", why);
+            if (kind == JOB_CHECK_RELEASE) {
+                if (ok) su_offer = pm_su_check_text(&sujob, &m->rel, PM_VERSION, text, sizeof text);
+                else {
+                    su_offer = 0;
+                    snprintf(text, sizeof text, "Could not check: %s", why);
+                }
+                about_text(text);
+                logline("release check: status=%d found=%d version=%s offer=%d", code, m->rel.found, m->rel.version, su_offer);
+            }
+            if (j) finish(j, ok ? RXJ_DONE : code == APKG_CANCELLED ? RXJ_CANCELLED : RXJ_FAILED,
+                          ok || code == APKG_CANCELLED ? "" : code == APKG_NETWORK ? "NETWORK" : "FAILED", text);
+            if (quit_pending) {
+                if (kind == JOB_SU_STAGE && sujob.stage_dir[0]) u_deltree(sujob.stage_dir);
+                return 1;
+            }
+            if (kind != JOB_CHECK_RELEASE) { su_done(kind, code, text); return 0; }
+            busy(0);
+            status(!ok ? "Could not check for a newer version." : su_offer ? "A newer version is available: see About." : "Checked for a newer version: see About.");
+            return 0;
+        }
+        if (kind == JOB_TAKEOVER) {
+            static char text[2400];
+            if (ok) pm_takeover_text(m->common_record, root, start_note, text, sizeof text);
+            else snprintf(text, sizeof text, "%s%sThe applications in %s could not be taken over:\n%s\n\nThey were not changed. "
+                          "Settings > Set up AROS Packages tries again.", start_note, start_note[0] ? "\n\n" : "", root, why);
+            start_note[0] = 0;
+            logline("takeover: %s", m->common_record ? m->common_record : why);
+            FreeVec(m->common_record); m->common_record = NULL;
+            snprintf(line, sizeof line, "%s", ok ? "Your applications are managed here now." : "The applications of arospkg 0.8 could not be taken over.");
+            if (j) finish(j, ok ? RXJ_DONE : RXJ_FAILED, ok ? "" : "FAILED", line);
+            if (quit_pending) return 1;
+            busy(0);
+            sources_changed(NULL, "takeover");
+            status(line);
+            if (!auto_yes)
+                MUI_Request(app, win, 0, (STRPTR)(ok ? "PkgManager is ready" : "Applications of arospkg 0.8"), (STRPTR)"OK",
+                            (STRPTR)"%s", (IPTR)text);
+            if (ok && !no_auto && srcs.n) begin(JOB_COMMON_SOURCES_REFRESH, NULL, "start");
+            return 0;
+        }
         if (kind == JOB_VERIFY) {
             if (ok && m->common_record) {
                 snprintf(last_verify.name, sizeof last_verify.name, "%s", name);
@@ -1960,12 +2243,12 @@ static int on_message(pm_msg *m)
             if (!declined && m->all_report[0]) logline("update all: %s", m->all_report);
             ok = !m->all_failed;
             if (m->all_stopped || declined) todo[0] = 0;
-        } else if (kind == JOB_CHECK_RELEASE || kind == JOB_COMMON_SELF_UPDATE) {
+        } else if (kind == JOB_COMMON_SELF_UPDATE) {
             about_text(m->common_record ? m->common_record : ok ? "apkg is up to date." : why);
             if (ok && kind == JOB_COMMON_SELF_UPDATE && m->common_outcome == APKG_COMMITTED) {
                 snprintf(line, sizeof line, "apkg updated. Quit PkgManager and start it again to use the new version.");
                 restart = PM_RESTART_PROGRAM;
-            } else if (ok) snprintf(line, sizeof line, "%s", kind == JOB_CHECK_RELEASE ? "Check complete. See About." : "apkg is up to date.");
+            } else if (ok) snprintf(line, sizeof line, "%s", "apkg is up to date.");
             else if (code == APKG_CANCELLED) snprintf(line, sizeof line, "Update cancelled. Nothing was changed.");
             else snprintf(line, sizeof line, "Could not update apkg: %s", why);
         } else {
@@ -2014,7 +2297,7 @@ static int on_message(pm_msg *m)
             FreeVec(record);
         }
         if (kind == JOB_COMMON_SYSTEM_CHECK) { prefs_fill(NULL); status(line); return 0; }
-        if (kind == JOB_VERIFY || kind == JOB_RUN || kind == JOB_CHECK_RELEASE) show_detail();
+        if (kind == JOB_VERIFY || kind == JOB_RUN) show_detail();
         else if (kind == JOB_PRESENT_FETCH) {
             present_load();
             refill_keep("pictures");
@@ -2047,6 +2330,14 @@ static int on_message(pm_msg *m)
             IPTR t = 0;
             GetAttr(MUIA_String_Contents, str_search, &t);
             refill((const char *)t, name[0] ? name : NULL, "done");
+            /* Removed while its page was open, and the list shows installed
+               ones only: there is nothing left for the page to show. */
+            {
+                pm_app *a = selected();
+                IPTR page = 0;
+                GetAttr(MUIA_Group_ActivePage, pg_main, &page);
+                if (page == 1 && (!a || strcmp(a->name, name))) page_close();
+            }
         }
         status(line);
         /* What went wrong and what to do, or what a restart has to do with
@@ -2061,7 +2352,12 @@ static int on_message(pm_msg *m)
                             (STRPTR)"The new apkg is installed. This PkgManager still uses the previous one:\n"
                                     "quit PkgManager and start it again.", NULL);
             else
-                MUI_Request(app, win, 0, (STRPTR)title, (STRPTR)"OK", (STRPTR)"\33b%s\33n\n\n%s", (IPTR)line, (IPTR)todo);
+                {
+                    /* An address in it is longer than the screen is wide. */
+                    static char broken[1000];
+                    wrap_text(line, 72, broken, sizeof broken);
+                    MUI_Request(app, win, 0, (STRPTR)title, (STRPTR)"OK", (STRPTR)"\33b%s\33n\n\n%s", (IPTR)broken, (IPTR)todo);
+                }
         }
         return 0;
     }
@@ -2419,10 +2715,12 @@ static int real_main(int argc, char **argv)
      * with the readers this program installs apkg 0.8 packages with. */
     apkg_client_unpacker(ak_unpack_author_archive);
 
+    self.wb = argc == 0;
+    for (i = 1; i < argc; i++) if (!strcmp(argv[i], "--after-update")) after_update = 1;
     for (i = 1; i < argc; i++)
         if (!strcmp(argv[i], "--log") && i + 1 < argc) {
             snprintf(log_path, sizeof log_path, "%s", argv[++i]);
-            logf = fopen(log_path, "w");
+            logf = fopen(log_path, after_update ? "a" : "w");
         }
         else if (!strcmp(argv[i], "--root") && i + 1 < argc) snprintf(root, sizeof root, "%s", argv[++i]);
         else if (!strcmp(argv[i], "--system-root") && i + 1 < argc) snprintf(sys_root, sizeof sys_root, "%s", argv[++i]);
@@ -2433,6 +2731,7 @@ static int real_main(int argc, char **argv)
         else if (!strcmp(argv[i], "--updates") || !strcasecmp(argv[i], "UPDATES")) start_updates = 1;
         else if (!strcmp(argv[i], "--system-updates") || !strcasecmp(argv[i], "SYSTEMUPDATES")) start_sysupdates = 1;
         else if (!strcmp(argv[i], "--rexxlib") && i + 1 < argc) rexxlib = argv[++i];
+        else if (!strcmp(argv[i], "--release-from") && i + 1 < argc) su_set_base(argv[++i]);  /* tests */
         else if (!strcmp(argv[i], "--catalogue") && i + 1 < argc) snprintf(catalogue_url, sizeof catalogue_url, "%s", argv[++i]);
         else if (!strcmp(argv[i], "--test-nomem") && i + 1 < argc) {
             const char *w = argv[++i];
@@ -2449,12 +2748,21 @@ static int real_main(int argc, char **argv)
             snprintf(self_program, sizeof self_program, "%s", drawer);
             AddPart((STRPTR)self_program, FilePart((STRPTR)name), sizeof self_program);
         }
+        /* Said while it runs, so that a self-update knows whether a window
+           runs from the drawer it is about to replace, and that the new one
+           has started. */
+        snprintf(self.program, sizeof self.program, "%s", self_program);
+        snprintf(self.drawer, sizeof self.drawer, "%s", drawer);
+        self.root = root; self.system_root = sys_root; self.log = log_path;
+        self.updates = start_updates;
+        self.say = logline;
+        su_announce_start(self.drawer, self.nonce, sizeof self.nonce);
     }
     display_hook.h_Entry = (HOOKFUNC)(APTR)AROS_ASMSYMNAME(display_func);
     src_display_hook.h_Entry = (HOOKFUNC)(APTR)AROS_ASMSYMNAME(src_display_func);
 
     port = CreateMsgPort();
-    if (!port) return RETURN_FAIL;
+    if (!port) { su_announce_stop(); return RETURN_FAIL; }
     portsig = 1UL << port->mp_SigBit;
 
     rexx_open(rexxlib);
@@ -2472,7 +2780,7 @@ static int real_main(int argc, char **argv)
     }
     if (!pic_init()) {
         rexx_close("CLOSING PkgManager could not start");
-        lk_finish(); lk_free(); DeleteMsgPort(port);
+        lk_finish(); lk_free(); DeleteMsgPort(port); su_announce_stop();
         return RETURN_FAIL;
     }
     {
@@ -2677,6 +2985,10 @@ static int real_main(int argc, char **argv)
                 Child, lk_view(LK_ABOUT, 12, 0, 50),
                 Child, lk_view(LK_RELEASE, 6, LK_V_FRAME, 46),
                 Child, (HGroup,
+                    Child, (btn_check = SimpleButton("Check for a _newer version")),
+                    Child, (btn_selfupdate = SimpleButton("_Update apkg")),
+                End),
+                Child, (HGroup,
                     Child, (btn_sysupdates = SimpleButton("System Updates...")),
                     Child, (btn_about_close = SimpleButton("Close")),
                 End),
@@ -2777,7 +3089,7 @@ static int real_main(int argc, char **argv)
         End),
     End;
 
-    if (!app) { rexx_close("CLOSING PkgManager could not open its window"); lk_finish(); lk_free(); pic_exit(); DeleteMsgPort(port); return RETURN_FAIL; }
+    if (!app) { rexx_close("CLOSING PkgManager could not open its window"); lk_finish(); lk_free(); pic_exit(); DeleteMsgPort(port); su_announce_stop(); return RETURN_FAIL; }
 
     lk_owner(LK_ABOUT, win_about); lk_owner(LK_RELEASE, win_about);
     lk_owner(LK_DETAIL, win); lk_owner(LK_PKGABOUT, win);
@@ -2789,7 +3101,9 @@ static int real_main(int argc, char **argv)
     lk_add_field(LK_ABOUT, "Project website", AROSPKG_HOMEPAGE);
     lk_add(LK_ABOUT, "\n\n" AROSPKG_ABOUT_TAIL, NULL, 0);
     lk_end(LK_ABOUT);
-    about_text("A newer apkg archive updates PkgManager and apkg. On a system that apkg manages, they are updated with the system (System Updates...).");
+    about_text("Check for a newer version asks for the latest release of PkgManager and apkg.");
+    SetAttrs(btn_selfupdate, MUIA_Disabled, TRUE, MUIA_ShortHelp,
+             (IPTR)"Update PkgManager and apkg to the release the check found.", TAG_DONE);
 
 #define NOTIFY_PRESS(o, id) DoMethod(o, MUIM_Notify, MUIA_Pressed, FALSE, (IPTR)app, 2, MUIM_Application_ReturnID, id)
     DoMethod(win, MUIM_Notify, MUIA_Window_CloseRequest, TRUE, (IPTR)app, 2, MUIM_Application_ReturnID, MUIV_Application_ReturnID_Quit);
@@ -2802,6 +3116,8 @@ static int real_main(int argc, char **argv)
     DoMethod(lst, MUIM_Notify, MUIA_List_Active, MUIV_EveryTime, (IPTR)app, 2, MUIM_Application_ReturnID, ID_SELECT);
     NOTIFY_PRESS(btn_about_close, ID_ABOUT_CLOSE);
     NOTIFY_PRESS(btn_sysupdates, ID_SYSUPDATES);
+    NOTIFY_PRESS(btn_check, ID_CHECK);
+    NOTIFY_PRESS(btn_selfupdate, ID_SELFUPDATE);
     DoMethod(win_about, MUIM_Notify, MUIA_Window_CloseRequest, TRUE, (IPTR)app, 2, MUIM_Application_ReturnID, ID_ABOUT_CLOSE);
     NOTIFY_PRESS(btn_main2, ID_MAIN);
     NOTIFY_PRESS(btn_remove2, ID_REMOVE);
@@ -2854,16 +3170,18 @@ static int real_main(int argc, char **argv)
        than two weeks, are fetched, and the catalogue's pictures and dates
        after them; else those alone when there are none or they are a week
        old. Not under --yes or --no-auto. */
-    if (start_sysupdates) {
+    su_at_start();
+    if (su_handed_off) quit = 1;
+    else if (start_sysupdates) {
         SetAttrs(win_prefs, MUIA_Window_Open, TRUE, MUIA_Window_Activate, TRUE, TAG_DONE);
         prefs_fill(NULL);
         SetAttrs(reg_prefs, MUIA_Group_ActivePage, 1, TAG_DONE);
     } else
         first_run_offer();
-    if (!auto_yes && !no_auto && !busy_now() && !strcmp(apps_state, "ready") && pm_sources_stale(&srcs, now_utc())) {
+    if (!auto_yes && !no_auto && !busy_now() && !su_handed_off && !strcmp(apps_state, "ready") && pm_sources_stale(&srcs, now_utc())) {
         logline("sources stale or not fetched: refreshing at start");
         begin(JOB_COMMON_SOURCES_REFRESH, NULL, "start");
-    } else if (!auto_yes && !no_auto && !busy_now() && srcs.n) {
+    } else if (!auto_yes && !no_auto && !busy_now() && !su_handed_off && srcs.n) {
         long long age = pm_media_age(root, now_utc());
         if (age < 0 || age > PM_CATALOGUE_DAYS * 86400LL) {
             logline("pictures and dates %s: fetching at start", age < 0 ? "not here" : "old");
@@ -2879,6 +3197,8 @@ static int real_main(int argc, char **argv)
         }
         switch (ret) {
         case ID_ABOUT: SetAttrs(win_about, MUIA_Window_Open, TRUE, MUIA_Window_Activate, TRUE, TAG_DONE); break;
+        case ID_CHECK: if (!busy_now()) { logline("check for a newer version pressed"); begin(JOB_CHECK_RELEASE, NULL, "window"); } break;
+        case ID_SELFUPDATE: logline("update pressed"); su_begin(); break;
         case ID_ABOUT_CLOSE: SetAttrs(win_about, MUIA_Window_Open, FALSE, TAG_DONE); break;
         case ID_PREFS:
             SetAttrs(win_prefs, MUIA_Window_Open, TRUE, MUIA_Window_Activate, TRUE, TAG_DONE);
@@ -2983,6 +3303,7 @@ static int real_main(int argc, char **argv)
         case ID_PREV:    show_shot(shot_now - 1); break;
         case ID_NEXT:    show_shot(shot_now + 1); break;
         }
+        if (su_handed_off) break;
         if (sigs) {
             sigs = Wait(sigs | portsig | rxsig | lk_signal() | SIGBREAKF_CTRL_C);
             if (sigs & SIGBREAKF_CTRL_C) {
@@ -3034,6 +3355,7 @@ static int real_main(int argc, char **argv)
     pm_present_free(&pres);
     pm_apps_free(&apps);
     DeleteMsgPort(port);
+    su_announce_stop();
     logline("quit");
     if (logf) fclose(logf);
     return RETURN_OK;

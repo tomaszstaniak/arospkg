@@ -1,7 +1,14 @@
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 John Knipper */
 #include "apkg_release.h"
+#ifdef APKG_RELEASE_UPDATE
+#include "selfupdate.h"
+#include "present.h"
+/* What an update reads to tell this file's version without running it. */
+static const char version_tag[] __attribute__((used)) = "$VER: apkg " APKG_RELEASE " (22.12.2026)";
+#endif
 #include "apkg_client.h"
+#include "classic.h"
 #include "internal.h"
 #include "pkg_fs.h"
 #include <errno.h>
@@ -191,6 +198,7 @@ static int apkg_main(int argc, char **argv) {
     const char *dos = strrchr(base, ':'); if (dos) base = dos + 1;
     if (!strcmp(base, "apkg-legacy")) return ak_legacy_main(argc, argv);
     if (argc > 1 && !strcmp(argv[1], "legacy")) return ak_legacy_main(argc - 1, argv + 1);
+    if (apkg_classic_wanted(argc, argv)) return apkg_classic_main(argc, argv);
     if (argc > 3 && !strcmp(argv[1], "migrate") && !strcmp(argv[2], "register")) {
         /* migrate register ROOT [--json | --confirm DIGEST]: the packages of
          * a copied classic root become unsigned entries through the same
@@ -346,6 +354,41 @@ static int apkg_main(int argc, char **argv) {
         printf("apkg %s\n", APKG_RELEASE);
         return APKG_OK;
     }
+#ifdef APKG_RELEASE_UPDATE
+    /* self-update [--check | --recover | --drawer DIR | --apkg-only] [--root ROOT]
+     * is apkg and its PkgManager to the latest release; with a ROOT and a
+     * channel after it, the same from a signed channel (below). --protocol
+     * and --apply are what an updating PkgManager asks. */
+    if (argc > 1 && !strcmp(argv[1], "self-update") && (argc < 3 || argv[2][0] == '-')) {
+        su_opts o;
+        const char *root = "SYS:Packages";
+        memset(&o, 0, sizeof o);
+        for (int i = 2; i < argc; i++) {
+            if (!strcmp(argv[i], "--check"))
+                o.check = 1;
+            else if (!strcmp(argv[i], "--recover"))
+                o.recover = 1;
+            else if (!strcmp(argv[i], "--protocol"))
+                o.protocol = 1;
+            else if (!strcmp(argv[i], "--apkg-only"))
+                o.drawer = "";
+            else if (!strcmp(argv[i], "--drawer") && i + 1 < argc)
+                o.drawer = argv[++i];
+            else if (!strcmp(argv[i], "--apply") && i + 1 < argc)
+                o.apply = argv[++i];
+            else if (!strcmp(argv[i], "--root") && i + 1 < argc)
+                root = argv[++i];
+            else if (!strcmp(argv[i], "--self-update-from") && i + 1 < argc)
+                su_test_from(argv[++i]); /* tests */
+            else {
+                fputs("Usage: apkg self-update [--check | --recover] [--drawer DRAWER | --apkg-only] [--root ROOT]\n", stderr);
+                return APKG_INVALID;
+            }
+        }
+        pr_init(0, 0, PR_COLOR_AUTO);
+        return apkg_self_update(APKG_RELEASE, root, &o);
+    }
+#endif
     if (argc == 3 && !strcmp(argv[1], "--version") && !strcmp(argv[2], "--details")) {
         printf("apkg %s (apkg-fusion common engine, build %s, contract %u)\n", APKG_RELEASE, APKG_COMMIT,
                APKG_CONTRACT_VERSION);
@@ -358,9 +401,12 @@ static int apkg_main(int argc, char **argv) {
         return APKG_OK;
     }
     if (argc < 3) {
+        int full = argc == 2 && (!strcmp(argv[1], "--help-all") || !strcmp(argv[1], "--help"));
+        fputs(apkg_classic_help, full ? stdout : stderr);
+        if (argc < 2) return APKG_INVALID;
         fprintf(
-            argc == 2 && !strcmp(argv[1], "--help") ? stdout : stderr,
-            "Usage: apkg COMMAND ARGUMENTS...\n"
+            full ? stdout : stderr,
+            "\nCommands that name the drawer: apkg COMMAND ROOT ARGUMENTS...\n"
             "ROOT is a drawer that apkg manages, such as SYS:Packages. A command that\n"
             "changes something shows its plan first; it makes the changes when repeated\n"
             "with --confirm DIGEST (the digest the plan names), or at once with --yes\n"

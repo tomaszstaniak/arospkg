@@ -5,7 +5,9 @@
 
 /* The release of apkg and PkgManager built from this tree: the one place
    that names it. A release raises it; nothing else does. */
+#ifndef APKG_RELEASE /* a test of the update between two releases names its own */
 #define APKG_RELEASE "1.1.0-dev"
+#endif
 
 /* What the sources of this build were, passed by the build as PKG_BUILD_ID:
    the git commit (git rev-parse --short HEAD) for the host Makefile and the

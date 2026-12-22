@@ -101,6 +101,13 @@ apkg_status ak_stream_hash(const char *path, uint64_t *size, char hex[65],
     free(buffer);
     return code;
 }
+/* On AROS a flush writes back the whole volume: where one follows for the
+ * drawer anyway, one for each file before it only repeats it. */
+#ifdef __AROS__
+#define FLUSH_IS_VOLUME 1
+#else
+#define FLUSH_IS_VOLUME 0
+#endif
 static apkg_status store_dir(apkg_ctx *c, char *out, int create) {
     struct stat st;
     if (!ak_physical(c->anchor, &c->binding))
@@ -165,7 +172,8 @@ apkg_status ak_blob_check(apkg_ctx *c, const char *sha, uint64_t size,
 static apkg_status temp_open(apkg_ctx *c, char *dir, char *path, int *out) {
     unsigned char random[16];
     char id[33], leaf[64];
-    apkg_status code = store_dir(c, dir, 1);
+    /* In a batch the first object has seen to the drawer already. */
+    apkg_status code = store_dir(c, dir, !(c->batch && c->batch->count));
     if (code)
         return code;
     if (c->mode != APKG_WRITE)
@@ -238,7 +246,7 @@ static apkg_status ak_blob_ingest_with(unsigned char *buffer, apkg_ctx *c, const
         code = APKG_INTEGRITY;
         goto done;
     }
-    if (fsync(output)) {
+    if (!(FLUSH_IS_VOLUME && c->batch) && fsync(output)) {
         code = APKG_IO;
         goto done;
     }
@@ -252,6 +260,26 @@ static apkg_status ak_blob_ingest_with(unsigned char *buffer, apkg_ctx *c, const
         goto done;
     }
     output = -1;
+    if (c->batch) {
+        ak_blob_batch *b = c->batch;
+        if (b->count == b->capacity) {
+            size_t grown = b->capacity ? b->capacity * 2 : 64;
+            ak_blob_pending *next = realloc(b->rows, grown * sizeof *next);
+            if (!next) {
+                code = APKG_NOMEM;
+                goto done;
+            }
+            b->rows = next;
+            b->capacity = grown;
+        }
+        ak_blob_pending *row = &b->rows[b->count++];
+        memcpy(row->sha, actual, sizeof row->sha);
+        snprintf(row->leaf, sizeof row->leaf, "%s", temp + strlen(dir) + 1);
+        row->size = size;
+        retain = 1;
+        code = APKG_OK;
+        goto done;
+    }
     if (ak_path(final, dir, sha)) {
         code = APKG_LIMIT;
         goto done;
@@ -275,6 +303,48 @@ done:
         close(output);
     if (!retain)
         unlink(temp);
+    return code;
+}
+void ak_blob_batch_begin(apkg_ctx *c, ak_blob_batch *batch) {
+    memset(batch, 0, sizeof *batch);
+    c->batch = batch;
+}
+apkg_status ak_blob_batch_end(apkg_ctx *c, apkg_status code) {
+    ak_blob_batch *b = c->batch;
+    char dir[AK_PATH], temp[AK_PATH], final[AK_PATH];
+    size_t named = 0;
+    c->batch = NULL;
+    if (!b->count) {
+        free(b->rows);
+        return code;
+    }
+    apkg_status there = store_dir(c, dir, 0);
+    if (!code)
+        code = there;
+    /* The bytes reach the disk before any of them gets its name. */
+    if (!code && ak_sync_dir(dir))
+        code = APKG_IO;
+    if (!code && !ak_physical(c->anchor, &c->binding))
+        code = APKG_STALE;
+    for (; !code && named < b->count; named++) {
+        const ak_blob_pending *row = &b->rows[named];
+        if (ak_path(temp, dir, row->leaf) || ak_path(final, dir, row->sha))
+            code = APKG_LIMIT;
+        else if (ak_publish(temp, final)) {
+            /* As in ak_blob_ingest: the same bytes may be there already. */
+            code = ak_blob_check(c, row->sha, row->size, NULL);
+            unlink(temp);
+        }
+        if (code)
+            break;
+    }
+    if (!code && (ak_fault(1003) || ak_sync_dir(dir)))
+        code = APKG_IO;
+    if (!there)
+        for (; named < b->count; named++)
+            if (!ak_path(temp, dir, b->rows[named].leaf))
+                unlink(temp);
+    free(b->rows);
     return code;
 }
 /* The 64 KiB I/O buffer is heap memory: an AROS task stack has no guard
@@ -414,7 +484,8 @@ static apkg_status ak_blob_copy_with(unsigned char *buffer, apkg_ctx *c, const c
         if (copied != size || strcmp(actual, sha))
             code = APKG_INTEGRITY;
     }
-    if (!code && fsync(output))
+    /* The copies of a staged tree are flushed with it (stage_package). */
+    if (!code && !FLUSH_IS_VOLUME && fsync(output))
         code = APKG_IO;
     if (close(input) && !code)
         code = APKG_IO;

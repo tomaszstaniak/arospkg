@@ -2,9 +2,22 @@
  * Copyright (c) 2026 John Knipper */
 #include "apkg_client.h"
 #include "internal.h"
+#include "pkg_fs.h"
 #include <inttypes.h>
 #include <string.h>
+#ifdef __AROS__
+#include <strings.h>
+#endif
 
+/* 0 when the first N characters are the same name; the names of AROS ignore
+ * case. */
+static int ak_same_name(const char *a, const char *b, size_t n) {
+#ifdef __AROS__
+    return strncasecmp(a, b, n);
+#else
+    return strncmp(a, b, n);
+#endif
+}
 static int array(const ak_json *j) {
     int body = ak_member(j, 0, "body");
     return ak_member(j, body < 0 ? 0 : body, "files");
@@ -315,6 +328,92 @@ finish:
     ak_json_free(&live);
     apkg_inspection_free(inspection);
     apkg_snapshot_free(after);
+    apkg_snapshot_free(snapshot);
+    apkg_close(ctx);
+    return code;
+}
+
+/* Which installed package of ROOT owns FILE: its name in *out, or
+ * APKG_NOT_FOUND. For a program that is about to replace its own file. */
+apkg_status apkg_client_owner(const char *root, const char *file, char **out,
+                              apkg_error **error) {
+    apkg_open_options options = {0};
+    apkg_ctx *ctx = NULL;
+    apkg_snapshot *snapshot = NULL;
+    char base[AK_PATH], dir[AK_PATH], parent[AK_PATH], full[AK_PATH];
+    const char *leaf, *rel;
+    size_t n;
+    apkg_status code;
+    if (error)
+        *error = NULL;
+    if (!root || !file || !out)
+        return APKG_INVALID;
+    *out = NULL;
+    if (!(leaf = strrchr(file, '/')) && !(leaf = strrchr(file, ':')))
+        return APKG_INVALID;
+    n = (size_t)(leaf - file) + (*leaf == ':');
+    if (n >= sizeof parent)
+        return APKG_LIMIT;
+    memcpy(parent, file, n);
+    parent[n] = 0;
+    leaf++;
+    if (pkg_fs_canonical_dir(root, base, sizeof base) ||
+        pkg_fs_canonical_dir(*parent ? parent : "/", dir, sizeof dir) ||
+        ak_path(full, dir, leaf))
+        return APKG_NOT_FOUND;
+    n = strlen(base);
+    if (ak_same_name(full, base, n) || strlen(full) <= n)
+        return APKG_NOT_FOUND;
+    rel = full + n;
+    if (*rel == '/')
+        rel++;
+    else if (base[n - 1] != ':' && base[n - 1] != '/')
+        return APKG_NOT_FOUND;
+    options.contract_version = APKG_CONTRACT_VERSION;
+    options.struct_size = sizeof options;
+    ak_client_store(&options, NULL);
+    options.root = (apkg_text){root, strlen(root)};
+    code = apkg_open(&options, &ctx, error);
+    if (!code)
+        code = apkg_snapshot_read(ctx, &snapshot, error);
+    if (!code && snapshot->view.state != APKG_ROOT_READY)
+        code = APKG_NOT_FOUND;
+    for (size_t i = 0; !code && !*out && i < snapshot->nrows; i++) {
+        const char *name = snapshot->rows[i].name.value.data;
+        ak_json files = {0};
+        const char *at = rel;
+        size_t length = strlen(name);
+        int list, body, placed;
+        code = ak_entry_files(snapshot->records[i], strlen(snapshot->records[i]),
+                              &files);
+        if (code)
+            break;
+        list = array(&files);
+        body = ak_member(&files, 0, "body");
+        placed = ak_equal(&files, ak_member(&files, body < 0 ? 0 : body, "kind"),
+                          "system");
+        if (!placed) {
+            if (ak_same_name(rel, name, length) || rel[length] != '/')
+                list = -1;
+            else
+                at = rel + length + 1;
+        }
+        for (size_t k = list < 0 ? 0 : (size_t)list + 1;
+             list >= 0 && k < files.tokens[list].next; k = files.tokens[k].next) {
+            char path[AK_PATH];
+            if (ak_string(&files, ak_member(&files, (int)k, "path"), path,
+                          sizeof path) ||
+                strlen(path) != strlen(at) ||
+                ak_same_name(path, at, strlen(at)))
+                continue;
+            if (!(*out = ak_copy(name, length)))
+                code = APKG_NOMEM;
+            break;
+        }
+        ak_json_free(&files);
+    }
+    if (!code && !*out)
+        code = APKG_NOT_FOUND;
     apkg_snapshot_free(snapshot);
     apkg_close(ctx);
     return code;

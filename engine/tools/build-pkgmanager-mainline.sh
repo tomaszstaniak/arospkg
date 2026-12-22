@@ -39,17 +39,12 @@ sources=$(make -s print-apkg-sources)
 warn="-Wall -Wextra -Werror=implicit-function-declaration -Werror=int-conversion -Werror=incompatible-pointer-types -Werror=return-type"
 set -- -O2 -std=gnu11 --sysroot="$sdk" -DPKG_ABI=\"${AROS_ABI:-v1}\" -DPKG_RUNTIME=\"${AROS_RUNTIME:-native}\" -DPKG_BUILD_ID=\"$(git rev-parse --short HEAD)\" -Iinclude -Isrc/apkg
 
-# Mbed TLS of the engine (third_party/mbedtls) for the command; compiled for
-# size, once. MBEDTLS_TEST_SW_INET_PTON: posixc has no inet_pton.
+# The archive this build updates itself from (release_io.c): the CPU and ABI
+# name it on a PC, the Raspberry Pi's build says so.
+[ "${AROS_RUNTIME:-native}" = raspi ] && set -- "$@" -DPKG_TARGET=\"aarch64-aros-raspi\"
+# A test of an update between releases builds one that calls itself another.
+[ -n "${APKG_TEST_RELEASE:-}" ] && set -- "$@" -DAPKG_RELEASE=\"$APKG_TEST_RELEASE\"
 sh tools/ca-bundle-c.sh third_party/cacert/cacert.pem > "$out/pkg_cabundle.c"
-mkdir -p "$out/tls"
-for source in third_party/mbedtls/library/*.c; do
-    object=$out/tls/$(basename "$source" .c).o
-    [ "$object" -nt "$source" ] && [ "$object" -nt third_party/mbedtls/pkg_mbedtls_config.h ] && continue
-    "$cc" "$@" -Os -w -DMBEDTLS_CONFIG_FILE='"pkg_mbedtls_config.h"' -DMBEDTLS_TEST_SW_INET_PTON \
-        -Ithird_party/mbedtls -Ithird_party/mbedtls/include -Ithird_party/mbedtls/library -c "$source" -o "$object"
-done
-rm -f "$out/libpkgtls.a"; "$ar" rcs "$out/libpkgtls.a" "$out"/tls/*.o
 
 # Randomness: mainline AROS answers getentropy() from entropy.resource.
 # ABIv11 has no getentropy(), so its build takes the jitterentropy collector
@@ -69,15 +64,10 @@ if [ "${AROS_ABI:-v1}" = v11 ]; then
     jent="-DPKG_ENTROPY_JENT -Icomponents/arospkg/src/tls/jent-aros -I$je $entropy $out/libjent.a"
 fi
 
-# shellcheck disable=SC2086
-"$cc" "$@" $warn -DMBEDTLS_CONFIG_FILE='"pkg_mbedtls_config.h"' -isystem third_party/mbedtls -isystem third_party/mbedtls/include \
-    -DAPKG_UNPACK src/apkg/main.c $sources $(make -s print-apkg-unpack-sources) \
-    src/pkg_tls_aros.c "$out/pkg_cabundle.c" $jent "$out/libpkgtls.a" "$sdk/lib/libz.static.a" -L"$sdk/lib" -lpthread -o "$out/apkg" \
-    2> "$out/apkg.log" || { cat "$out/apkg.log" >&2; exit 1; }
-cat "$out/apkg.log" >&2
-
 # The inherited client's Mbed TLS (components/arospkg/third_party/mbedtls)
-# for PkgManager's own downloads, with its configuration and entropy.
+# for the downloads of both programs, with its configuration and entropy;
+# compiled for size, once. MBEDTLS_TEST_SW_INET_PTON: posixc has no
+# inet_pton.
 mb=components/arospkg/third_party/mbedtls
 config=components/arospkg/src/tls/mbedtls_config.h
 mkdir -p "$out/mbedtls"
@@ -91,14 +81,28 @@ rm -f "$out/libmbedtls.a"; "$ar" rcs "$out/libmbedtls.a" "$out"/mbedtls/*.o
 # Both TLS glues define mbedtls_hardware_poll and mbedtls_ms_time, and
 # SocketBase is in the client's net.c and in src/pkg_fs_posix.c: the link
 # accepts those duplicates, as tools/build-apkg-aros.sh does.
+libpkg=components/arospkg/src/libpkg
+both="-DAPKG_FUSION -Icomponents/arospkg/src/tls -I$mb/include"
+tls="components/arospkg/src/tls/mbedtls.c components/arospkg/src/tls/platform_aros.c src/pkg_tls_aros.c $out/pkg_cabundle.c ${jent:-$entropy} $out/libmbedtls.a $sdk/lib/libz.static.a -L$sdk/lib -lpthread"
+compile() {
+    name=$1; shift
+    "$@" -o "$out/$name" 2> "$out/$name.log" || { cat "$out/$name.log" >&2; return 1; }
+    cat "$out/$name.log" >&2
+}
+# The command, with the update of itself and PkgManager from a release
+# (components/arospkg/src/pkg/selfupdate.c), as PkgManager has it.
 # shellcheck disable=SC2086
-"$cc" "$@" $warn -Wl,--allow-multiple-definition -DAPKG_FUSION -DMBEDTLS_CONFIG_FILE='<mbedtls_config.h>' \
-    -Icomponents/arospkg/src/tls -I"$mb/include" -DLINKTEXT_EMBEDDED -Icomponents/arospkg/third_party/zunekit \
-    components/arospkg/src/libpkg/*.c components/arospkg/src/pkgmanager/*.c components/arospkg/third_party/zunekit/*.c src/apkg/unpack.c \
-    components/arospkg/src/tls/mbedtls.c components/arospkg/src/tls/platform_aros.c \
-    $sources src/pkg_tls_aros.c "$out/pkg_cabundle.c" ${jent:-$entropy} "$out/libmbedtls.a" "$sdk/lib/libz.static.a" -L"$sdk/lib" -lpthread -o "$out/PkgManager" \
-    2> "$out/PkgManager.log" || { cat "$out/PkgManager.log" >&2; exit 1; }
-cat "$out/PkgManager.log" >&2
+compile apkg "$cc" "$@" $warn -Wl,--allow-multiple-definition $both -DMBEDTLS_CONFIG_FILE='<mbedtls_config.h>' \
+    -DAPKG_UNPACK -DAPKG_RELEASE_UPDATE -Icomponents/arospkg/src/pkg src/apkg/main.c src/apkg/classic.c components/arospkg/src/pkgmanager/pm_plan.c $sources src/apkg/unpack.c $libpkg/*.c \
+    components/arospkg/src/pkg/selfupdate.c components/arospkg/src/pkg/present.c components/arospkg/third_party/aros-xterm/aros_tty_client.c \
+    $tls & apkg_job=$!
+# shellcheck disable=SC2086
+compile PkgManager "$cc" "$@" $warn -Wl,--allow-multiple-definition $both -DMBEDTLS_CONFIG_FILE='<mbedtls_config.h>' \
+    -DLINKTEXT_EMBEDDED -Icomponents/arospkg/third_party/zunekit \
+    $libpkg/*.c components/arospkg/src/pkgmanager/*.c components/arospkg/third_party/zunekit/*.c src/apkg/unpack.c $sources \
+    $tls & manager_job=$!
+wait "$apkg_job"
+wait "$manager_job"
 # Without debug information: it names the build machine's directories (the
 # toolchain's own libgcc has them too), which do not belong in a system.
 objcopy=${AROS_OBJCOPY:-${ar%ar}objcopy}

@@ -87,6 +87,7 @@ apkg_status apkg_package_import(apkg_ctx *c, apkg_text archive,
     unsigned char *seen = NULL;
     blob_row *blobs = NULL;
     size_t entries = 0, i, nblobs = 0;
+    ak_blob_batch batch;
     ak_import_progress progress = {0};
     progress.observer = observer;
     if (e)
@@ -192,6 +193,7 @@ apkg_status apkg_package_import(apkg_ctx *c, apkg_text archive,
         blobs[nblobs++].token = i;
     }
     qsort(blobs, nblobs, sizeof *blobs, blob_compare);
+    ak_blob_batch_begin(c, &batch);
     while (remaining) {
         char name[129], sha[65];
         uint64_t n;
@@ -244,6 +246,9 @@ apkg_status apkg_package_import(apkg_ctx *c, apkg_text archive,
             goto done;
         remaining -= n;
     }
+    code = ak_blob_batch_end(c, APKG_OK);
+    if (code)
+        goto done;
     /* A stale cache cannot make an incomplete transport look complete. */
     for (i = (size_t)arr + 1; i < p->json.tokens[arr].next;
          i = p->json.tokens[i].next)
@@ -263,6 +268,8 @@ apkg_status apkg_package_import(apkg_ctx *c, apkg_text archive,
     p = NULL;
     code = APKG_OK;
 done:
+    if (c && c->batch == &batch)
+        ak_blob_batch_end(c, code);
     if (fd >= 0)
         close(fd);
     free(descriptor);
@@ -282,6 +289,7 @@ static int digest_order(const void *a, const void *b) { return strcmp(a, b); }
 apkg_status ak_archive_restore(apkg_ctx *c, const char *path,
                                const char (*wanted)[65], size_t count,
                                size_t *restored) {
+    ak_blob_batch batch;
     unsigned char header[8];
     uint64_t remaining, size;
     struct stat st;
@@ -301,6 +309,7 @@ apkg_status ak_archive_restore(apkg_ctx *c, const char *path,
         return APKG_INTEGRITY;
     }
     remaining = (uint64_t)st.st_size - 8;
+    ak_blob_batch_begin(c, &batch);
     while (remaining && !code) {
         char name[129];
         code = member(fd, &remaining, name, &size);
@@ -317,6 +326,7 @@ apkg_status ak_archive_restore(apkg_ctx *c, const char *path,
         skipped++;
         remaining -= size;
     }
+    code = ak_blob_batch_end(c, code);
     close(fd);
     return code;
 }

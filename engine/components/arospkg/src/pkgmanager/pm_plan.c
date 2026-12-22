@@ -504,6 +504,10 @@ pm_restart pm_explain(int status, const char *message, const char *subject, cons
         t = "Something changed while the plan was shown. Nothing was changed: try again to see the new plan.";
         break;
     case APKG_DEPENDENCY: case APKG_REQUIREMENT:
+        if (has(m, "another installed package needs it")) {
+            t = "Nothing was removed. Remove that package first if you do not need it either.";
+            break;
+        }
         t = "Something the package needs is missing or cannot be installed; the message above names it. Install "
             "that first, or ask the package's publisher.";
         break;

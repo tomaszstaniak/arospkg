@@ -2847,6 +2847,63 @@ static apkg_status tk_rows(mg *m, const char *root, const char *target,
     names_free(names, kept);
     return code;
 }
+/* arospkg 0.8 put a drawer icon beside each application, ROOT/<name>.info.
+ * It is no part of the package here. When the drawer goes with a removal,
+ * the icon 0.8 made and nobody changed goes to ROOT/.apkg-legacy/icons; when
+ * a rollback brings the drawer back, so does this. Neither can fail the
+ * operation that has just ended well. */
+#define TK_ICONS MG_ARCHIVE "/icons"
+void ak_legacy_icon_away(const char *root, const char *name) {
+    char record[AK_PATH], leaf[AK_PATH], icon[AK_PATH], drawer[AK_PATH],
+        icons[AK_PATH], to[AK_PATH], sha[65];
+    unsigned char *raw = NULL, head[64];
+    size_t n, hn = 0;
+    uint64_t size;
+    mj *r = NULL;
+    const mj *i;
+    const char *state, *digest;
+    int k = snprintf(leaf, sizeof leaf, "%s.info", name);
+    if (k < 0 || (size_t)k >= sizeof leaf || ak_path(drawer, root, name) ||
+        ak_exists(drawer) != 0 || ak_path(icon, root, leaf) ||
+        ak_exists(icon) != 1 || ak_path(icons, root, TK_ICONS) ||
+        ak_path(to, icons, leaf))
+        return;
+    k = snprintf(leaf, sizeof leaf, MG_ARCHIVE "/db/installed/%s.json", name);
+    if (k < 0 || (size_t)k >= sizeof leaf || ak_path(record, root, leaf))
+        return;
+    if (ak_read(record, &raw, &n, AK_MAX))
+        return;
+    if (!mj_parse(raw, n, &r) && (i = mj_get(r, "icon")) &&
+        (state = mj_text(mj_get(i, "state"))) && !strcmp(state, "installed") &&
+        (digest = mj_text(mj_get(i, "sha256"))) &&
+        !ak_stream_hash(icon, &size, sha, head, &hn) && !strcmp(sha, digest)) {
+        mkdir(icons, 0700);
+        unlink(to);
+        if (!rename(icon, to))
+            ak_sync_dir(root);
+    }
+    mj_free(r);
+    free(raw);
+}
+void ak_legacy_icons_back(const char *root) {
+    char icons[AK_PATH], from[AK_PATH], to[AK_PATH], drawer[AK_PATH],
+        **names = NULL;
+    size_t n = 0;
+    if (ak_path(icons, root, TK_ICONS) || ak_exists(icons) != 1 ||
+        names_read(icons, &names, &n))
+        return;
+    for (size_t i = 0; i < n; i++) {
+        size_t k = strlen(names[i]);
+        if (k < 6 || strcmp(names[i] + k - 5, ".info") ||
+            ak_path(from, icons, names[i]) || ak_path(to, root, names[i]) ||
+            ak_exists(to) != 0)
+            continue;
+        snprintf(drawer, sizeof drawer, "%.*s", (int)(strlen(to) - 5), to);
+        if (ak_exists(drawer) == 1 && !rename(from, to))
+            ak_sync_dir(root);
+    }
+    names_free(names, n);
+}
 static apkg_status tk_register(mg *m, const char *root, const ak_buf *rows,
                                const apkg_observer *observer, apkg_error **e) {
     char manifest[AK_PATH];
@@ -2970,6 +3027,10 @@ static apkg_status takeover(mg *m, const char *root, const char *target,
         if (!tk_registered(root, name))
             code = tk_register(m, root, &rows, observer, e);
     }
+    /* AROS Packages is added next, by apkg_client_packages_setup. Without a
+     * network that waits for a later start; this says that it is owed. */
+    if (!code && !ak_path(old, root, AK_SOURCE_DUE) && ak_exists(old) != 1)
+        ak_write(old, "1\n", 2, 0);
     if (!code && unlink(mark))
         code = refuse(m, APKG_IO, "cannot remove", mark);
 done:

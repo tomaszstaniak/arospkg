@@ -265,6 +265,11 @@ apkg_status ak_client_apply(int action, const char *root, const char *arg,
     code = apkg_plan_approve(c, p, &p->view.plan_digest, &a, e);
     if (!code)
         code = apkg_execute(c, p, a, observer, out, e);
+    if (!code && action == APKG_CLIENT_REMOVE)
+        ak_legacy_icon_away(c->root, arg);
+    else if (!code && (action == APKG_CLIENT_ROLLBACK ||
+                       action == APKG_CLIENT_ROLLBACK_LAST))
+        ak_legacy_icons_back(c->root);
 done:
     if (dir)
         closedir(dir);

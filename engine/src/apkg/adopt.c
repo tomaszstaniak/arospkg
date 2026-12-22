@@ -2,6 +2,7 @@
  * Copyright (c) 2026 John Knipper */
 #include "internal.h"
 #include <errno.h>
+#include <stdio.h>
 #include <string.h>
 
 static int file_at(const ak_json *j, const char *path) {
@@ -116,6 +117,74 @@ void ak_entry_write(ak_buf *b, const apkg_package *p, const char *reason,
     ak_buf_add(b, "\"reason\":\"%s\",\"signature\":%s}", reason,
                p->signature);
 }
+/* The paths of an array of {"path":...}, sorted, each with its token. */
+typedef struct {
+    char *path;
+    int token;
+} path_row;
+typedef struct {
+    path_row *rows;
+    size_t count;
+} path_index;
+static int path_row_order(const void *a, const void *b) {
+    return strcmp(((const path_row *)a)->path, ((const path_row *)b)->path);
+}
+static void path_index_free(path_index *x) {
+    for (size_t i = 0; i < x->count; i++)
+        free(x->rows[i].path);
+    free(x->rows);
+    x->rows = NULL;
+    x->count = 0;
+}
+static int path_index_make(path_index *x, const ak_json *j, int array) {
+    char path[AK_PATH];
+    size_t n = 0, i;
+    memset(x, 0, sizeof *x);
+    if (array < 0)
+        return 0;
+    for (i = (size_t)array + 1; i < j->tokens[array].next; i = j->tokens[i].next)
+        n++;
+    if (!(x->rows = calloc(n + 1, sizeof *x->rows)))
+        return -1;
+    for (i = (size_t)array + 1; i < j->tokens[array].next;
+         i = j->tokens[i].next) {
+        ak_string(j, ak_member(j, (int)i, "path"), path, sizeof path);
+        if (!(x->rows[x->count].path = ak_copy(path, strlen(path)))) {
+            path_index_free(x);
+            return -1;
+        }
+        x->rows[x->count++].token = (int)i;
+    }
+    qsort(x->rows, x->count, sizeof *x->rows, path_row_order);
+    return 0;
+}
+/* The first row not before PATH. */
+static size_t path_index_at(const path_index *x, const char *path) {
+    size_t low = 0, high = x->count;
+    while (low < high) {
+        size_t middle = low + (high - low) / 2;
+        if (strcmp(x->rows[middle].path, path) < 0)
+            low = middle + 1;
+        else
+            high = middle;
+    }
+    return low;
+}
+static int path_index_token(const path_index *x, const char *path) {
+    size_t at = path_index_at(x, path);
+    return at < x->count && !strcmp(x->rows[at].path, path) ? x->rows[at].token
+                                                            : -1;
+}
+/* Whether a file of X lies below the drawer PATH. */
+static int path_index_below(const path_index *x, const char *path) {
+    char first[AK_PATH + 1];
+    int n = snprintf(first, sizeof first, "%s/", path);
+    size_t at;
+    if (n < 0 || (size_t)n >= sizeof first)
+        return 0;
+    at = path_index_at(x, first);
+    return at < x->count && !strncmp(x->rows[at].path, first, (size_t)n);
+}
 static apkg_status prepare_adoption(apkg_ctx *c, const apkg_snapshot *s,
                                     const apkg_package *package,
                                     apkg_bytes evidence, char **entry,
@@ -126,6 +195,7 @@ static apkg_status prepare_adoption(apkg_ctx *c, const apkg_snapshot *s,
          root[AK_PATH];
     char reason[32];
     apkg_package adopted = {0};
+    path_index owns = {0}, described = {0};
     ak_identity binding;
     apkg_status code = APKG_INVALID;
     *entry = NULL;
@@ -164,6 +234,14 @@ static apkg_status prepare_adoption(apkg_ctx *c, const apkg_snapshot *s,
     int b = ak_member(&spec, 0, "body"),
         baseline = ak_member(&spec, b, "baseline"),
         a = ak_member(&live, 0, "files");
+    if (path_index_make(&owns, &spec, baseline) ||
+        path_index_make(&described, &package->json,
+                        ak_member(&package->json,
+                                  ak_member(&package->json, 0, "body"),
+                                  "files"))) {
+        code = APKG_NOMEM;
+        goto done;
+    }
     for (int pass = 0; pass < 2; pass++) {
         ak_buf list = {0};
         list.max = guards.max;
@@ -171,13 +249,15 @@ static apkg_status prepare_adoption(apkg_ctx *c, const apkg_snapshot *s,
         for (size_t i = a + 1; i < live.tokens[a].next;
              i = live.tokens[i].next) {
             ak_string(&live, ak_member(&live, i, "path"), path, sizeof path);
-            int owned = 0, edited = 0;
-            for (size_t k = baseline + 1; k < spec.tokens[baseline].next;
-                 k = spec.tokens[k].next)
-                if (ak_equal(&spec, ak_member(&spec, k, "path"), path))
-                    owned = 1;
+            int owned = path_index_token(&owns, path) >= 0, edited = 0;
+            /* A drawer that holds files of the package is the package's. */
+            if (!owned && !pass &&
+                ak_equal(&live, ak_member(&live, i, "type"), "directory") &&
+                path_index_token(&described, path) >= 0 &&
+                path_index_below(&owns, path))
+                continue;
             if (owned) {
-                int f = file_at(&package->json, path);
+                int f = path_index_token(&described, path);
                 char hash[65], mode[24];
                 ak_string(&package->json,
                           ak_member(&package->json, f, "sha256"), hash,
@@ -230,6 +310,8 @@ static apkg_status prepare_adoption(apkg_ctx *c, const apkg_snapshot *s,
         tree = NULL;
     }
 done:
+    path_index_free(&owns);
+    path_index_free(&described);
     free(tree);
     free(unowned);
     free(preserve);

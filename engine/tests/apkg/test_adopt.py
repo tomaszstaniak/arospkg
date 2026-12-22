@@ -145,7 +145,8 @@ class Adoption(unittest.TestCase):
             root=Path(d)/'root';c=init(root);(root/'demo').mkdir();(root/'demo/hello').write_bytes(b'hello\n');(root/'demo/hello').chmod(0o644)
             data=descriptor();code,p=adopt(c,data,evidence(data));self.assertEqual(code,0);self.assertEqual(run_plan(c,p),(0,1));lib.apkg_plan_free(p)
             code,p=op(c,'remove');self.assertEqual(code,0);self.assertEqual(run_plan(c,p),(0,1));lib.apkg_plan_free(p)
-            self.assertEqual(list((root/'demo').iterdir()),[])
+            # arospkg 0.8 made the drawer for its package: nothing of the user's is in it, so it goes.
+            self.assertFalse((root/'demo').exists())
             lib.apkg_close(c)
 
     def test_invalid_or_mismatched_baselines_refuse_without_writes(self):

@@ -486,6 +486,10 @@ apkg_status apkg_client_takeover(const char *root, const char *target,
  * create makes it. APKG_NOT_FOUND for a root without a data drawer yet. */
 apkg_status apkg_client_root_data(const char *root, const char *leaf, int create,
                                   char *out, size_t size);
+/* The installed package of ROOT that owns FILE: its name in *out (free with
+ * apkg_client_text_free), or APKG_NOT_FOUND. */
+apkg_status apkg_client_owner(const char *root, const char *file, char **out,
+                              apkg_error **error);
 /* Hash current declared paths against the installed signed descriptor.
  * Success means the diagnostic report completed; changed/missing/unknown are
  * report facts, never an implicit repair. Signature invalidity, unsupported

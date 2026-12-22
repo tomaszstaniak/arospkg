@@ -347,11 +347,46 @@ static int stage_attributes(const char *path, const ak_json *j, int entry,
     }
     return 0;
 }
+static int blob_errno(apkg_status code) {
+    errno = code == APKG_NOMEM       ? ENOMEM
+            : code == APKG_NOT_FOUND ? ENOENT
+            : code == APKG_INTEGRITY ? EILSEQ
+            : code == APKG_TARGET    ? ENOEXEC
+                                     : EIO;
+    return -1;
+}
+/* Take the objects the store lacks from the live files, with one flush for
+ * all of them; the copies below then read every object from the store. */
+static int retain_package(apkg_ctx *c, const ak_json *j, int arr,
+                          const char *live) {
+    ak_blob_batch batch;
+    apkg_status code = APKG_OK;
+    ak_blob_batch_begin(c, &batch);
+    for (size_t i = (size_t)arr + 1; !code && i < j->tokens[arr].next;
+         i = j->tokens[i].next) {
+        char rel[AK_PATH], source[AK_PATH], sha[65];
+        uint64_t n;
+        int blob = ak_member(j, (int)i, "blob");
+        if (blob < 0)
+            continue;
+        if (ak_string(j, blob, sha, sizeof sha) ||
+            ak_string(j, ak_member(j, (int)i, "path"), rel, sizeof rel) ||
+            ak_u64(j, ak_member(j, (int)i, "size"), &n) ||
+            ak_path(source, live, rel))
+            code = APKG_INVALID;
+        else
+            code = ak_blob_retain(c, sha, n, source);
+    }
+    code = ak_blob_batch_end(c, code);
+    return code ? blob_errno(code) : 0;
+}
 static int stage_package(apkg_ctx *c, const char *tree, const ak_json *j,
                          const char *fallback) {
     int body = ak_member(j, 0, "body");
     int arr = ak_member(j, body < 0 ? 0 : body, "files");
     size_t i;
+    if (fallback && retain_package(c, j, arr, fallback))
+        return -1;
     for (i = (size_t)arr + 1; i < j->tokens[arr].next; i = j->tokens[i].next) {
         char rel[AK_PATH], path[AK_PATH];
         uint64_t n, mode;
@@ -383,14 +418,8 @@ static int stage_package(apkg_ctx *c, const char *tree, const ak_json *j,
                 origin = source;
             }
             apkg_status code = ak_blob_copy(c, sha, n, origin, path);
-            if (code) {
-                errno = code == APKG_NOMEM       ? ENOMEM
-                        : code == APKG_NOT_FOUND ? ENOENT
-                        : code == APKG_INTEGRITY ? EILSEQ
-                        : code == APKG_TARGET    ? ENOEXEC
-                                                 : EIO;
-                return -1;
-            }
+            if (code)
+                return blob_errno(code);
             if (chmod(path, (mode_t)mode) ||
                 stage_attributes(path, j, (int)i, mode))
                 return -1;
@@ -710,6 +739,8 @@ static void result_set(apkg_result *r, apkg_status code, apkg_outcome outcome) {
 }
 static int emit(const apkg_observer *, apkg_result *, uint64_t *, apkg_phase,
                 int, const char *);
+static void emit_packages(const apkg_observer *, apkg_result *, uint64_t *,
+                          const char *, uint64_t, uint64_t);
 #include "changes.inc"
 /* Caller holds the parent lock. No parser accepts an arbitrary write path. */
 static apkg_status recover_locked(apkg_ctx *c, apkg_result *result,
@@ -1085,6 +1116,28 @@ static int emit(const apkg_observer *o, apkg_result *r, uint64_t *seq,
     if (ak_cancelled(o))
         r->view.cancellation_requested = 1;
     return cancellable && r->view.cancellation_requested;
+}
+/* How far the preparation of a change of several packages has come. */
+static void emit_packages(const apkg_observer *o, apkg_result *r, uint64_t *seq,
+                          const char *name, uint64_t done, uint64_t total) {
+    apkg_event ev = {0};
+    if (!o || !o->event)
+        return;
+    ev.operation_id = r->view.operation_id;
+    ev.sequence = ++*seq;
+    ev.phase = APKG_PHASE_STAGE;
+    ev.subject.data = name;
+    ev.subject.size = strlen(name);
+    ev.completed = done;
+    ev.total.state = APKG_KNOWN;
+    ev.total.value = total;
+    ev.unit.data = "packages";
+    ev.unit.size = 8;
+    if (o->event(o->user, &ev) == APKG_REQUEST_CANCEL) {
+        r->view.cancellation_requested = 1;
+        if (o->cancel)
+            apkg_cancel_request(o->cancel);
+    }
 }
 static int preconditions(apkg_ctx *c, const apkg_plan *p,
                          const apkg_snapshot *s, const char *state,

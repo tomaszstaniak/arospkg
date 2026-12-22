@@ -48,7 +48,7 @@ static int agreed(void *user, const apkg_plan *plan, const char *text) {
     (void)text;
     return 1;
 }
-static apkg_event_action progress(void *user, const apkg_event *event) {
+apkg_event_action pm_job_progress(void *user, const apkg_event *event) {
     job *j = user;
     pm_msg *m = AllocVec(sizeof *m, MEMF_PUBLIC | MEMF_CLEAR);
     if (!m) {
@@ -333,7 +333,7 @@ pkg_status pm_common_install(job *j, pkg_err *error) {
     apkg_result *result = NULL;
     apkg_error *detail = NULL;
     apkg_cancel *cancel = NULL;
-    apkg_observer observer = {progress, j, NULL};
+    apkg_observer observer = {pm_job_progress, j, NULL};
     apkg_status status;
     pkg_status legacy;
     int owns_cancel = j->common_cancel == NULL;
@@ -412,8 +412,9 @@ pkg_status pm_common_install(job *j, pkg_err *error) {
                      : apkg_client_source_add_address(j->root, j->common_package, ask,
                                                       j, &observer, &result, &detail);
     } else if (j->kind == JOB_COMMON_SETUP) {
-        /* common_executable: the trust policy that came with PkgManager. */
-        status = apkg_client_packages_setup(j->root, NULL, j->common_executable, NULL,
+        /* common_executable: a trust policy beside PkgManager, or "" for
+         * the one the engine carries. */
+        status = apkg_client_packages_setup(j->root, NULL, *j->common_executable ? j->common_executable : NULL, NULL,
                                             agreed, j, &observer, &result, &detail);
     } else if (j->kind == JOB_COMMON_SOURCE_DISCOVER || j->kind == JOB_COMMON_SYSTEM_CHECK) {
         /* DISCOVER: common_package is the address. SYSTEM_CHECK: root is the

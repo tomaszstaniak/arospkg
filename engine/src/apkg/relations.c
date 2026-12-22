@@ -112,6 +112,30 @@ apkg_status ak_relations_check(apkg_package *const *p, size_t n) {
     }
     return APKG_OK;
 }
+/* Who asks for what is not there: the first unmet dependency, for a refusal
+ * that names both. Empty names when every dependency is met. */
+void ak_relations_unmet(apkg_package *const *p, size_t n, char who[256],
+                        char what[256]) {
+    *who = *what = 0;
+    for (size_t i = 0; i < n; i++) {
+        int a = relations(p[i], "depends");
+        if (a < 0)
+            continue;
+        for (size_t k = (size_t)a + 1; k < p[i]->json.tokens[a].next;
+             k = p[i]->json.tokens[k].next) {
+            size_t x = 0;
+            while (x < n && !ak_requirement_matches(&p[i]->json, (int)k, p[x]))
+                x++;
+            if (x < n)
+                continue;
+            snprintf(who, 256, "%s", p[i]->name);
+            if (ak_string(&p[i]->json, ak_member(&p[i]->json, (int)k, "name"),
+                          what, 256))
+                *what = 0;
+            return;
+        }
+    }
+}
 /* Deterministic bounded backtracking. Installed suitable versions are tried
  * first, then exact caller-order candidates; failure never mutates a root. */
 typedef struct {

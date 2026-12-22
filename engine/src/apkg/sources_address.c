@@ -10,6 +10,7 @@
 #include "apkg_client.h"
 #include "internal.h"
 
+#include <unistd.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -648,11 +649,20 @@ apkg_status apkg_client_packages_setup(const char *root, const char *target,
     code = found_for(root, address && *address ? address : APKG_PACKAGES_BASE, &f, e);
     if (code)
         return code;
-    if (f.listed[0])
+    char due[AK_PATH];
+    int owed = !(address && *address) && !ak_path(due, root, AK_SOURCE_DUE) &&
+               ak_exists(due) == 1;
+    if (f.listed[0]) {
+        if (owed)
+            unlink(due);
         return APKG_OK; /* already a source: nothing to do */
+    }
     if (f.same_name)
         return ak_fail(e, APKG_CONFLICT,
                        "another source already uses the name of AROS Packages", f.name);
-    return apkg_client_source_add(root, f.name, f.endpoint, f.channel, confirm, user,
+    code = apkg_client_source_add(root, f.name, f.endpoint, f.channel, confirm, user,
                                   observer, out, e);
+    if (!code && owed)
+        unlink(due);
+    return code;
 }

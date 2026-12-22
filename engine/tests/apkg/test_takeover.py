@@ -3,6 +3,7 @@
 """apkg migrate takeover: a root of arospkg 0.8 goes on where it is. Nothing
 is moved or downloaded; a later update brings the signed build to the same
 place, and the user's files stay."""
+import hashlib
 import json
 import re
 import subprocess
@@ -111,6 +112,27 @@ class Takeover(unittest.TestCase):
         self.ok(cli('remove', self.root, 'local', '--yes'))
         self.ok(cli('remove', self.root, 'newer', '--yes'))
         self.assertEqual(sorted(p.name for p in d.iterdir()), ['.hidden', 'scores'])
+
+    def test_removal_leaves_only_what_is_the_users(self):
+        icon = self.root / 'local.info'
+        icon.write_bytes(b'icon')
+        row = self.root / 'db/installed/local.json'
+        record = json.loads(row.read_bytes())
+        record['icon'] = {'state': 'installed', 'dst': str(icon), 'size': 4,
+                          'sha256': hashlib.sha256(b'icon').hexdigest()}
+        row.write_bytes(json.dumps(record).encode())
+        self.ok(self.take())
+        self.confirmed('remove', self.root, 'local')
+        self.assertFalse((self.root / 'local').exists())
+        self.assertFalse(icon.exists())
+        self.confirmed('rollback-last', self.root, '-')
+        self.assertEqual((self.root / 'local/doc/read').read_bytes(), b'read')
+        self.assertEqual(icon.read_bytes(), b'icon')
+        self.confirmed('remove', self.root, 'local')
+        self.assertFalse(icon.exists())
+        # Something of the user's keeps the drawer, and its icon with it.
+        self.confirmed('remove', self.root, 'newer')
+        self.assertEqual(sorted(p.name for p in (self.root / 'newer').iterdir()), ['.hidden', 'scores'])
 
     def test_one_bad_package_does_not_stop_the_others(self):
         (self.root / 'db/installed/newer.json').write_text('{')

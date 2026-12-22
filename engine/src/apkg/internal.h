@@ -196,6 +196,7 @@ apkg_status ak_changes_format(const apkg_plan *, char **);
 int ak_relations_valid(const ak_json *, int);
 int ak_requirement_matches(const ak_json *, int, const apkg_package *);
 apkg_status ak_relations_check(apkg_package *const *, size_t);
+void ak_relations_unmet(apkg_package *const *, size_t, char who[256], char what[256]);
 apkg_status ak_verified_entry(apkg_ctx *, const char *, apkg_package **);
 typedef struct {
     char *entries;
@@ -419,6 +420,15 @@ apkg_status ak_channels_install_listed(apkg_ctx *, const apkg_snapshot *,
                                        int recommendations, ak_confirm_fn,
                                        void *, const apkg_observer *,
                                        apkg_result **, apkg_error **);
+/* Objects written but not yet under their names (blob.c). */
+typedef struct {
+    char sha[65], leaf[48];
+    uint64_t size;
+} ak_blob_pending;
+typedef struct {
+    ak_blob_pending *rows;
+    size_t count, capacity;
+} ak_blob_batch;
 struct apkg_ctx {
     char root[AK_PATH], anchor[AK_PATH];
     ak_identity binding;
@@ -441,7 +451,21 @@ struct apkg_ctx {
     /* Planning input: later plans may replace unowned files that stand in
      * the way of a system package. Recorded in every such plan. */
     int takeover;
+    /* Set between ak_blob_batch_begin and _end: many objects, one flush. */
+    ak_blob_batch *batch;
 };
+/* Between these two an object taken in by ak_blob_ingest is written, but has
+ * no name in the store yet and cannot be read from it. The end flushes all
+ * of them at once, names them, and flushes the names; given an error, it
+ * discards them. On AROS a flush covers the whole volume, so one per object
+ * made a package of a thousand small files take minutes. */
+void ak_blob_batch_begin(apkg_ctx *, ak_blob_batch *);
+/* Left by a takeover until AROS Packages is a source of the root. */
+#define AK_SOURCE_DUE ".apkg-legacy/source-due"
+/* The drawer icons of arospkg 0.8 (migrate.c). */
+void ak_legacy_icon_away(const char *root, const char *name);
+void ak_legacy_icons_back(const char *root);
+apkg_status ak_blob_batch_end(apkg_ctx *, apkg_status);
 struct apkg_snapshot {
     apkg_root_view view;
     char *raw, *policy, *target, *diagnostic, *channel_heads, *qualification_records;

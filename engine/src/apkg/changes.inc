@@ -469,6 +469,9 @@ static apkg_status execute_changes_locked(apkg_ctx *c, const apkg_plan *p,
             }
         }
     }
+    uint64_t packages = 0;
+    for (i = (size_t)arr + 1; i < j.tokens[arr].next; i = j.tokens[i].next)
+        packages++;
     for (i = (size_t)arr + 1; i < j.tokens[arr].next;
          i = j.tokens[i].next, index++) {
         char staged[AK_PATH], origin[AK_PATH], name[256],
@@ -485,8 +488,12 @@ static apkg_status execute_changes_locked(apkg_ctx *c, const apkg_plan *p,
         {
             int before = ak_member(&j, (int)i, "before"),
                 files = ak_member(&j, before, "files");
+            ak_blob_batch batch;
+            apkg_status kept = APKG_OK;
+            /* One flush for all the files of a package (blob.c). */
+            ak_blob_batch_begin(c, &batch);
             if (files >= 0)
-                for (size_t file = (size_t)files + 1;
+                for (size_t file = (size_t)files + 1; !kept &&
                      file < j.tokens[files].next; file = j.tokens[file].next) {
                     char rel[AK_PATH], source[AK_PATH], sha[65];
                     uint64_t size;
@@ -497,17 +504,17 @@ static apkg_status execute_changes_locked(apkg_ctx *c, const apkg_plan *p,
                         ak_path(source, origin, rel) ||
                         ak_string(&j, ak_member(&j, (int)file, "sha256"), sha,
                                   sizeof sha) ||
-                        ak_u64(&j, ak_member(&j, (int)file, "size"), &size)) {
-                        free(raw);
-                        goto prepare_fail;
-                    }
-                    apkg_status retained = ak_blob_retain(c, sha, size, source);
-                    if (retained) {
-                        free(raw);
-                        errno = retained == APKG_NOMEM ? ENOMEM : EIO;
-                        goto prepare_fail;
-                    }
+                        ak_u64(&j, ak_member(&j, (int)file, "size"), &size))
+                        kept = errno == ENOMEM ? APKG_NOMEM : APKG_IO;
+                    else
+                        kept = ak_blob_retain(c, sha, size, source);
                 }
+            kept = ak_blob_batch_end(c, kept);
+            if (kept) {
+                free(raw);
+                errno = kept == APKG_NOMEM ? ENOMEM : EIO;
+                goto prepare_fail;
+            }
         }
         if (strcmp(raw, "null") && (inventory_stage(c, staged, raw, origin) ||
                                     new_identity(txn, index, staged, 1))) {
@@ -515,6 +522,7 @@ static apkg_status execute_changes_locked(apkg_ctx *c, const apkg_plan *p,
             goto prepare_fail;
         }
         free(raw);
+        emit_packages(o, r, &seq, name, index + 1, packages);
     }
     char parent[AK_PATH];
     if (ak_fault(1203) || marker(txn, "ready") || ak_fault(1204) ||
