@@ -19,6 +19,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef APKG_FUSION
+#include "pkg_fs.h"
+/* The engine's wait: it ends when the connection stays silent for a minute,
+ * where a plain send or recv would wait for ever. */
+#define QUIET(sock, writing) (pkg_fs_socket_wait((sock), (writing)) != 0)
+#else
+#define QUIET(sock, writing) 0
+#endif
 
 struct tls {
     int sock;
@@ -38,7 +46,9 @@ const char *tls_name(void) { return "Mbed TLS " MBEDTLS_VERSION_STRING; }
 static int bio_send(void *ctx, const unsigned char *b, size_t n)
 {
     tls *t = (tls *)ctx;
-    int r = send(t->sock, (void *)b, (int)n, 0);
+    int r;
+    if (QUIET(t->sock, 1)) { t->sock_errno = ETIMEDOUT; return MBEDTLS_ERR_SSL_INTERNAL_ERROR; }
+    r = send(t->sock, (void *)b, (int)n, 0);
     /* Errno() is read here, at the failed call: by the time Mbed TLS hands
        its own code back, another call may have changed it. */
     if (r < 0) { t->sock_errno = Errno(); return MBEDTLS_ERR_SSL_INTERNAL_ERROR; }
@@ -54,6 +64,7 @@ static int bio_recv(void *ctx, unsigned char *b, size_t n)
         t->sock_errno = ECONNRESET;
         return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
     }
+    if (QUIET(t->sock, 0)) { t->sock_errno = ETIMEDOUT; return MBEDTLS_ERR_SSL_INTERNAL_ERROR; }
     r = recv(t->sock, b, (int)n, 0);
     if (r < 0) { t->sock_errno = Errno(); return MBEDTLS_ERR_SSL_INTERNAL_ERROR; }
     if (t->trap == TLS_TEST_CORRUPT && r > 0) {

@@ -1702,9 +1702,23 @@ static void net_close(int s, void *t) { (void)t; close(s); }
 
 #endif
 
-/* A timeout gives the display a turn even when no bytes have arrived. */
+/* How long a connection may stay silent: a network that stopped working in
+ * the middle of a transfer sends no error, only nothing more. */
+#define NET_IDLE_MS 60000ll
+static long long idle_limit(void)
+{
+#ifdef APKG_TESTING
+    const char *ms = getenv("APKG_TEST_NET_IDLE_MS");
+    if (ms != NULL && *ms) return strtoll(ms, NULL, 10);
+#endif
+    return NET_IDLE_MS;
+}
+
+/* A timeout gives the display a turn even when no bytes have arrived. The
+ * wait ends with ETIMEDOUT when nothing happens for NET_IDLE_MS. */
 int pkg_fs_socket_wait(int socket, int writing)
 {
+    long long began = pkg_fs_now_ms();
     if (socket < 0 || socket >= FD_SETSIZE) { errno = EINVAL; return -1; }
     for (;;) {
         fd_set fds;
@@ -1730,6 +1744,7 @@ int pkg_fs_socket_wait(int socket, int writing)
             return -1;
         }
         if (pkg_fs_on_tick) pkg_fs_on_tick();
+        if (pkg_fs_now_ms() - began >= idle_limit()) { errno = ETIMEDOUT; return -1; }
     }
 }
 

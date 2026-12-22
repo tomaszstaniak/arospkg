@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 from support import *
 import test_client as clients
 from test_channel import CHANNEL,CP,CS,seed,selected
@@ -48,11 +49,13 @@ def serve(directory):
    if mode=='redirect' and not self.path.startswith('/real/'):
     self.send_response(302);self.send_header('Location','/real'+self.path);self.send_header('Content-Length','0');self.end_headers();return
    if self.path.startswith('/real/'):self.path=self.path[5:]
-   if self.path.startswith('/archives/') and mode in ('tamper','short','slow','missing'):
+   if self.path.startswith('/archives/') and mode in ('tamper','short','slow','missing','stall'):
     if mode=='missing':self.send_error(404);return
     data=(directory/self.path.lstrip('/')).read_bytes()
     self.send_response(200);self.send_header('Content-Length',str(len(data)));self.end_headers()
     if mode=='tamper':data=data[:-1]+bytes([data[-1]^1])
+    if mode=='stall':
+     self.wfile.write(data[:len(data)//2]);self.wfile.flush();server.release.wait(30);self.close_connection=True;return
     if mode=='short':data=data[:len(data)//2];self.close_connection=True
     try:
      if mode=='slow':
@@ -61,9 +64,9 @@ def serve(directory):
     except OSError:pass
     return
    super().do_GET()
- server=http.server.ThreadingHTTPServer(('127.0.0.1',0),Handler);server.mode='normal';server.requests=[];thread=threading.Thread(target=server.serve_forever,kwargs=dict(poll_interval=0.02),daemon=True);thread.start()
+ server=http.server.ThreadingHTTPServer(('127.0.0.1',0),Handler);server.mode='normal';server.requests=[];server.release=threading.Event();thread=threading.Thread(target=server.serve_forever,kwargs=dict(poll_interval=0.02),daemon=True);thread.start()
  try:yield f'http://127.0.0.1:{server.server_port}',server
- finally:server.shutdown();server.server_close();thread.join(timeout=3)
+ finally:server.release.set();server.shutdown();server.server_close();thread.join(timeout=3)
 
 def fixture(d,large=False):
  package=artifact(d)
@@ -88,6 +91,12 @@ class HttpChannels(unittest.TestCase):
     d=Path(d);package,endpoint,published=fixture(d);root=d/'root';before=state(root,policy=seed());code,c=open_ctx(root,1)
     with serve(endpoint) as (url,server):
      code,ch=http_open(c,url);self.assertEqual(code,0);server.mode=mode;code,obj=fetch(c,ch);self.assertEqual(code,expected);self.assertFalse(obj);self.assertEqual((root/'.apkg/state').read_bytes(),before);self.assertFalse((root/'demo').exists());self.assertFalse(list(store_dir(root,'archives').glob('.incoming.*')));self.assertFalse(list(store_dir(root,'archives').glob('*.pkg')));lib.apkg_channel_free(ch);lib.apkg_close(c)
+ @unittest.skipUnless('client' in os.environ.get('APKG_TEST_LIBRARY',''),'the inherited client only')
+ def test_network_that_goes_silent_ends_the_transfer(self):
+  with tempfile.TemporaryDirectory() as d,unittest.mock.patch.dict(os.environ,{'APKG_TEST_NET_IDLE_MS':'400'}):
+   d=Path(d);package,endpoint,published=fixture(d);root=d/'root';before=state(root,policy=seed());code,c=open_ctx(root,1)
+   with serve(endpoint) as (url,server):
+    code,ch=http_open(c,url);self.assertEqual(code,0);server.mode='stall';began=time.monotonic();code,obj=fetch(c,ch);self.assertEqual(code,18);self.assertLess(time.monotonic()-began,10);self.assertFalse(obj);self.assertEqual((root/'.apkg/state').read_bytes(),before);self.assertFalse(list(store_dir(root,'archives').glob('.incoming.*')));server.release.set();server.mode='normal';code,obj=fetch(c,ch);self.assertEqual(code,0);lib.apkg_package_free(obj);lib.apkg_channel_free(ch);lib.apkg_close(c)
  def test_bounded_metadata_redirects_and_invalid_urls(self):
   with tempfile.TemporaryDirectory() as d:
    d=Path(d);package,endpoint,published=fixture(d);root=d/'root';before=state(root,policy=seed());code,c=open_ctx(root)
