@@ -158,10 +158,8 @@ apkg_status apkg_client_verify_summary(const char *root, const char *name,
         view->signature != APKG_SIGNATURE_ABSENT)
         code = APKG_SIGNATURE;
     if (!code) {
-        int parsed = ak_json_parse(view->descriptor.data, view->descriptor.size,
-                                   &expected);
-        if (parsed)
-            code = parsed == -2 ? APKG_NOMEM : APKG_INVALID;
+        code = ak_entry_files(snapshot->records[matched],
+                              strlen(snapshot->records[matched]), &expected);
     }
     if (!code && view->kind.size == 6 && !memcmp(view->kind.data, "system", 6)) {
         /* Placed per file in the root: only the signed list is compared,

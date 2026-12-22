@@ -15,6 +15,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -972,12 +973,13 @@ static apkg_status walk(mg *m, const char *from, const char *to, int classify_,
 }
 
 /* ---- The classic registry. ---- */
-static apkg_status registry_read(mg *m) {
+/* Whether it is a classic root nobody is working on. */
+static apkg_status registry_quiet(mg *m, int was_taken) {
     static const char *const converted[] = {".pkg", ".apkg", MG_ARCHIVE};
     char path[AK_PATH], **names = NULL;
     size_t n = 0;
     apkg_status code;
-    for (int i = 0; i < 3; i++)
+    for (int i = 0; i < 3 - was_taken; i++)
         if (ak_path(path, m->source, converted[i]) || ak_exists(path))
             return refuse(m, APKG_POLICY,
                           "the root is mixed or already converted; it has",
@@ -1006,6 +1008,14 @@ static apkg_status registry_read(mg *m) {
                       "(db/replace.json); any writing command of that client "
                       "finishes or reports it",
                       "");
+    return APKG_OK;
+}
+static apkg_status registry_read(mg *m) {
+    char path[AK_PATH], **names = NULL;
+    size_t n = 0;
+    apkg_status code = registry_quiet(m, 0);
+    if (code)
+        return code;
     if (ak_path(path, m->source, "db/installed"))
         return refuse(m, APKG_LIMIT, "path too long", m->source);
     code = names_read(path, &names, &n);
@@ -1545,7 +1555,19 @@ static const char *launch_text(const mj *object, const char *key) {
                                                   : NULL;
     return t ? t : "";
 }
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((format(printf, 2, 3)))
+#endif
+static void note(FILE *out, const char *format, ...) {
+    va_list args;
+    if (!out) /* started without a console */
+        return;
+    va_start(args, format);
+    vfprintf(out, format, args);
+    va_end(args);
+}
 static apkg_status register_row(mg *m, const char *root, const char *target,
+                                const char *registry, int in_place,
                                 const char *file, char **set, size_t nset,
                                 ak_buf *rows, FILE *notes) {
     char path[AK_PATH], drawer[AK_PATH];
@@ -1564,8 +1586,7 @@ static apkg_status register_row(mg *m, const char *root, const char *target,
     char prefix[160];
     d.max = e.max = AK_MAX;
     char relative[AK_PATH];
-    if (snprintf(relative, sizeof relative, MG_ARCHIVE "/db/installed/%s",
-                 file) >= (int)sizeof relative ||
+    if (snprintf(relative, sizeof relative, "%s/%s", registry, file) >= (int)sizeof relative ||
         ak_path(path, root, relative))
         return refuse(m, APKG_LIMIT, "path too long", file);
     if (ak_read(path, &raw, &size, AK_MAX))
@@ -1594,6 +1615,12 @@ static apkg_status register_row(mg *m, const char *root, const char *target,
                       p.name);
         goto done;
     }
+    /* The classic client took any text as a version ("02/2024"). Taken over
+     * in place, such a package keeps being managed under the nearest text
+     * this engine holds; the record itself stays in the evidence. */
+    for (char *c = p.version; in_place && *c; c++)
+        if (!isalnum((unsigned char)*c) && !strchr("._-+", *c))
+            *c = '-';
     for (const char *c = p.version; *c; c++)
         if (!((*c >= '0' && *c <= '9') || (*c >= 'a' && *c <= 'z') ||
               (*c >= 'A' && *c <= 'Z') || strchr("._-+", *c))) {
@@ -1666,14 +1693,14 @@ static apkg_status register_row(mg *m, const char *root, const char *target,
             goto done;
         }
         if (lstat(full, &st) || !S_ISREG(st.st_mode))
-            fprintf(notes,
+            note(notes,
                     "note: %s: the recorded program \"%s\" is not in the "
                     "drawer\n",
                     p.name, exe);
         if (!ak_path(full, drawer, "application.json") &&
             !ak_read(full, &app, &app_size, AK_MAX)) {
             if (mj_parse(app, app_size, &application))
-                fprintf(notes,
+                note(notes,
                         "note: %s: application.json in the drawer is not "
                         "readable; the record's launch data is kept as "
                         "evidence\n",
@@ -1681,7 +1708,7 @@ static apkg_status register_row(mg *m, const char *root, const char *target,
             else if (strcmp(exe, launch_text(application, "executable")) ||
                      strcmp(launch_text(record, "mode"),
                             launch_text(application, "mode")))
-                fprintf(notes,
+                note(notes,
                         "note: %s: launch data disagrees. Record: program "
                         "\"%s\", mode \"%s\". application.json: program "
                         "\"%s\", mode \"%s\". Neither is chosen; both are "
@@ -1770,7 +1797,7 @@ static apkg_status register_row(mg *m, const char *root, const char *target,
                "\",\"target\":\"%s\",\"version\":\"%s\"},\"format\":"
                "\"apkg-json-1\",\"requires\":[],\"schema\":\"1\",\"type\":"
                "\"descriptor\"}",
-               p.has_revision ? p.revision : 0, target, p.version);
+               p.has_revision && p.revision ? p.revision : in_place, target, p.version);
     if (d.bad || e.bad) {
         code = refuse(m, d.bad == APKG_NOMEM || e.bad == APKG_NOMEM
                              ? APKG_NOMEM
@@ -1850,7 +1877,8 @@ int ak_migrate_manifest(const char *root, char *manifest, size_t manifest_size) 
     rows.max = AK_MAX;
     ak_buf_add(&rows, "{\"body\":{\"packages\":[");
     for (size_t i = 0; i < n && !code; i++)
-        code = register_row(m, root, target, names[i], names, n, &rows, stderr);
+        code = register_row(m, root, target, MG_ARCHIVE "/db/installed", 0,
+                            names[i], names, n, &rows, stderr);
     if (code)
         goto done;
     ak_buf_add(&rows, "]},\"format\":\"apkg-json-1\",\"requires\":[],"
@@ -2714,15 +2742,316 @@ static apkg_status mv_undo(mover *v, const char *typed) {
            m->source);
     return APKG_OK;
 }
+/* ---- Taking a classic root over where it is. ---- */
+/* What happens when the programs of arospkg 0.8 were updated to these and
+ * the drawer they manage is still 0.8's. No program is moved, copied or
+ * downloaded: the old registry is set aside inside the root and each
+ * package is registered where it lies, without a signature. A later update
+ * brings the signed build to the same place (drawer.c).
+ *
+ * Everything that can be refused is checked before the first change. Then
+ *   1. ROOT/.apkg-legacy/takeover is written: a takeover is under way;
+ *   2. ROOT/db is renamed to ROOT/.apkg-legacy/db;
+ *   3. the root is set up and the packages are registered;
+ *   4. the mark of step 1 goes.
+ * A run cut off anywhere is finished by the next call. "back" returns to the
+ * old registry; it holds what 0.8 knew, so changes made since are not in it. */
+#define TK_MARK MG_ARCHIVE "/takeover"
+static int tk_registered(const char *root, const char *name) {
+    ak_json j = {0};
+    int is = mv_descriptor(root, name, &j, NULL) == APKG_OK;
+    ak_json_free(&j);
+    return is;
+}
+/* The packages that can be managed, as an adoption set; the others, each
+ * with its reason, go to the report. */
+static apkg_status tk_rows(mg *m, const char *root, const char *target,
+                           const char *registry, ak_buf *rows, size_t *count,
+                           ak_buf *report) {
+    char path[AK_PATH], **names = NULL;
+    size_t n = 0, kept = 0;
+    apkg_status code;
+    *count = 0;
+    if (ak_path(path, root, registry))
+        return refuse(m, APKG_LIMIT, "path too long", root);
+    code = names_read(path, &names, &n);
+    if (code == APKG_NOT_FOUND)
+        return APKG_OK; /* the old client never installed anything */
+    if (code)
+        return refuse(m, code, "cannot list the old registry", path);
+    for (size_t i = 0; i < n && !code; i++) {
+        ak_buf one = {0};
+        char *tree = NULL, name[AK_PATH];
+        ak_identity identity;
+        size_t length = strlen(names[i]);
+        one.max = AK_MAX;
+        if (length < 6 || strcmp(names[i] + length - 5, ".json") ||
+            length - 5 >= sizeof name) {
+            free(names[i]);
+            continue;
+        }
+        snprintf(name, sizeof name, "%.*s", (int)(length - 5), names[i]);
+        /* The package manager is not one of its own applications any more:
+         * its drawer stays, and it updates itself. */
+        if (!strcmp(name, "arospkg")) {
+            free(names[i]);
+            continue;
+        }
+        m->code = 0;
+        *m->why = 0;
+        apkg_status can = register_row(m, root, target, registry, 1, names[i],
+                                       names, n, &one, NULL);
+        free(one.data);
+        if (!can) {
+            can = ak_path(path, root, name)
+                      ? APKG_LIMIT
+                      : ak_tree_read(path, AK_MAX / 2, &tree, &identity);
+            if (can)
+                refuse(m, can,
+                       "its drawer holds a name or a kind of file apkg cannot "
+                       "keep track of",
+                       name);
+            free(tree);
+        }
+        if (can == APKG_NOMEM)
+            code = can;
+        if (can) {
+            ak_buf_add(report, "left %s %s\n", name, m->why);
+            free(names[i]);
+        } else
+            names[kept++] = names[i];
+        if (code)
+            for (size_t k = i + 1; k < n; k++)
+                free(names[k]);
+    }
+    m->code = 0;
+    *m->why = 0;
+    if (!code && kept > 128)
+        code = refuse(m, APKG_LIMIT, "more than 128 installed packages", root);
+    rows->max = AK_MAX;
+    ak_buf_add(rows, "{\"body\":{\"packages\":[");
+    /* Dependencies are recorded only between packages that are kept. */
+    for (size_t i = 0; i < kept && !code; i++) {
+        code = register_row(m, root, target, registry, 1, names[i], names,
+                            kept, rows, NULL);
+        if (!code)
+            ak_buf_add(report, "kept %.*s\n", (int)(strlen(names[i]) - 5),
+                       names[i]);
+    }
+    ak_buf_add(rows, "]},\"format\":\"apkg-json-1\",\"requires\":[],"
+                     "\"schema\":\"1\",\"type\":\"adoption-set\"}");
+    if (!code && (rows->bad || report->bad))
+        code = refuse(m, rows->bad ? rows->bad : report->bad,
+                      "the list of installed packages is too large", root);
+    *count = kept;
+    names_free(names, kept);
+    return code;
+}
+static apkg_status tk_register(mg *m, const char *root, const ak_buf *rows,
+                               const apkg_observer *observer, apkg_error **e) {
+    char manifest[AK_PATH];
+    apkg_result *r = NULL;
+    apkg_status code;
+    if (ak_path(manifest, root, MG_ARCHIVE "/adoption-set.json"))
+        return refuse(m, APKG_LIMIT, "path too long", root);
+    unlink(manifest); /* of a run that was cut off */
+    if (ak_write(manifest, rows->data, rows->size, 0))
+        return refuse(m, APKG_IO, "cannot write", manifest);
+    code = apkg_client_apply(APKG_CLIENT_ADOPT_SET, root, manifest, NULL,
+                             mv_yes, NULL, observer, &r, e);
+    apkg_result_free(r);
+    unlink(manifest);
+    return code;
+}
+static apkg_status takeover(mg *m, const char *root, const char *target,
+                            const apkg_observer *observer, char **text,
+                            apkg_error **e) {
+    char mark[AK_PATH], db[AK_PATH], archive[AK_PATH], old[AK_PATH], own[64];
+    ak_buf rows = {0}, report = {0};
+    size_t count = 0;
+    apkg_status code = APKG_OK;
+    apkg_result *r = NULL;
+    report.max = 1048576;
+    ak_buf_add(&report, "%s", "");
+    if (ak_path(mark, root, TK_MARK) || ak_path(db, root, "db") ||
+        ak_path(archive, root, MG_ARCHIVE) ||
+        ak_path(old, root, MG_ARCHIVE "/db"))
+        return refuse(m, APKG_LIMIT, "path too long", root);
+    int begun = ak_exists(mark) == 1, moved = ak_exists(old) == 1;
+    if (!begun && ak_exists(db) != 1)
+        goto done; /* nothing of 0.8 here */
+    if (!target) {
+        ak_running_target(own);
+        target = own;
+    }
+    if (!moved) {
+        strcpy(m->source, root);
+        code = registry_quiet(m, 1);
+        if (!code)
+            code = tk_rows(m, root, target, "db/installed", &rows, &count,
+                           &report);
+        if (code)
+            goto done;
+        if (ak_exists(archive) != 1 && mkdir(archive, 0700)) {
+            code = refuse(m, APKG_IO, "cannot create", archive);
+            goto done;
+        }
+        if (!begun && ak_write(mark, "1\n", 2, 0)) {
+            code = refuse(m, APKG_IO, "cannot write", mark);
+            goto done;
+        }
+        if (ak_sync_dir(archive) || rename(db, old)) {
+            unlink(mark);
+            rmdir(archive);
+            code = refuse(m, APKG_IO,
+                          "the old registry cannot be set aside; nothing was "
+                          "changed",
+                          db);
+            goto done;
+        }
+        if (ak_sync_dir(root)) {
+            code = refuse(m, APKG_IO, "cannot flush", root);
+            goto done;
+        }
+    } else {
+        if (!begun) {
+            code = refuse(m, APKG_CONFLICT,
+                          "this drawer was taken over before, and has a new "
+                          "registry of arospkg 0.8 again; one of the two has "
+                          "to go",
+                          db);
+            goto done;
+        }
+        {
+            /* The journal of an unfinished set-up is beside the root, not in it:
+             * asked for whether the root has .apkg already or not. First of all,
+             * because it may still hold a program's drawer. */
+            code = apkg_client_apply(APKG_CLIENT_RECOVER, root, "", NULL, mv_yes,
+                                     NULL, observer, &r, e);
+            apkg_result_free(r);
+            if (code && code != APKG_NOT_FOUND)
+                goto done;
+            if (code && e) {
+                apkg_error_free(*e);
+                *e = NULL;
+            }
+        }
+        code = tk_rows(m, root, target, MG_ARCHIVE "/db/installed", &rows,
+                       &count, &report);
+        if (code)
+            goto done;
+    }
+    if (ak_fault(60)) {
+        code = refuse(m, APKG_IO, "stopped by a test", root);
+        goto done;
+    }
+    if (!mv_has(root, ".apkg/state")) {
+        code = ak_root_setup(root, target, ak_packages_policy,
+                             strlen(ak_packages_policy), mv_yes, NULL,
+                             observer, e);
+        if (code)
+            goto done;
+    }
+    code = APKG_OK;
+    if (count) {
+        /* All of them are registered by one change, or none. */
+        ak_json j = {0};
+        char name[256];
+        int parsed = ak_json_parse(rows.data, rows.size, &j), first;
+        if (parsed) {
+            code = refuse(m, APKG_INVALID, "the list is not valid", root);
+            goto done;
+        }
+        first = ak_member(&j, ak_member(&j, 0, "body"), "packages") + 1;
+        int body = ak_member(&j, ak_member(&j, first, "descriptor"), "body");
+        if (ak_string(&j, ak_member(&j, body, "name"), name, sizeof name))
+            *name = 0;
+        ak_json_free(&j);
+        if (!tk_registered(root, name))
+            code = tk_register(m, root, &rows, observer, e);
+    }
+    if (!code && unlink(mark))
+        code = refuse(m, APKG_IO, "cannot remove", mark);
+done:
+    free(rows.data);
+    if (!code)
+        *text = report.data;
+    else
+        free(report.data);
+    return code;
+}
+apkg_status apkg_client_takeover(const char *root, const char *target,
+                                 const apkg_observer *observer, char **text,
+                                 apkg_error **e) {
+    char physical[AK_PATH];
+    ak_identity identity;
+    mg *m;
+    apkg_status code;
+    if (e)
+        *e = NULL;
+    if (!root || !text)
+        return APKG_INVALID;
+    *text = NULL;
+    if (ak_resolve(root, physical, &identity) || !is_directory(physical))
+        return (*text = ak_copy("", 0)) ? APKG_OK : APKG_NOMEM;
+    if (!(m = calloc(1, sizeof *m)))
+        return APKG_NOMEM;
+    code = takeover(m, physical, target, observer, text, e);
+    if (code && *m->why && !(e && *e))
+        ak_fail(e, code, m->why, root);
+    free(m);
+    return code;
+}
+/* The registry of 0.8 back in its place; this engine's state goes aside. */
+static apkg_status tk_back(mg *m, const char *typed) {
+    char root[AK_PATH], db[AK_PATH], old[AK_PATH], state[AK_PATH],
+        aside[AK_PATH], mark[AK_PATH];
+    ak_identity identity;
+    if (ak_resolve(typed, root, &identity) || ak_path(db, root, "db") ||
+        ak_path(old, root, MG_ARCHIVE "/db") || ak_path(state, root, ".apkg") ||
+        ak_path(mark, root, TK_MARK))
+        return refuse(m, APKG_LIMIT, "path too long", typed);
+    if (ak_exists(old) != 1 || ak_exists(db))
+        return refuse(m, APKG_NOT_FOUND,
+                      "this drawer holds no registry of arospkg 0.8 set aside "
+                      "by a takeover",
+                      root);
+    for (unsigned i = 1; ak_exists(state) == 1; i++) {
+        char leaf[64];
+        snprintf(leaf, sizeof leaf, MG_ARCHIVE "/apkg-%u", i);
+        if (i > 99 || ak_path(aside, root, leaf))
+            return refuse(m, APKG_LIMIT, "too many kept states", root);
+        if (!ak_exists(aside) && rename(state, aside))
+            return refuse(m, APKG_IO, "cannot set aside; nothing was changed",
+                          state);
+    }
+    if (rename(old, db))
+        return refuse(m, APKG_RECOVERY_REQUIRED,
+                      "the registry is back only in part; run the same "
+                      "command again",
+                      old);
+    unlink(mark);
+    ak_sync_dir(root);
+    printf("%s is again managed by arospkg 0.8, with the packages it knew "
+           "before the takeover.\n"
+           "Changes made since then are in the drawers, not in its records.\n",
+           root);
+    return APKG_OK;
+}
 int ak_migrate_main(int argc, char **argv) {
     static const char usage[] =
         "Usage: apkg migrate move ROOT --policy FILE [--target T] [--address URL] [--yes]\n"
         "       apkg migrate undo ROOT\n"
+        "       apkg migrate takeover ROOT [--target T]\n"
+        "       apkg migrate back ROOT\n"
         "       apkg migrate check ROOT [--json]\n"
         "       apkg migrate copy ROOT NEW-DRAWER --quiescent [--json]\n"
         "move turns a drawer of arospkg 0.8 into one of this apkg: it builds "
         "ROOT.new, with your files, and\nthen exchanges the two; the old drawer "
         "stays, unchanged, as ROOT.old. undo exchanges them back.\n"
+        "takeover goes on managing a drawer of arospkg 0.8 where it is: no "
+        "program is moved or downloaded. PkgManager\ndoes it by itself when it "
+        "starts. back returns the drawer to arospkg 0.8.\n"
         "check and copy accept --legacy-envarc DRAWER and --legacy-env DRAWER: copies of "
         "ENVARC:arospkg and ENV:arospkg\n(on AROS the drawers themselves are "
         "read when no copy is named).\n"
@@ -2732,6 +3061,24 @@ int ak_migrate_main(int argc, char **argv) {
         "that no classic client runs during the copy.\n";
     const char *words[3] = {NULL, NULL, NULL};
     int nwords = 0, copy, moving, bad = 0;
+    if (argc >= 3 && !strcmp(argv[1], "takeover") &&
+        (argc == 3 || (argc == 5 && !strcmp(argv[3], "--target")))) {
+        char *report = NULL;
+        apkg_error *e = NULL;
+        apkg_status done = apkg_client_takeover(
+            argv[2], argc == 5 ? argv[4] : NULL, NULL, &report, &e);
+        if (done) {
+            const apkg_error_view *view = e ? apkg_error_get(e) : NULL;
+            fprintf(stderr, "takeover refused: %.*s (status %d)\n",
+                    view ? (int)view->message.size : 0,
+                    view && view->message.data ? view->message.data : "",
+                    (int)done);
+        } else
+            printf("%s", *report ? report : "Nothing to take over.\n");
+        apkg_error_free(e);
+        apkg_client_text_free(report);
+        return (int)done;
+    }
     mover *v;
     mg *m;
     apkg_status code;
@@ -2777,6 +3124,14 @@ int ak_migrate_main(int argc, char **argv) {
             bad = 1;
         else
             words[nwords++] = argv[i];
+    }
+    if (!bad && nwords == 2 && !strcmp(words[0], "back")) {
+        code = tk_back(m, words[1]);
+        if (code)
+            fprintf(stderr, "refused: %s\n", m->why);
+        free(v);
+        free(m);
+        return (int)code;
     }
     copy = nwords && !strcmp(words[0], "copy");
     if (bad || !nwords || (!copy && !moving && strcmp(words[0], "check")) ||

@@ -473,6 +473,14 @@ apkg_status apkg_client_packages_setup(const char *root, const char *target,
     const char *policy_file, const char *address, apkg_confirm_fn, void *, const apkg_observer *,
     apkg_result **, apkg_error **);
 const char *apkg_client_packages_address(void);
+/* takeover: a root arospkg 0.8 manages goes on with this engine, in place.
+ * Programs, their paths, icons and the user's files stay as they are; the
+ * old registry is kept in ROOT/.apkg-legacy. Nothing is downloaded and no
+ * source is added (packages_setup does that). Text: one line for each
+ * package, "kept NAME" or "left NAME REASON"; empty when the root is not
+ * 0.8's. A call that was cut off is finished by the next one. */
+apkg_status apkg_client_takeover(const char *root, const char *target,
+    const apkg_observer *, char **text, apkg_error **);
 /* root_data: the drawer a client keeps its own data for a root in, with the
  * root's other data (docs/fusion/layout.md); `leaf` is "pkgmanager".
  * create makes it. APKG_NOT_FOUND for a root without a data drawer yet. */

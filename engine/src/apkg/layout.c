@@ -36,7 +36,8 @@ static int file_is(const char *path, const char *text) {
     size_t n = 0;
     int r = 0;
     if (ak_read(path, &b, &n, 4096) == 0)
-        r = n == strlen(text) && !memcmp(b, text, n) ? 1 : -1;
+        /* Empty: made by an engine that stopped before it wrote the text. */
+        r = !n ? 0 : n == strlen(text) && !memcmp(b, text, n) ? 1 : -1;
     else if (errno == ENOMEM)
         r = -2;
     else if (errno != ENOENT)
@@ -477,12 +478,22 @@ apkg_status ak_layout_ensure(ak_layout *L, const char *id) {
         break;
     case -2:
         return APKG_NOMEM;
-    case 0:
-        if (ak_write(marker, MARKER, strlen(MARKER), 1) && errno != EEXIST)
+    case 0: {
+        /* Whole or not at all: a marker cut off halfway would have every
+         * later command refuse the drawer as damaged. */
+        char next[AK_PATH];
+        if (ak_path(next, L->home, "layout.new"))
+            return APKG_LIMIT;
+        unlink(next);
+        if (ak_write(next, MARKER, strlen(MARKER), 1))
+            return APKG_IO;
+        unlink(marker);
+        if (rename(next, marker))
             return APKG_IO;
         if (file_is(marker, MARKER) != 1)
             return APKG_INTEGRITY;
         break;
+    }
     default:
         return APKG_INTEGRITY;
     }

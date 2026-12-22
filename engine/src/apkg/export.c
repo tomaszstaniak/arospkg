@@ -226,7 +226,14 @@ static apkg_status export_objects(apkg_ctx *c, const apkg_snapshot *s,
             if (code == APKG_NOT_FOUND || code == APKG_INTEGRITY) {
                 /* Not in the store (pruned, lost) or damaged there: the
                  * installed file, if it still has the digest. */
-                if (ak_path(drawer, c->root, name) || ak_path(from, drawer, rel))
+                int own = ak_member(&j, ak_member(&j, (int)r, "placement"),
+                                    "drawer");
+                size_t skip = own < 0 ? 0 : j.tokens[own].end -
+                                                j.tokens[own].start - 1;
+                if (skip >= strlen(rel) || (skip && rel[skip - 1] != '/'))
+                    skip = 0;
+                if (ak_path(drawer, c->root, name) ||
+                    ak_path(from, drawer, rel + skip))
                     code = APKG_LIMIT;
                 else
                     code = copy_checked(from, to, want.bytes);

@@ -1,0 +1,196 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 Tomasz Staniak
+ *
+ * Packages kept where arospkg 0.8 put them.
+ *
+ * A signed descriptor lists an archive as its author packed it: one drawer,
+ * usually with that drawer's icon beside it (iGame/..., iGame.info). arospkg
+ * 0.8 installed what is inside the drawer as ROOT/<name>/..., and this
+ * engine installs the whole list, as ROOT/<name>/iGame/... An update of a
+ * package taken over from 0.8 must not move the program, so its state entry
+ * says which drawer of the archive its files come from:
+ *
+ *     "placement": {"drawer": "iGame"}
+ *
+ * The signed descriptor stays in the entry byte for byte; its signature and
+ * digest are always those of the original. Everything that compares or
+ * writes files uses the view made here, with the drawer's name taken off
+ * each path. The drawer's own icon is not in the view: beside the drawer it
+ * is ROOT/<name>.info, which the user may have moved or replaced. */
+#include "internal.h"
+#include <errno.h>
+#include <string.h>
+
+static int files_of(const ak_json *j) {
+    return ak_member(j, ak_member(j, 0, "body"), "files");
+}
+/* The one drawer that holds the whole list, or 0. */
+int ak_drawer_only(const ak_json *descriptor, char out[AK_PATH]) {
+    int list = files_of(descriptor);
+    char path[AK_PATH], icon[AK_PATH] = "";
+    *out = 0;
+    if (list < 0)
+        return 0;
+    for (size_t i = (size_t)list + 1; i < descriptor->tokens[list].next;
+         i = descriptor->tokens[i].next) {
+        if (ak_string(descriptor, ak_member(descriptor, (int)i, "path"), path,
+                      sizeof path))
+            return 0;
+        char *slash = strchr(path, '/');
+        if (!slash && !ak_equal(descriptor,
+                                ak_member(descriptor, (int)i, "type"),
+                                "directory")) {
+            if (*icon)
+                return 0;
+            strcpy(icon, path);
+            continue;
+        }
+        if (slash)
+            *slash = 0;
+        if (*out && strcmp(out, path))
+            return 0;
+        strcpy(out, path);
+    }
+    if (!*out)
+        return 0;
+    size_t n = strlen(out);
+    return !*icon || (!strncmp(icon, out, n) && !strcmp(icon + n, ".info"));
+}
+static int in_list(const ak_json *j, const char *path) {
+    int list = files_of(j);
+    if (list < 0)
+        return 0;
+    for (size_t i = (size_t)list + 1; i < j->tokens[list].next;
+         i = j->tokens[i].next)
+        if (ak_equal(j, ak_member(j, (int)i, "path"), path))
+            return 1;
+    return 0;
+}
+/* The drawer a new build of an installed package is taken from: only for a
+ * package that already lives without it. A 0.8 package may have been the
+ * whole archive, drawer included; such a one is left as it is. */
+int ak_drawer_kept(const apkg_package *old, const apkg_package *nw,
+                   char out[AK_PATH]) {
+    *out = 0;
+    if (!old || ak_package_unsigned(nw) || ak_package_system(nw) ||
+        (!old->drawer && !ak_package_unsigned(old)) ||
+        !ak_drawer_only(&nw->json, out))
+        return 0;
+    if (!old->drawer && in_list(&old->json, out))
+        *out = 0;
+    return *out != 0;
+}
+/* The descriptor with `drawer` taken off every path; NULL with errno. */
+static char *view(const ak_json *j, const char *drawer) {
+    int list = files_of(j), rows = 0;
+    size_t n = strlen(drawer);
+    ak_buf b = {0};
+    char path[AK_PATH];
+    b.max = AK_MAX;
+    if (list < 0) {
+        errno = EINVAL;
+        return NULL;
+    }
+    const ak_token *a = &j->tokens[list];
+    ak_buf_add(&b, "%.*s[", (int)a->start, j->text);
+    for (size_t i = (size_t)list + 1; i < a->next && !b.bad;
+         i = j->tokens[i].next) {
+        int t = ak_member(j, (int)i, "path");
+        if (ak_string(j, t, path, sizeof path)) {
+            b.bad = APKG_INVALID;
+            break;
+        }
+        if (strncmp(path, drawer, n)) {
+            b.bad = APKG_INVALID;
+            break;
+        }
+        if (path[n] != '/') { /* the drawer itself, or its icon */
+            if (path[n] && strcmp(path + n, ".info"))
+                b.bad = APKG_INVALID;
+            continue;
+        }
+        const ak_token *row = &j->tokens[i], *p = &j->tokens[t];
+        /* The path is plain text between its quotes. */
+        ak_buf_add(&b, "%s%.*s\"%s\"%.*s", rows++ ? "," : "",
+                   (int)(p->start - row->start), j->text + row->start,
+                   path + n + 1, (int)(row->end - p->end), j->text + p->end);
+    }
+    ak_buf_add(&b, "]%.*s", (int)(j->size - a->end), j->text + a->end);
+    if (b.bad) {
+        free(b.data);
+        errno = b.bad == APKG_NOMEM ? ENOMEM : EINVAL;
+        return NULL;
+    }
+    return b.data;
+}
+/* `drawer` as a state entry names it. */
+int ak_drawer_valid(const ak_json *j, int placement) {
+    char name[AK_PATH];
+    return ak_fields(j, placement, (const char *const[]){"drawer"}, 1) &&
+           !ak_string(j, ak_member(j, placement, "drawer"), name,
+                      sizeof name) &&
+           ak_valid_path(name) && !strchr(name, '/');
+}
+/* Apply an entry's drawer to its package: p->json becomes the view, p->raw
+ * stays what was signed. */
+apkg_status ak_drawer_apply(apkg_package *p, const char *drawer) {
+    ak_json placed = {0};
+    char *text = view(&p->json, drawer);
+    if (!text)
+        return errno == ENOMEM ? APKG_NOMEM : APKG_INVALID;
+    int parsed = ak_json_parse(text, strlen(text), &placed);
+    free(text);
+    if (parsed)
+        return parsed == -2 ? APKG_NOMEM : APKG_INVALID;
+    if (!(p->drawer = ak_copy(drawer, strlen(drawer)))) {
+        ak_json_free(&placed);
+        return APKG_NOMEM;
+    }
+    ak_json_free(&p->json);
+    p->json = placed;
+    return APKG_OK;
+}
+/* The file list of one state entry as it lies in the package's drawer. */
+apkg_status ak_entry_files(const char *record, size_t size, ak_json *out) {
+    ak_json j = {0};
+    char drawer[AK_PATH] = "", *text;
+    int parsed = ak_json_parse(record, size, &j);
+    memset(out, 0, sizeof *out);
+    if (parsed)
+        return parsed == -2 ? APKG_NOMEM : APKG_INVALID;
+    int name = ak_member(&j, ak_member(&j, 0, "placement"), "drawer");
+    text = ak_slice(&j, ak_member(&j, 0, "descriptor"));
+    if (name >= 0 && ak_string(&j, name, drawer, sizeof drawer)) {
+        free(text);
+        ak_json_free(&j);
+        return APKG_INVALID;
+    }
+    ak_json_free(&j);
+    if (!text)
+        return APKG_NOMEM;
+    parsed = ak_json_parse(text, strlen(text), out);
+    free(text);
+    if (parsed)
+        return parsed == -2 ? APKG_NOMEM : APKG_INVALID;
+    if (!*drawer)
+        return APKG_OK;
+    text = view(out, drawer);
+    ak_json_free(out);
+    if (!text)
+        return errno == ENOMEM ? APKG_NOMEM : APKG_INVALID;
+    parsed = ak_json_parse(text, strlen(text), out);
+    free(text);
+    return !parsed ? APKG_OK : parsed == -2 ? APKG_NOMEM : APKG_INVALID;
+}
+/* Whether `nw` may take the place of the installed `old`: a newer build of
+ * the same publisher, or the signed build of a package that came from
+ * arospkg 0.8 without a signature. That one has no publisher to compare;
+ * the plan names the new one and the user approves it. */
+int ak_supersedes(const apkg_package *old, const apkg_package *nw) {
+    int order = ak_version_compare(old->version, nw->version);
+    if (ak_package_unsigned(old) && !ak_package_unsigned(nw))
+        return order == -1 || order == 2 ||
+               (order == 0 && nw->revision >= old->revision);
+    return !strcmp(old->authority, nw->authority) &&
+           (order == -1 || (order == 0 && nw->revision > old->revision));
+}

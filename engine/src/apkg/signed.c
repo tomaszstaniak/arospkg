@@ -184,6 +184,7 @@ void apkg_package_free(apkg_package *p) {
         free(p->signature);
         free(p->origin);
         free(p->adoption);
+        free(p->drawer);
         free(p->name);
         free(p->version);
         free(p->authority);

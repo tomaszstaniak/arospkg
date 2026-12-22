@@ -416,7 +416,7 @@ done:
 apkg_status ak_verified_entry(apkg_ctx *c, const char *entry,
                               apkg_package **out) {
     ak_json j = {0};
-    char *d = NULL, *s = NULL, *adoption = NULL;
+    char *d = NULL, *s = NULL, *adoption = NULL, drawer[AK_PATH] = "";
     apkg_status code = APKG_OK;
     int unsigned_entry;
     if (ak_json_parse(entry, strlen(entry), &j))
@@ -442,6 +442,9 @@ apkg_status ak_verified_entry(apkg_ctx *c, const char *entry,
         else if (!(adoption = ak_slice(&j, a)))
             code = APKG_NOMEM;
     }
+    int from = ak_member(&j, ak_member(&j, 0, "placement"), "drawer");
+    if (!code && from >= 0 && ak_string(&j, from, drawer, sizeof drawer))
+        code = APKG_INVALID;
     ak_json_free(&j);
     if (!code) {
         apkg_bytes db = {(unsigned char *)d, strlen(d)},
@@ -451,6 +454,10 @@ apkg_status ak_verified_entry(apkg_ctx *c, const char *entry,
         if (!code && adoption) {
             (*out)->adoption = adoption;
             adoption = NULL;
+        }
+        if (!code && *drawer && (code = ak_drawer_apply(*out, drawer))) {
+            apkg_package_free(*out);
+            *out = NULL;
         }
     }
     free(adoption);
@@ -677,11 +684,8 @@ apkg_status ak_plan_state(apkg_ctx *c, const apkg_snapshot *s,
             code = ak_verified_entry(c, s->records[i], &old);
             if (code)
                 goto done;
-            if (nw && strcmp(old->authority, nw->authority)) {
-                if (ak_package_unsigned(old))
-                    ak_fail(e, APKG_TRUST,
-                            "the installed package was taken over from arospkg 0.8 and has no signature; a signed package of the same name does not replace it; remove it first",
-                            name);
+            if (nw && strcmp(old->authority, nw->authority) &&
+                (!ak_package_unsigned(old) || ak_package_unsigned(nw))) {
                 apkg_package_free(old);
                 code = APKG_TRUST;
                 goto done;
@@ -933,19 +937,11 @@ static apkg_status one(apkg_ctx *c, const apkg_snapshot *s, apkg_text name,
                     free(entries.data);
                     return code;
                 }
-                if (ak_package_unsigned(old) &&
-                    strcmp(old->authority, nw->authority)) {
-                    apkg_package_free(old);
-                    free(entries.data);
-                    return ak_fail(
-                        e, APKG_TRUST,
-                        "the installed package was taken over from arospkg 0.8 and has no signature; a signed package of the same name does not replace it; remove it first",
-                        key);
-                }
-                int cmp = ak_version_compare(old->version, nw->version);
-                int newer =
-                    cmp == -1 || (cmp == 0 && nw->revision > old->revision);
-                if (!newer) {
+                int order = ak_version_compare(old->version, nw->version);
+                if (ak_package_unsigned(old)
+                        ? !ak_supersedes(old, nw)
+                        : !(order == -1 ||
+                            (order == 0 && nw->revision > old->revision))) {
                     apkg_package_free(old);
                     free(entries.data);
                     return APKG_POLICY;

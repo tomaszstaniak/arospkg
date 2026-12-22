@@ -57,7 +57,12 @@ int ak_requirement_matches(const ak_json *j, int requirement,
     char version[256];
     uint64_t revision;
     int cmp;
-    if (!ak_equal(j, ak_member(j, requirement, "authority"), p->authority) ||
+    /* A package from arospkg 0.8 recorded names only: whoever publishes the
+     * package it needs, it is still the one it needs. */
+    int by_name = ak_equal(j, ak_member(j, requirement, "authority"),
+                           AK_UNSIGNED_AUTHORITY);
+    if ((!by_name && !ak_equal(j, ak_member(j, requirement, "authority"),
+                               p->authority)) ||
         !ak_equal(j, ak_member(j, requirement, "name"), p->name) ||
         !ak_equal(j, ak_member(j, requirement, "target"), p->target) ||
         ak_string(j, ak_member(j, requirement, "min_version"), version,
@@ -67,7 +72,8 @@ int ak_requirement_matches(const ak_json *j, int requirement,
     if (!*version)
         return revision == 0;
     cmp = ak_version_compare(p->version, version);
-    return cmp == 1 || (cmp == 0 && p->revision >= revision);
+    return cmp == 1 || (cmp == 0 && p->revision >= revision) ||
+           (by_name && cmp == 2);
 }
 static int relations(const apkg_package *p, const char *family) {
     return ak_member(
@@ -172,18 +178,8 @@ static int solve(solver *s, unsigned depth) {
                                     !strcmp(s->pool[y]->name,
                                             s->pool[x]->name)) {
                                     if (s->explicit[y] ||
-                                        strcmp(s->pool[y]->authority,
-                                               s->pool[x]->authority)) {
-                                        allowed = 0;
-                                        break;
-                                    }
-                                    int cmp =
-                                        ak_version_compare(s->pool[y]->version,
-                                                           s->pool[x]->version);
-                                    if (cmp != -1 &&
-                                        !(cmp == 0 &&
-                                          s->pool[x]->revision >
-                                              s->pool[y]->revision)) {
+                                        !ak_supersedes(s->pool[y],
+                                                       s->pool[x])) {
                                         allowed = 0;
                                         break;
                                     }
@@ -274,18 +270,15 @@ apkg_status ak_resolve_metadata(apkg_ctx *c, const apkg_snapshot *snapshot,
         for (k = 0; k < i; k++)
             if (s.selected[k] && !strcmp(s.pool[k]->name, s.pool[i]->name)) {
                 if (s.explicit[k] ||
-                    strcmp(s.pool[k]->authority, s.pool[i]->authority)) {
+                    (strcmp(s.pool[k]->authority, s.pool[i]->authority) &&
+                     !ak_package_unsigned(s.pool[k]))) {
                     code = APKG_CONFLICT;
                     goto done;
                 }
-                if (strcmp(s.pool[k]->raw, s.pool[i]->raw)) {
-                    int cmp = ak_version_compare(s.pool[k]->version,
-                                                 s.pool[i]->version);
-                    if (cmp != -1 && !(cmp == 0 && s.pool[i]->revision >
-                                                       s.pool[k]->revision)) {
-                        code = APKG_POLICY;
-                        goto done;
-                    }
+                if (strcmp(s.pool[k]->raw, s.pool[i]->raw) &&
+                    !ak_supersedes(s.pool[k], s.pool[i])) {
+                    code = APKG_POLICY;
+                    goto done;
                 }
                 s.selected[k] = 0;
             }

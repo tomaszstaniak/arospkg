@@ -740,13 +740,10 @@ static apkg_status launch_folder(const apkg_snapshot *snapshot,
     code = apkg_snapshot_inspect(snapshot, index, &inspection, error);
     if (code)
         goto done;
-    const apkg_inspection_view *view = apkg_inspection_get(inspection);
-    int parsed = ak_json_parse(view->descriptor.data, view->descriptor.size,
-                               &descriptor);
-    if (parsed) {
-        code = parsed == -2 ? APKG_NOMEM : APKG_INVALID;
+    code = ak_entry_files(snapshot->records[index],
+                          strlen(snapshot->records[index]), &descriptor);
+    if (code)
         goto done;
-    }
     int body = ak_member(&descriptor, 0, "body");
     int files = ak_member(&descriptor, body, "files");
     if (files < 0 || descriptor.tokens[files].type != '[') {

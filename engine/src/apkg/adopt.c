@@ -109,8 +109,12 @@ void ak_entry_write(ak_buf *b, const apkg_package *p, const char *reason,
     ak_buf_add(b, "%s{", b->size > 1 ? "," : "");
     if (adoption)
         ak_buf_add(b, "\"adoption\":%s,", adoption);
-    ak_buf_add(b, "\"descriptor\":%s,\"reason\":\"%s\",\"signature\":%s}",
-               p->raw, reason, p->signature);
+    ak_buf_add(b, "\"descriptor\":%s,", p->raw);
+    char drawer[AK_PATH];
+    if (ak_drawer_kept(old, p, drawer))
+        ak_buf_add(b, "\"placement\":{\"drawer\":\"%s\"},", drawer);
+    ak_buf_add(b, "\"reason\":\"%s\",\"signature\":%s}", reason,
+               p->signature);
 }
 static apkg_status prepare_adoption(apkg_ctx *c, const apkg_snapshot *s,
                                     const apkg_package *package,

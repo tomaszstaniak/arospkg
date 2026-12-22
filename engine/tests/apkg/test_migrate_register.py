@@ -5,8 +5,8 @@ unsigned entries of the common engine.
 
 An unsigned entry has "signature": null, the reserved all-zero authority and
 adoption evidence from arospkg-v1. It is recognised by that form alone; it is
-never verified as a signature, never granted by a policy, never repaired and
-never replaced by a signed package of the same name."""
+never verified as a signature, never granted by a policy and never repaired;
+a newer signed package of the same name takes its place."""
 import json
 import os
 import re
@@ -160,8 +160,8 @@ class Registration(unittest.TestCase):
         result = confirmed('remove', self.copy, 'minilib')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def signed(self, name, version):
-        work = self.base / ('signed-' + name)
+    def signed(self, name, version, kind=''):
+        work = self.base / ('signed-' + kind + name)
         work.mkdir()
         drawer = work / 'Drawer'
         manifest = author_fixture(drawer, name=name, version=version, revision=1)
@@ -173,17 +173,20 @@ class Registration(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return package
 
-    def test_a_signed_package_of_the_same_name_does_not_replace_it(self):
+    def test_a_newer_signed_package_takes_the_place_of_the_unsigned_one(self):
         self.registered()
-        package = self.signed('mini', '9.0')
+        settings = (self.copy / 'mini/Mini.cfg').read_bytes()
+        older = self.signed('mini', '0.1')
         before = (self.copy / '.apkg/state').read_bytes()
-        for command in ('upgrade', 'install'):
-            result = confirmed(command, self.copy, package)
-            self.assertIn(result.returncode, (12, 14), command + result.stdout + result.stderr)
-            self.assertEqual((self.copy / '.apkg/state').read_bytes(), before)
-        result = run('upgrade', self.copy, package)
-        self.assertEqual(result.returncode, 12, result.stderr)
-        self.assertIn('has no signature', result.stderr)
+        self.assertNotEqual(confirmed('upgrade', self.copy, older).returncode, 0)
+        self.assertEqual((self.copy / '.apkg/state').read_bytes(), before)
+        package = self.signed('mini', '9.0', 'newer')
+        result = confirmed('upgrade', self.copy, package)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        row = [r for r in self.state()['body']['installed'] if r['descriptor']['body']['name'] == 'mini'][0]
+        self.assertEqual(row['descriptor']['body']['version'], '9.0')
+        self.assertEqual((self.copy / 'mini/Mini.cfg').read_bytes(), settings)
+        self.assertTrue((self.copy / 'mini/notes.txt').exists())
 
     def test_no_policy_grants_the_reserved_authority(self):
         self.copied(initialize=False)

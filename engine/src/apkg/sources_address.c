@@ -550,6 +550,47 @@ apkg_status apkg_client_source_add_address(const char *root, const char *address
                                   observer, out, e);
 }
 
+void ak_running_target(char out[64]) { running_target(out); }
+apkg_status ak_root_setup(const char *root, const char *target, const void *policy, size_t size,
+                          apkg_confirm_fn confirm, void *user, const apkg_observer *observer,
+                          apkg_error **e) {
+    apkg_open_options o = {0};
+    apkg_ctx *c = NULL;
+    apkg_snapshot *s = NULL;
+    apkg_plan *p = NULL;
+    apkg_approval *a = NULL;
+    apkg_result *done = NULL;
+    char *shown = NULL;
+    apkg_status code;
+    o.contract_version = APKG_CONTRACT_VERSION;
+    o.struct_size = sizeof o;
+    o.mode = APKG_WRITE;
+    o.root = (apkg_text){root, strlen(root)};
+    code = apkg_open(&o, &c, e);
+    if (!code)
+        code = apkg_snapshot_read(c, &s, e);
+    if (!code) {
+        apkg_text t = {target, strlen(target)};
+        apkg_bytes seed = {policy, size};
+        code = apkg_plan_initialize(c, s, t, seed, &p, e);
+    }
+    if (!code)
+        code = apkg_plan_format(p, &shown);
+    if (!code && !confirm(user, p, shown))
+        code = APKG_CANCELLED;
+    if (!code)
+        code = apkg_plan_approve(c, p, &apkg_plan_get(p)->plan_digest, &a, e);
+    if (!code)
+        code = apkg_execute(c, p, a, observer, &done, e);
+    apkg_result_free(done);
+    apkg_client_text_free(shown);
+    apkg_approval_free(a);
+    apkg_plan_free(p);
+    apkg_snapshot_free(s);
+    apkg_close(c);
+    return code;
+}
+
 apkg_status apkg_client_packages_setup(const char *root, const char *target,
                                        const char *policy_file, const char *address,
                                        apkg_confirm_fn confirm, void *user,
@@ -583,53 +624,19 @@ apkg_status apkg_client_packages_setup(const char *root, const char *target,
                        "them. Nothing was changed",
                        r.diagnostic[0] ? r.diagnostic : root);
     case APKG_ROOT_ABSENT: {
-        apkg_open_options o = {0};
-        apkg_ctx *c = NULL;
-        apkg_snapshot *s = NULL;
-        apkg_plan *p = NULL;
-        apkg_approval *a = NULL;
-        apkg_result *done = NULL;
         unsigned char *policy = NULL;
         size_t size = 0;
-        char *shown = NULL;
         if (!target || !*target) {
             running_target(own);
             target = own;
         }
         if (!*target)
             return ak_fail(e, APKG_INVALID, "name the drawer's platform (--target)", root);
-        if (!policy_file || !*policy_file)
-            return ak_fail(e, APKG_INVALID,
-                           "the trust policy of AROS Packages is needed to set up the drawer",
-                           root);
-        if (ak_read(policy_file, &policy, &size, AK_MAX))
+        /* Without a file: the policy this program was built with. */
+        if (policy_file && *policy_file && ak_read(policy_file, &policy, &size, AK_MAX))
             return ak_fail(e, APKG_IO, "the trust policy cannot be read", policy_file);
-        o.contract_version = APKG_CONTRACT_VERSION;
-        o.struct_size = sizeof o;
-        o.mode = APKG_WRITE;
-        o.root = (apkg_text){root, strlen(root)};
-        code = apkg_open(&o, &c, e);
-        if (!code)
-            code = apkg_snapshot_read(c, &s, e);
-        if (!code) {
-            apkg_text t = {target, strlen(target)};
-            apkg_bytes seed = {policy, size};
-            code = apkg_plan_initialize(c, s, t, seed, &p, e);
-        }
-        if (!code)
-            code = apkg_plan_format(p, &shown);
-        if (!code && !confirm(user, p, shown))
-            code = APKG_CANCELLED;
-        if (!code)
-            code = apkg_plan_approve(c, p, &apkg_plan_get(p)->plan_digest, &a, e);
-        if (!code)
-            code = apkg_execute(c, p, a, observer, &done, e);
-        apkg_result_free(done);
-        apkg_client_text_free(shown);
-        apkg_approval_free(a);
-        apkg_plan_free(p);
-        apkg_snapshot_free(s);
-        apkg_close(c);
+        code = ak_root_setup(root, target, policy ? (const char *)policy : ak_packages_policy,
+                             policy ? size : strlen(ak_packages_policy), confirm, user, observer, e);
         free(policy);
         if (code)
             return code;

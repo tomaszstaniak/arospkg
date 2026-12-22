@@ -116,7 +116,7 @@ int ak_package_system(const apkg_package *p) {
 int ak_placement_valid(const ak_json *j, int token) {
     char path[AK_PATH], previous[AK_PATH] = "";
     int array;
-    if (token < 0)
+    if (token < 0 || ak_drawer_valid(j, token))
         return 1;
     if (!ak_fields(j, token, (const char *const[]){"directories"}, 1))
         return 0;

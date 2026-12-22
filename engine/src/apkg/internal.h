@@ -480,6 +480,7 @@ int ak_policy_valid(const ak_json *);
 struct apkg_package {
     char *raw, *signature, *name, *version, *authority, *target, *origin;
     char *adoption; /* operator ownership evidence, never publisher metadata */
+    char *drawer; /* the archive's drawer its files are taken from (drawer.c) */
     size_t raw_size;
     uint64_t revision;
     ak_json json;
@@ -496,6 +497,23 @@ int ak_unsigned_entry_valid(const ak_json *, int);
 int ak_package_unsigned(const apkg_package *);
 apkg_status ak_unsigned_package(apkg_ctx *, apkg_bytes, apkg_package **);
 int ak_adoption_protected(const ak_json *, const char *);
+/* Packages kept where arospkg 0.8 put them (drawer.c). */
+int ak_drawer_only(const ak_json *descriptor, char[AK_PATH]);
+int ak_drawer_kept(const apkg_package *old, const apkg_package *nw,
+                   char[AK_PATH]);
+int ak_drawer_valid(const ak_json *, int placement);
+apkg_status ak_drawer_apply(apkg_package *, const char *drawer);
+apkg_status ak_entry_files(const char *record, size_t, ak_json *);
+int ak_supersedes(const apkg_package *old, const apkg_package *nw);
+/* The trust policy of AROS Packages, compiled in (packages_policy.c). */
+extern const char ak_packages_policy[];
+void ak_running_target(char out[64]);
+/* Set up an absent root: identity, target and trust policy, no source. */
+apkg_status ak_root_setup(const char *root, const char *target,
+                          const void *policy, size_t size,
+                          int (*confirm)(void *, const apkg_plan *,
+                                         const char *),
+                          void *, const apkg_observer *, apkg_error **);
 void ak_entry_write(ak_buf *, const apkg_package *, const char *,
                     const apkg_package *);
 struct apkg_plan {

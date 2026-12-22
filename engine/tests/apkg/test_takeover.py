@@ -1,0 +1,170 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Tomasz Staniak
+"""apkg migrate takeover: a root of arospkg 0.8 goes on where it is. Nothing
+is moved or downloaded; a later update brings the signed build to the same
+place, and the user's files stay."""
+import json
+import re
+import subprocess
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from support import *
+import test_client as clients
+from test_http_channel import serve
+from test_channel import CHANNEL
+from test_migrate_move import TARGET_V11, legacy, tree
+from test_source_address import repository
+from test_sources import Sources, cli, policy_two
+
+
+class Takeover(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.d = d = Path(self.tmp.name).resolve()
+        self.s = Sources(d)
+        self.repo = d / 'repo'
+        self.s.main = self.repo / TARGET_V11
+        self.root = d / 'Packages'
+        self.policy = d / 'policy.json'
+        self.policy.write_bytes(policy_two())
+        self.s.offer(self.s.main, 'same', '1.0', b'same 1.0')
+        self.s.offer(self.s.main, 'newer', '2.0', b'newer 2.0')
+        repository(self.repo, {TARGET_V11: CHANNEL})
+        legacy(self.root, 'same', '1.0', {'program': b'same 1.0', '.hidden': b'hidden'}, revision=3)
+        legacy(self.root, 'newer', '1.0', {'program': b'newer 1.0', '.hidden': b'hidden', 'gone': b'gone'})
+        legacy(self.root, 'local', '02/2024', {'tool': b'tool', 'doc/read': b'read'}, depends=['same >= 1.0', 'newer'])
+        legacy(self.root, 'arospkg', '0.8.8', {'PkgManager': b'client'})
+        (self.root / 'same.info').write_bytes(b'my icon')
+        (self.root / 'newer/scores').write_bytes(b'100')
+        (self.root / 'newer/.hidden').write_bytes(b'my setting')
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def programs(self):
+        return {k: v for k, v in tree(self.root).items()
+                if k.split('/')[0] not in ('db', '.apkg', '.apkg-legacy')}
+
+    def take(self):
+        return cli('migrate', 'takeover', self.root, '--target', TARGET_V11)
+
+    def installed(self):
+        listed = json.loads((self.root / '.apkg/state').read_bytes())
+        return {p['descriptor']['body']['name']: p for p in listed['body']['installed']}
+
+    def ok(self, result):
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result
+
+    def test_everything_stays_where_it_is(self):
+        before, registry = self.programs(), tree(self.root / 'db')
+        out = self.ok(self.take()).stdout
+        self.assertEqual(sorted(out.split('\n')), ['', 'kept local', 'kept newer', 'kept same'])
+        self.assertEqual(self.programs(), before)
+        self.assertEqual(tree(self.root / '.apkg-legacy/db'), registry)
+        self.assertFalse((self.root / '.apkg-legacy/takeover').exists())
+        have = self.installed()
+        self.assertEqual(sorted(have), ['local', 'newer', 'same'])
+        self.assertEqual(have['local']['descriptor']['body']['version'], '02-2024')
+        self.assertEqual(self.ok(self.take()).stdout, 'Nothing to take over.\n')
+
+    def confirmed(self, *args):
+        digest = re.search(r'--confirm ([0-9a-f]{64})', cli(*args).stderr).group(1)
+        return self.ok(cli(*args, '--confirm', digest))
+
+    def updated(self):
+        self.ok(self.take())
+        self.confirmed('policy', self.root, self.policy)
+        return serve(self.repo)
+
+    def test_update_brings_the_signed_build_to_the_same_place(self):
+        with self.updated() as (url, _):
+            self.ok(cli('source-add', self.root, 'main', f'{url}/{TARGET_V11}', CHANNEL, '--yes'))
+            self.ok(cli('source-refresh', self.root))
+            states = {n: cli('source-search', self.root, n).stdout for n in ('same', 'newer')}
+            self.assertIn('current', states['same'])
+            self.assertIn('upgrade', states['newer'])
+            self.ok(cli('source-install', self.root, 'newer', '--yes'))
+            self.ok(cli('source-refresh', self.root))
+            self.assertIn('current', cli('source-search', self.root, 'newer').stdout)
+            # A later build comes to the same place too.
+            self.s.offer(self.s.main, 'newer', '3.0', b'newer 3.0')
+            self.ok(cli('source-refresh', self.root))
+            self.ok(cli('source-install', self.root, 'newer', '--yes'))
+        d = self.root / 'newer'
+        self.assertEqual((d / 'program').read_bytes(), b'newer 3.0')
+        self.assertEqual((d / '.hidden').read_bytes(), b'my setting')
+        self.assertEqual((d / 'scores').read_bytes(), b'100')
+        self.assertFalse((d / 'gone').exists())
+        self.assertFalse((d / 'Drawer').exists())
+        entry = self.installed()['newer']
+        self.assertIsNotNone(entry['signature'])
+        self.assertEqual(entry['placement'], {'drawer': 'Drawer'})
+        check = self.ok(cli('verify', self.root, 'newer')).stdout
+        self.assertIn('Signature: verified', check)
+        self.assertIn('ok program\n', check)
+        # Rolling back returns the build before, still in its place.
+        self.confirmed('rollback-last', self.root, 'newer')
+        self.assertEqual((d / 'program').read_bytes(), b'newer 2.0')
+        self.ok(cli('remove', self.root, 'local', '--yes'))
+        self.ok(cli('remove', self.root, 'newer', '--yes'))
+        self.assertEqual(sorted(p.name for p in d.iterdir()), ['.hidden', 'scores'])
+
+    def test_one_bad_package_does_not_stop_the_others(self):
+        (self.root / 'db/installed/newer.json').write_text('{')
+        out = self.ok(self.take()).stdout
+        self.assertIn('left newer the retained record is not readable JSON', out)
+        self.assertEqual(sorted(self.installed()), ['local', 'same'])
+        self.assertTrue((self.root / 'newer/program').exists())
+
+    def test_no_installed_package_and_no_root(self):
+        for p in (self.root / 'db/installed').iterdir():
+            p.unlink()
+        self.ok(self.take())
+        self.assertEqual(self.installed(), {})
+        self.ok(cli('migrate', 'takeover', self.d / 'none', '--target', TARGET_V11))
+
+    def test_an_operation_of_the_old_client_is_respected(self):
+        before = tree(self.root)
+        for name, code in (('db/lock.owner', 7), ('db/transactions/t1', 9)):
+            p = self.root / name
+            p.parent.mkdir(exist_ok=True)
+            p.write_bytes(b'x')
+            self.assertEqual(self.take().returncode, code)
+            p.unlink()
+        (self.root / 'db/transactions').rmdir()
+        self.assertEqual(tree(self.root), before)
+
+    def test_back_returns_the_old_registry(self):
+        before = tree(self.root)
+        self.ok(self.take())
+        self.ok(cli('migrate', 'back', self.root))
+        now = {k: v for k, v in tree(self.root).items() if not k.startswith('.apkg-legacy')}
+        self.assertEqual(now, before)
+        self.ok(self.take())
+        self.assertEqual(sorted(self.installed()), ['local', 'newer', 'same'])
+
+    def test_a_killed_takeover_is_finished_by_the_next_call(self):
+        before = self.programs()
+        delay, kills = 0.002, 0
+        while True:
+            run = subprocess.Popen([str(clients.CLI), 'migrate', 'takeover', str(self.root), '--target', TARGET_V11],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            time.sleep(delay)
+            if run.poll() is None:
+                run.kill()
+                kills += 1
+            err = run.communicate()[1]
+            self.assertEqual(self.programs(), before)
+            if run.returncode >= 0:
+                self.assertEqual(run.returncode, 0, err)
+                break
+            delay *= 1.15
+        self.assertGreater(kills, 0)
+        self.assertEqual(sorted(self.installed()), ['local', 'newer', 'same'])
+
+
+if __name__ == '__main__':
+    unittest.main()
