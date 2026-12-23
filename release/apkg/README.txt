@@ -74,21 +74,39 @@ Using apkg in a Shell
   apkg install eza       install it
   apkg list              installed programs
   apkg upgrade --all     install all updates
+  apkg rollback eza      return it to the version before the update
   apkg remove eza        remove a program
+  apkg --help            all commands
 
 Applications go into their own drawers in SYS:Packages. PkgManager does the
 same from its window: Install, Update, Update all, Remove.
+
+To have a program elsewhere, for example on Work:, name the drawer when you
+install it, or make a rule:
+
+  apkg install wordcraft --to Work:Text
+  apkg place --category office Work:Office
+
+In PkgManager: Package > Install in... and Settings > Install locations...
 
 
 Updating apkg and PkgManager
 ----------------------------
 
-Unpack the newer archive and run its Install, as above. Your applications,
-their settings and the software sources are kept.
+In a Shell: apkg self-update. In PkgManager: Project > About... > Update apkg.
+Both are updated together. Or unpack the newer archive and run its Install,
+as above. Your applications, their settings and the software sources are
+kept.
 
-On a system managed by apkg, apkg is part of the system. It is updated
-with the system (from a newer boot ISO, or from the system's update
-source), not with this archive.
+On a system managed by apkg, C:apkg is part of the system and is updated with
+it (from a newer boot ISO, or from the system's update source). To have a newer
+one before that, install it like a program: apkg install apkg. The system's
+apkg and PkgManager then start the newer one, until the system brings one that
+is newer still.
+
+If the self-update of arospkg 0.8 replaced a C:apkg that belongs to the
+system, PkgManager offers to put it back. In a Shell:
+apkg self-update --repair
 
 
 Coming from arospkg 0.8

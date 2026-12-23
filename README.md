@@ -178,8 +178,17 @@ to systems that apkg manages: snapshots that come with apkg set up, and
 distributions built with the AROS Distribution Kit. The details, also
 without a network: [using a snapshot](https://github.com/tomaszstaniak/aros-snapshots/blob/main/docs/using-a-snapshot.md#updating-the-system).
 
-On a system that apkg does not manage, update AROS as before and run the
-Install of a newer apkg archive to update apkg and PkgManager.
+On a system that apkg does not manage, update AROS as before.
+
+## Update apkg and PkgManager
+
+Type `apkg self-update` in a Shell, or open **About...** in PkgManager and choose
+**Update apkg**. Both programs are updated together.
+
+Where the system brought apkg, `C:apkg` belongs to the system and changes only
+with it. To have a newer apkg before the next system update, install it like
+any other program: `apkg install apkg`. The system's apkg and PkgManager then
+start the newer one, until the system brings one that is newer still.
 
 ## If something fails
 
