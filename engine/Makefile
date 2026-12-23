@@ -19,7 +19,7 @@ VERFLAGS  = -DPKG_VERSION_PATCH='"$(PATCH)"' -DPKG_BUILD='"$(BUILD)"' -DPKG_BUIL
 include sources.mk
 HDR  = $(wildcard include/*.h) $(wildcard src/*.h)
 
-UNITS = test_args test_activity test_container test_sha256 test_manifest test_ed25519 test_image test_ameta test_target test_application
+UNITS = test_args test_activity test_container test_sha256 test_manifest test_ed25519 test_ed25519_forms test_image test_ameta test_target test_application
 
 .PHONY: all print-sources check-symbols check-cross test test-run test-ubsan check-portability check-m68k check-image check check-aros clean install aros-channel
 
