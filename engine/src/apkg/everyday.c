@@ -585,6 +585,10 @@ apkg_status ak_day_read(const char *root, unsigned want, ak_day *d, apkg_error *
         loose_free(&x);
     } else if (pending)
         code = ak_fail(e, APKG_RECOVERY_REQUIRED, "an operation on this drawer did not finish; recover it first", root);
+    else if (!d->absent && ak_legacy_db(root) == 1)
+        code = ak_fail(e, APKG_CONFLICT,
+                       "arospkg 0.8 was used in this drawer again after its applications were imported, and keeps records of its own there; "
+                       "with that older apkg, remove what it installed, then replace it with this one", root);
     else if (!d->absent)
         code = ak_fail(e, APKG_POLICY, "this drawer cannot be read as an apkg root", root);
     if (!code && d->nrecords > 1)

@@ -60,6 +60,9 @@ void view_ask(pkg_ctx *, view_more, void *user);
 int view_legacy(const pkg_ctx *);
 /* 1 when an operation has to be recovered before anything can be read. */
 int view_unreadable(const pkg_ctx *);
+/* 0 when install, upgrade, remove or rollback of `id` (NULL: upgrade --all)
+ * is already known to change nothing: a root of 0.8 is not imported for it. */
+int view_would_change(pkg_ctx *, const char *index_path, const char *op, const char *id);
 /* What the engine makes of the offer: "upgrade", "current", ... or "". */
 const char *view_state(const pkg_ctx *, const char *id);
 void view_reload(pkg_ctx *);

@@ -2716,7 +2716,7 @@ static apkg_status mv_undo(mover *v, const char *typed) {
             printf("The new drawer, not put in place yet, stays in %s.\n",
                    v->next);
     } else {
-        if (!mv_has(m->source, ".apkg/state") || mv_has(m->source, "db"))
+        if (!mv_has(m->source, ".apkg/state") || ak_legacy_db(m->source))
             return refuse(m, APKG_POLICY,
                           "this drawer is not one that was moved", m->source);
         do {
@@ -2924,22 +2924,9 @@ static apkg_status tk_register(mg *m, const char *root, const ak_buf *rows,
  * registry. One that names no package and holds no work under way is set
  * aside. 1 done, 0 it holds something, -1 it could not be moved. */
 static int tk_empty_away(const char *root) {
-    static const char *const lists[] = {"db/installed", "db/transactions"};
-    static const char *const work[] = {"db/lock.owner", "db/replace.json"};
-    char path[AK_PATH], leaf[64], db[AK_PATH], **names;
-    size_t n;
-    for (int i = 0; i < 2; i++) {
-        names = NULL;
-        n = 0;
-        if (ak_path(path, root, lists[i]))
-            return -1;
-        apkg_status code = names_read(path, &names, &n);
-        names_free(names, n);
-        if ((code && code != APKG_NOT_FOUND) || n)
-            return 0;
-        if (ak_path(path, root, work[i]) || ak_exists(path))
-            return 0;
-    }
+    char path[AK_PATH], leaf[64], db[AK_PATH];
+    if (ak_legacy_db(root) || ak_path(path, root, "db/lock.owner") || ak_exists(path))
+        return 0;
     if (ak_path(db, root, "db"))
         return -1;
     for (unsigned i = 1; i < 1000; i++) {

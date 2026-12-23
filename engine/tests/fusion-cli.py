@@ -63,7 +63,7 @@ def serve(folder):
 def main():
  with tempfile.TemporaryDirectory(prefix='fusion-default-') as temporary:
   temp=Path(temporary);env=os.environ.copy();env['XDG_CONFIG_HOME']=str(temp/'unused config');env['PKG_ROOT']=str(temp/'unused legacy root');env['PKG_CHANNEL']=str(temp/'unused legacy channel')
-  check('common engine' in invoke([APKG,'--version','--details'],env),'default executable identifies common backend');check('channel-install' in invoke([APKG,'--help'],env),'default help exposes common channel workflow');check(APKG.read_bytes()==(HERE/'build/apkg-core').read_bytes(),'development alias is identical to default product')
+  check('common engine' in invoke([APKG,'--version','--details'],env),'default executable identifies common backend');check('channel-install' in invoke([APKG,'--help-all'],env),'full help exposes common channel workflow');check(APKG.read_bytes()==(HERE/'build/apkg-core').read_bytes(),'development alias is identical to default product')
   author=temp/'author.key';channel_key=temp/'channel.key';author_public=json.loads(invoke([APKG,'keygen',author],env))['public_key'];channel_public=json.loads(invoke([APKG,'keygen',channel_key],env))['public_key'];check(author.stat().st_mode&0o777==0o600,'private author key permissions')
   policy={'body':{'authorities':[{'id':AUTH,'keys':[{'algorithm':'ed25519','public_key':author_public}]}],'channels':[{'id':CHANNEL,'keys':[{'algorithm':'ed25519','public_key':channel_public}]}]},'format':'apkg-json-1','requires':[],'schema':'1','type':'policy'};policy_file=temp/'policy.json';policy_file.write_text(json.dumps(policy,sort_keys=True,separators=(',',':')))
   # Initialization's random identity is held with its plan in one process.

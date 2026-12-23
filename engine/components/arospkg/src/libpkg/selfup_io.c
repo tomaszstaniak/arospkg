@@ -135,6 +135,8 @@ static int same_target(const char *file, char *why, size_t wn)
     return 0;
 }
 
+static pkg_status su_lock(pkg_err *e);
+static void su_unlock(void);
 static void file_facts(su_file *f)
 {
     size_t len;
@@ -488,6 +490,62 @@ pkg_status su_locate(const char *started, int started_is_apkg, const char *root,
     in->self.role = started_is_apkg ? SU_APKG : SU_PKGMANAGER;
     su_owners(in);
     return PKG_OK;
+}
+
+int su_system_copies(int apply, char *text, size_t size, int *doubt)
+{
+    char *js;
+    js_tok *t = NULL;
+    int n, arr, el, hits = 0;
+    size_t used = 0;
+    pkg_err le;
+    text[0] = 0;
+    *doubt = 0;
+    memset(&le, 0, sizeof le);
+    if (apply && su_lock(&le) != PKG_OK) {
+        snprintf(text, size, "%s\n", le.summary);
+        *doubt = 1;
+        return 0;
+    }
+    js = record_text();
+    n = js ? js_parse_alloc(js, strlen(js), &t, 4096) : 0;
+    arr = n > 0 ? js_member(js, t, n, 0, "copies") : -1;
+    for (el = arr >= 0 ? js_child(t, n, arr) : -1; el >= 0; el = js_sibling(t, n, el)) {
+        char p[PKG_MAXPATH] = "", d[PKG_MAXPATH] = "", mine[PKG_MAXPATH], *said = NULL;
+        const char *given = mine;
+        apkg_error *err = NULL;
+        apkg_file_owner o;
+        apkg_status s;
+        const char *one = p;
+        su_jstr(js, t, js_member(js, t, n, el, "path"), p, sizeof p);
+        su_jstr(js, t, js_member(js, t, n, el, "drawer"), d, sizeof d);
+        /* Only a copy tied to a drawer was replaced by an update. */
+        if (!p[0] || !d[0]) continue;
+        if (apkg_client_owners(&one, 1, &o, NULL) != APKG_OK || !o.system) continue;
+        u_join(mine, sizeof mine, d, "apkg");
+        s = apkg_client_program_restore(p, &given, 1, apply, &said, &err);
+        if (s != APKG_OK) {
+            const apkg_error_view *v = err ? apkg_error_get(err) : NULL;
+            (*doubt)++;
+            if (used < size)
+                used += (size_t)snprintf(text + used, size - used, "%s is a file of the system package %s and was left as it is: %.*s (%.*s).\n",
+                                         p, o.package, v ? (int)v->message.size : 0, v ? v->message.data : "",
+                                         v ? (int)v->subject.size : 0, v ? v->subject.data : "");
+        } else if (!strncmp(said, "replaced", 8) || !strncmp(said, "restored", 8)) {
+            hits++;
+            if (used < size)
+                used += (size_t)snprintf(text + used, size - used, apply
+                    ? "%s is again the file the system package %s installed. The newer apkg is %s.\n"
+                    : "%s belongs to the system package %s, and an update by arospkg 0.8 replaced it. The newer apkg is %s.\n",
+                    p, o.package, mine);
+        }
+        apkg_client_text_free(said);
+        apkg_error_free(err);
+    }
+    free(t);
+    free(js);
+    if (apply) su_unlock();
+    return hits;
 }
 
 int su_unrecorded_c_apkg(const su_install *in, char *path, size_t n, char *version, size_t vn)

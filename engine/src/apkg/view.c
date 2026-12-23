@@ -1006,12 +1006,12 @@ pkg_status pkg_install_plan_run(pkg_ctx *c, const char *index_path, pkg_install_
     }
     return st;
 }
-pkg_status pkg_upgrade(pkg_ctx *c, const char *index_path, const char *id, pkg_stop stop, pkg_err *e) {
+/* Why `id` has nothing to upgrade to, from what is known here. */
+static pkg_status upgrade_refused(pkg_ctx *c, const char *index_path, const char *id, pkg_err *e) {
     pkg_details *d = malloc(sizeof *d);
     char why[240];
     const char *state;
     pkg_status st = PKG_OK;
-    (void)stop;
     if (!d)
         return pkg_fail(e, PKG_E_NOMEM, "out of memory", "", id);
     if (!recorded(c, id, NULL))
@@ -1031,10 +1031,18 @@ pkg_status pkg_upgrade(pkg_ctx *c, const char *index_path, const char *id, pkg_s
         st = pkg_fail(e, PKG_E_CONFLICT, "nothing to upgrade to", why, id);
     }
     free(d);
+    return st;
+}
+pkg_status pkg_upgrade(pkg_ctx *c, const char *index_path, const char *id, pkg_stop stop, pkg_err *e) {
+    pkg_status st = upgrade_refused(c, index_path, id, e);
+    (void)stop;
     return st == PKG_OK ? change(c, index_path, id, APKG_CLIENT_SOURCE_INSTALL, NULL, e) : st;
 }
 pkg_status pkg_rollback(pkg_ctx *c, const char *id, pkg_stop stop, pkg_err *e) {
+    char why[240];
     (void)stop;
+    if (V(c)->day.legacy && !pkg_can_rollback(c, id, why, sizeof why))
+        return pkg_fail(e, PKG_E_NOT_FOUND, "nothing to roll back to", why, id);
     return change(c, NULL, id, APKG_CLIENT_ROLLBACK_LAST, NULL, e);
 }
 int pkg_can_rollback(pkg_ctx *c, const char *id, char *why, size_t n) {
@@ -1394,8 +1402,8 @@ pkg_status pkg_dry_run(pkg_ctx *c, const char *index_path, const char *op, const
                     rep_add(&r, "plan incomplete: which files change is known from the archive; --fetch may download it\n");
             }
         } else if (V(c)->day.legacy)
-            rep_add(&r, pkg_can_rollback(c, id, why, sizeof why) ? "%s %s: possible after the import (apkg import)\n"
-                                                                 : "%s %s: not possible\n", op, id);
+            rep_add(&r, pkg_can_rollback(c, id, why, sizeof why) ? "roll back %s: possible after the import (apkg import)\n"
+                                                                 : "roll back %s: not possible -- %s\n", id, why);
         else
             st = engine_plan(c, id, APKG_CLIENT_ROLLBACK_LAST, "roll back", have, &r, e);
     }
@@ -1404,8 +1412,33 @@ pkg_status pkg_dry_run(pkg_ctx *c, const char *index_path, const char *op, const
         free(r.p);
         return st;
     }
+    rep_add(&r, "dry run: nothing was changed\n");
     *report = r.p;
     return r.p ? PKG_OK : pkg_fail(e, PKG_E_NOMEM, "out of memory", "", id);
+}
+
+int view_would_change(pkg_ctx *c, const char *index_path, const char *op, const char *id) {
+    char why[240];
+    pkg_err e;
+    memset(&e, 0, sizeof e);
+    if (!id) {
+        pkg_updates u;
+        if (pkg_updates_get(c, index_path, 0, &u, &e) != PKG_OK)
+            return 0;
+        int n = u.ready;
+        pkg_updates_free(&u);
+        return n > 0;
+    }
+    if (!strcmp(op, "remove"))
+        return recorded(c, id, NULL) != NULL;
+    if (!strcmp(op, "rollback"))
+        return pkg_can_rollback(c, id, why, sizeof why);
+    if (!strcmp(op, "upgrade"))
+        return upgrade_refused(c, index_path, id, &e) == PKG_OK;
+    pkg_install_plan *pl = calloc(1, sizeof *pl);
+    int ok = pl && pkg_plan_install(c, index_path, id, pl, &e) == PKG_OK && pl->ok;
+    free(pl);
+    return ok;
 }
 
 /* ---- doctor and the lock --------------------------------------------------------- */

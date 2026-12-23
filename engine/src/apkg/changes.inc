@@ -121,7 +121,7 @@ static int changes_validate(apkg_ctx *c, const ak_json *plan, int *array) {
                                          "before", "changes",    "generation",
                                          "kind",   "new_state",  "root_path"};
     char legacy[AK_PATH];
-    if (ak_path(legacy, c->root, "db") || ak_exists(legacy) != 0 ||
+    if (ak_legacy_db(c->root) != 0 ||
         ak_path(legacy, c->root, ".pkg") || ak_exists(legacy) != 0)
         return -1;
     if (!ak_fields_optional(plan, b, fields, 9,
@@ -331,7 +331,7 @@ static int changes_preflight(apkg_ctx *c, const apkg_plan *p, const ak_json *j,
     size_t i, index = 0;
     char txn[AK_PATH], state[AK_PATH];
     char legacy[AK_PATH];
-    if (ak_path(legacy, c->root, "db") || ak_exists(legacy) != 0 ||
+    if (ak_legacy_db(c->root) != 0 ||
         ak_path(legacy, c->root, ".pkg") || ak_exists(legacy) != 0)
         return -1;
     errno = 0;

@@ -118,6 +118,22 @@ def owners(files):
     return code, out, None
 
 
+lib.apkg_client_program_restore.argtypes = [C.c_char_p, C.POINTER(C.c_char_p), C.c_size_t, C.c_int,
+                                            C.POINTER(C.c_void_p), C.POINTER(C.c_void_p)]
+lib.apkg_client_text_free.argtypes = [C.c_void_p]
+
+
+def restore(file, given, apply=1):
+    """(status, first word of the answer)."""
+    names = (C.c_char_p * max(1, len(given)))(*[str(g).encode() for g in given])
+    text = C.c_void_p()
+    code = lib.apkg_client_program_restore(str(file).encode(), names, len(given), apply, C.byref(text), None)
+    word = C.string_at(text).decode().split('\t')[0] if text else None
+    if text:
+        lib.apkg_client_text_free(text)
+    return code, word
+
+
 def folder(path):
     return dict(path=path, type='directory')
 
@@ -575,6 +591,70 @@ class SystemPackages(unittest.TestCase):
             code, found, _ = owners([inner / 'free' / 'apkg', root / 'C/apkg'])
             self.assertEqual((code, found[0].package, found[1].package), (0, b'', b'aros-system'))
             lib.apkg_close(c)
+
+    def replaced(self, d):
+        """A system whose C/apkg ('one') the 0.8 self-update replaced by 'two'."""
+        root, c = system_root(d)
+        apply(self, c, system([folder('C'), payload('C/apkg', 'one')]))
+        lib.apkg_close(c)
+        home = Path(d) / 'home'
+        home.mkdir()
+        (home / 'apkg').write_text('two')
+        (root / 'C/apkg').rename(root / 'C/apkg.old')
+        (root / 'C/apkg').write_text('two')
+        return root / 'C/apkg', home / 'apkg'
+
+    def test_a_program_the_old_self_update_replaced_goes_back(self):
+        with tempfile.TemporaryDirectory() as d:
+            file, given = self.replaced(d)
+            left = lambda: {f.name: f.read_text() for f in file.parent.iterdir()}
+            before = left()
+            self.assertEqual(restore(file, [given], 0), (0, 'replaced'))
+            self.assertEqual(left(), before, 'asking changes nothing')
+            self.assertEqual(restore(file, [given]), (0, 'restored'))
+            self.assertEqual(left(), {'apkg': 'one'})
+            self.assertEqual(restore(file, [given]), (0, 'whole'))
+            self.assertEqual(restore(given, [given]), (0, 'free'))
+
+    def test_without_proof_nothing_is_restored(self):
+        def old(text):
+            return lambda f, g: (f.parent / 'apkg.old').write_text(text)
+        cases = {
+            'bad copy': old('damaged'),
+            'missing copy': lambda f, g: (f.parent / 'apkg.old').unlink(),
+            'somebody changed it later': lambda f, g: f.write_text('three'),
+            'the update cannot be shown': lambda f, g: g.unlink(),
+            'the update is another one': lambda f, g: g.write_text('four'),
+            'a foreign file in the way': lambda f, g: (f.parent / 'apkg.update').write_text('mine'),
+            'nothing but the copy': lambda f, g: f.unlink(),
+            'an unreadable record': lambda f, g: (f.parent.parent / '.apkg/state').write_bytes(b'no'),
+        }
+        for name, change in cases.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as d:
+                file, given = self.replaced(d)
+                change(file, given)
+                before = {f.name: f.read_text() for f in file.parent.iterdir()}
+                for apply_it in (0, 1):
+                    code, word = restore(file, [given], apply_it)
+                    self.assertNotEqual(code, 0)
+                    self.assertIsNone(word)
+                self.assertEqual({f.name: f.read_text() for f in file.parent.iterdir()}, before)
+
+    def test_a_restore_cut_anywhere_is_finished_by_the_next(self):
+        for point in (1401, 1402, 1403):
+            for action in (1, 2):
+                with self.subTest(point=point, action=action), tempfile.TemporaryDirectory() as d:
+                    file, given = self.replaced(d)
+                    pid = os.fork()
+                    if not pid:
+                        lib.apkg_test_fault(point, action)
+                        code, _ = restore(file, [given])
+                        os._exit(7 if code else 0)
+                    self.assertEqual(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), 99 if action == 2 else 7)
+                    code, word = restore(file, [given])
+                    self.assertEqual(code, 0)
+                    self.assertIn(word, ('restored', 'whole'))
+                    self.assertEqual({f.name: f.read_text() for f in file.parent.iterdir()}, {'apkg': 'one'})
 
     def test_owners_where_no_root_is_managed(self):
         """An ordinary AROS, and a drawer arospkg 0.8 still manages."""

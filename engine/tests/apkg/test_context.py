@@ -49,5 +49,5 @@ class Context(unittest.TestCase):
  def test_legacy_pending_and_mixed_database_fail_closed(self):
   with tempfile.TemporaryDirectory() as d:
    root=Path(d)/'legacy';(root/'db/transactions/pending').mkdir(parents=True);r,c=open_ctx(root,1);r,s=snapshot(c);self.assertEqual(r,0);v=lib.apkg_snapshot_root(s).contents;self.assertEqual((v.state,v.pending_count.value),(3,1));lib.apkg_snapshot_free(s);self.assertEqual(recover(c),(2,3));lib.apkg_close(c)
-   common=Path(d)/'common';state(common,policy=policy());(common/'db').mkdir();r,c=open_ctx(common,1);r,s=snapshot(c);self.assertEqual(r,0);self.assertEqual(lib.apkg_snapshot_root(s).contents.state,4);lib.apkg_snapshot_free(s);data=descriptor();self.assertEqual(package(c,data,sign(data))[0],17);lib.apkg_close(c)
+   common=Path(d)/'common';state(common,policy=policy());(common/'db/installed').mkdir(parents=True);(common/'db/installed/other.json').write_bytes(b'{}');r,c=open_ctx(common,1);r,s=snapshot(c);self.assertEqual(r,0);self.assertEqual(lib.apkg_snapshot_root(s).contents.state,4);lib.apkg_snapshot_free(s);data=descriptor();self.assertEqual(package(c,data,sign(data))[0],17);lib.apkg_close(c)
 if __name__=='__main__': unittest.main()

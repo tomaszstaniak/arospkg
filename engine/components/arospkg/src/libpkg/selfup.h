@@ -186,6 +186,13 @@ int   su_copies_lookup(const char *json, const char *path, char *drawer, size_t 
 /* The record with `path` set to `drawer`; caller frees. */
 char *su_copies_set(const char *json, const char *path, const char *drawer);
 
+/* A system's own apkg that the self-update of arospkg 0.8 replaced: every
+   copy the record ties to a drawer is asked about, and with `apply` put back
+   (apkg_client_program_restore, which proves all of it first). `text` gets
+   what is to be said, one sentence a line. Returns the number of files
+   concerned; *doubt counts those that differ and could not be proved. */
+int su_system_copies(int apply, char *text, size_t n, int *doubt);
+
 /* The journal. One file per entry: where, the sums before and after. */
 typedef struct {
     char path[PKG_MAXPATH];

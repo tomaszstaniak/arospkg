@@ -515,6 +515,15 @@ typedef struct {
 } apkg_file_owner;
 apkg_status apkg_client_owners(const char *const *file, size_t count,
                                apkg_file_owner *out, apkg_error **error);
+/* program_restore: FILE of a system package, replaced by the self-update of
+ * arospkg 0.8, goes back to what the package installed, from FILE.old. Only
+ * when everything is proved (src/apkg/program_restore.c); GIVEN are programs
+ * that update installed, for the proof that FILE is one of them. apply = 0
+ * only answers. Text "WORD<tab>FILE<tab>PACKAGE", where WORD is free (no
+ * package lists it), other (an application's), whole, replaced (apply puts
+ * it back) or restored. Any doubt is an error, and nothing was changed. */
+apkg_status apkg_client_program_restore(const char *file, const char *const *given, size_t count, int apply,
+                                        char **text, apkg_error **);
 /* Hash current declared paths against the installed signed descriptor.
  * Success means the diagnostic report completed; changed/missing/unknown are
  * report facts, never an implicit repair. Signature invalidity, unsupported

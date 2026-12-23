@@ -1096,7 +1096,9 @@ void apkg_classic_usage(void)
            "  self-update --check  Say what is installed and whether there is a newer one\n"
            "  self-update --drawer <dir>  Update this apkg with the installation in <dir>\n"
            "  self-update --apkg-only     Update this apkg on its own, without PkgManager\n"
-           "  self-update --recover       Finish or undo an update that was interrupted\n\n"
+           "  self-update --recover       Finish or undo an update that was interrupted\n"
+           "  self-update --repair        Give the system back its own apkg after an update\n"
+           "                              by arospkg 0.8 replaced it\n\n"
            "Options:\n"
            "  --root <dir>      Package directory (default: SYS:Packages)\n"
            "  --plain           Disable formatting and progress output\n"
@@ -1189,7 +1191,8 @@ int apkg_classic_wanted(int argc, char **argv)
         }
     }
     if (!command) return argc > 1;
-    if (!is_command(command)) return 0;
+    /* Only this syntax takes options before the command. */
+    if (!is_command(command)) return root && argv[1][0] == '-';
     if (root || !first || !strcmp(command, "assert-hash")) return 1;
     if (!strcmp(command, "run") && strpbrk(first, ":/")) {
         /* run DRAWER [ARGUMENTS] is the drawer of a program; run ROOT NAME
@@ -1589,7 +1592,20 @@ static int one(int argc, char **argv)
         return 0;
     }
 
-    if (!dry && changing && !index && (i = before_change(root, cmd))) return i;
+    if (!dry && changing && !index) {
+        /* 0.8's applications are imported for a change, not for the answer
+           that there is nothing to change. */
+        int needed = 1;
+        pkg_ctx *look = NULL;
+        pkg_err le;
+        memset(&le, 0, sizeof le);
+        if (ak_day_legacy(root) && (arg || all) && !(arg && !strcmp(arg, "arospkg"))
+            && pkg_open(root, PKG_OPEN_READ, &look, &le) == PKG_OK) {
+            needed = view_would_change(look, index, cmd, all ? NULL : arg);
+            pkg_close(look);
+        }
+        if (needed && (i = before_change(root, cmd))) return i;
+    }
     if (!strcmp(cmd, "update")) {
         /* While 0.8 manages the drawer this renews its catalogue and leaves
            its applications to it. */

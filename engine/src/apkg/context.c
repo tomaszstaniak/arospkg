@@ -486,6 +486,44 @@ static int legacy_pending(apkg_ctx *c, uint64_t *count) {
     }
     return closedir(dir);
 }
+/* Every start of arospkg 0.8 in a root makes db/ with empty drawers in it,
+ * also in a root of this engine: a copy of it left in C: is enough. Such a
+ * registry says nothing. 1: it names a package or holds work under way,
+ * 0: there is none, or an empty one, -1: it could not be read. */
+int ak_legacy_db(const char *root) {
+    static const char *const holds[] = {"db/installed", "db/transactions"};
+    char path[AK_PATH];
+    int there;
+    if (ak_path(path, root, "db") || (there = ak_exists(path)) < 0)
+        return -1;
+    if (!there)
+        return 0;
+    if (pkg_fs_path_is_link(path) != 0)
+        return 1;
+    if (ak_path(path, root, "db/replace.json") || (there = ak_exists(path)))
+        return there < 0 ? -1 : 1;
+    for (int i = 0; i < 2; i++) {
+        DIR *dir;
+        struct dirent *entry;
+        int found = 0, bad;
+        if (ak_path(path, root, holds[i]))
+            return -1;
+        if (!(dir = opendir(path))) {
+            if (errno == ENOENT)
+                continue;
+            return -1;
+        }
+        errno = 0;
+        while (!found && (entry = readdir(dir)))
+            found = strcmp(entry->d_name, ".") && strcmp(entry->d_name, "..");
+        bad = !found && errno;
+        if (closedir(dir) || bad)
+            return -1;
+        if (found)
+            return 1;
+    }
+    return 0;
+}
 apkg_status ak_snapshot(apkg_ctx *c, apkg_snapshot **out, apkg_error **err) {
     apkg_snapshot *s = NULL;
     unsigned char *raw = NULL, *again = NULL;
@@ -554,8 +592,7 @@ apkg_status ak_snapshot(apkg_ctx *c, apkg_snapshot **out, apkg_error **err) {
     {
         char legacy[AK_PATH];
         int a, d;
-        ak_path(legacy, c->root, "db");
-        a = ak_exists(legacy);
+        a = ak_legacy_db(c->root);
         ak_path(legacy, c->root, ".pkg");
         d = ak_exists(legacy);
         if (a < 0 || d < 0)

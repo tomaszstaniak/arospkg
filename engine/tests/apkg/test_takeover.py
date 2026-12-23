@@ -238,9 +238,14 @@ class Takeover(unittest.TestCase):
                 (self.root / 'db' / name).mkdir(parents=True)
         self.ok(self.take())
         started()
+        # The registry it made says nothing: reading and changing go on.
+        (self.root / 'db/index.json').write_bytes(b'{}')
+        listed = self.ok(cli('--root', self.root, 'list')).stdout.split()
+        self.assertEqual(sorted(listed), ['local', 'newer', 'same'])
+        self.ok(cli('--root', self.root, 'remove', 'local'))
         self.ok(self.take())
         self.assertFalse((self.root / 'db').exists())
-        self.assertEqual(sorted(self.installed()), ['local', 'newer', 'same'])
+        self.assertEqual(sorted(self.installed()), ['newer', 'same'])
         # The same before the takeover is finished.
         (self.root / '.apkg-legacy/takeover').write_bytes(b'1\n')
         started()
@@ -251,6 +256,9 @@ class Takeover(unittest.TestCase):
         (self.root / 'db/installed/other.json').write_bytes(b'{}')
         self.assertEqual(self.take().returncode, 14)
         self.assertTrue((self.root / 'db/installed/other.json').exists())
+        refused = cli('--root', self.root, 'list')
+        self.assertEqual(refused.returncode, 10)
+        self.assertIn('0.8 was used in this drawer again', ' '.join(refused.stdout.split()))
 
     def test_a_killed_takeover_is_finished_by_the_next_call(self):
         before = self.programs()

@@ -1146,7 +1146,7 @@ static int preconditions(apkg_ctx *c, const apkg_plan *p,
     errno = 0;
     if (!ak_physical(p->anchor, &p->binding))
         return 0;
-    if (ak_path(path, c->root, "db") || ak_exists(path) != 0 ||
+    if (ak_legacy_db(c->root) != 0 ||
         ak_path(path, c->root, ".pkg") || ak_exists(path) != 0)
         return 0;
     if (p->absent) {

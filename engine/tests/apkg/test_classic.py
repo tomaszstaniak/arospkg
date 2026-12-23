@@ -145,8 +145,7 @@ class BeforeImport(test_takeover.Takeover):
     def test_not_now_is_kept_and_can_be_taken_back(self):
         self.assertIn('apkg', self.run_('import', '--later'))
         before = everything(self.root)
-        for args in (['install', 'newer'], ['remove', 'same'], ['upgrade', '--all'], ['rollback', 'newer'],
-                     ['remove', 'same', '--yes']):
+        for args in (['remove', 'local'], ['remove', 'same'], ['remove', 'same', '--yes']):
             with self.subTest(args=args):
                 self.assertIn('import', self.run_(*args, code=5))
                 self.assertEqual(everything(self.root), before)
@@ -160,6 +159,14 @@ class BeforeImport(test_takeover.Takeover):
         self.assertEqual(sorted(self.run_('list').split()), ['local', 'newer', 'same'])
         self.assertIn('nothing to import', self.run_('import'))
         self.assertIn('Removed local', self.run_('remove', 'local'))
+
+    def test_nothing_to_change_imports_nothing(self):
+        before = everything(self.root)
+        for args, said in ((['remove', 'nosuch'], 'not installed'), (['rollback', 'same'], 'nothing to roll back to'),
+                           (['upgrade', 'nosuch'], 'not installed'), (['frobnicate'], 'unknown command')):
+            with self.subTest(args=args):
+                self.assertIn(said, self.run_(*args, code=5 if args[0] == 'frobnicate' else 10))
+                self.assertEqual(everything(self.root), before)
 
     def test_wrong_options_do_not_import(self):
         before = everything(self.root)

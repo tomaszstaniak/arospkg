@@ -4,6 +4,7 @@
 typedef struct {
     int check;              /* --check: report only */
     int recover;            /* --recover: settle an unfinished update only */
+    int repair;             /* --repair: a system's apkg that 0.8 replaced goes back */
     int protocol;           /* --protocol: say which hand-off this apkg reads */
     const char *drawer;     /* --drawer <d>; "" for --apkg-only; NULL for neither */
     const char *apply;      /* --apply <file>: finish what PkgManager staged */

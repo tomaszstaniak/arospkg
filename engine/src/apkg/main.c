@@ -474,6 +474,8 @@ static int apkg_main(int argc, char **argv) {
                 o.check = 1;
             else if (!strcmp(argv[i], "--recover"))
                 o.recover = 1;
+            else if (!strcmp(argv[i], "--repair"))
+                o.repair = 1;
             else if (!strcmp(argv[i], "--protocol"))
                 o.protocol = 1;
             else if (!strcmp(argv[i], "--apkg-only"))
@@ -487,7 +489,7 @@ static int apkg_main(int argc, char **argv) {
             else if (!strcmp(argv[i], "--self-update-from") && i + 1 < argc)
                 su_test_from(argv[++i]); /* tests */
             else {
-                fputs("Usage: apkg self-update [--check | --recover] [--drawer DRAWER | --apkg-only] [--root ROOT]\n", stderr);
+                fputs("Usage: apkg self-update [--check | --recover | --repair] [--drawer DRAWER | --apkg-only] [--root ROOT]\n", stderr);
                 return APKG_INVALID;
             }
         }

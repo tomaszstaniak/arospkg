@@ -175,6 +175,27 @@ static void stage_name(char *out, size_t n)
              (unsigned long)(IPTR)FindTask(NULL) ^ (unsigned long)time(NULL));
 }
 
+/* --repair, and the word about it that a check gives. */
+static int system_copies(int apply)
+{
+    char text[2400], *line, *next;
+    int doubt, hits = su_system_copies(apply, text, sizeof text, &doubt);
+    for (line = text; *line; line = next) {
+        next = strchr(line, '\n');
+        if (next) *next++ = 0; else next = line + strlen(line);
+        pr_text(line, 0);
+    }
+    if (!apply) {
+        if (hits) printf("To put the system's file back: apkg self-update --repair\n");
+        if (hits || doubt) putchar('\n');
+        return 0;
+    }
+    if (doubt) pr_text("Nothing was overwritten. The next update of the system can bring its own file back; "
+                       "apkg verify names the files that differ.", 0);
+    else if (!hits) printf("Nothing to repair: no apkg of the system was replaced by an update.\n");
+    return doubt ? 10 : 0;
+}
+
 int apkg_self_update(const char *current, const char *root, const su_opts *o)
 {
     char self[PKG_MAXPATH], buf[PKG_MAXPATH + 200], chosen_buf[PKG_MAXPATH], stage[PKG_MAXPATH];
@@ -196,6 +217,10 @@ int apkg_self_update(const char *current, const char *root, const su_opts *o)
         if (!su_journal_pending()) { printf("No recovery needed.\n"); return 0; }
         return recover_first();
     }
+    if (o->repair) {
+        if (su_journal_pending()) return fail("an earlier update was interrupted", "Finish it first: apkg self-update --recover");
+        return system_copies(1);
+    }
     if (!pkg_release_target())
         return fail("this build's CPU and ABI have no release archive",
                     "Update it by hand from https://github.com/tomaszstaniak/arospkg/releases");
@@ -205,6 +230,7 @@ int apkg_self_update(const char *current, const char *root, const su_opts *o)
     if (o->check) {
         if (su_journal_pending()) printf("An earlier update of apkg was interrupted. To finish or undo it: apkg self-update\n\n");
     } else if ((rc = recover_first()) != 0) return rc;
+    if (!su_journal_pending()) system_copies(0);
 
     if (su_locate(self, 1, root, chosen, &in, &w, &f, &e) != PKG_OK) return fail_e(&e);
     if (w.kind == SU_WHERE_BROKEN) return fail("cannot tell which installation this apkg belongs to", w.why);
