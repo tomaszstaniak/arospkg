@@ -57,6 +57,12 @@ being replaced. Temporary owner-write permission allows generated files inside
 a private copy of a read-only drawer; its original mode is restored before
 signing. Source bytes and modes remain untouched.
 
+File names are taken as the bytes they are; see
+[Payload paths](serialization.md#payload-paths). A `config` entry for a file
+whose name is not UTF-8 is written `{ encoding = "hex", value = "..." }`, with
+the bytes of its path. The builder says on standard error when a package has
+names beyond ASCII, because apkg before 1.1 refuses it.
+
 `apkg source-entry PATH` observes only one named file/drawer and selects its
 entry from the parent `.ameta`. It validates the parent control's syntax but
 never inventories sibling file content. Unselected records, including names

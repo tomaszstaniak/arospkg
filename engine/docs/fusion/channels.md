@@ -342,6 +342,10 @@ artifact's claimed author key only for cryptographic/content/CPU verification;
 it grants no author/account/channel rights to a client. The producer never
 exports an existing root's private object store or recovery history.
 
+A package with file names beyond ASCII is refused unless `--file-names` is
+given. apkg up to 1.0.0-r3 refuses a whole channel for one such entry, so its
+users would lose every other package of the channel too.
+
 The file layout is:
 
 ```text
