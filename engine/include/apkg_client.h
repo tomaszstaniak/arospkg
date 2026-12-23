@@ -296,7 +296,8 @@ apkg_status apkg_client_run(const char *, const char *, apkg_error **);
 apkg_status apkg_client_startable(const char *root, const char *name,
                                   char **text, apkg_error **);
 /* The "needs" object of apkg_client_source_details for an installed package,
- * from its installed descriptor. Free with apkg_client_text_free. */
+ * from its installed descriptor, with "needed_by": the installed packages that
+ * depend on it. Free with apkg_client_text_free. */
 apkg_status apkg_client_installed_needs(const char *root, const char *name,
                                         char **json, apkg_error **);
 apkg_status apkg_client_query(const char *root, const char *match, char **,

@@ -4,6 +4,7 @@
  * (components/arospkg/src/pkgmanager/pm_sources.c), on the host: the same
  * code the window runs on the engine's answers. */
 #include "../../components/arospkg/src/pkgmanager/pm_sources.h"
+#include "../../components/arospkg/src/pkgmanager/pm_news.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -259,7 +260,7 @@ static void test_needs(void)
     static const char *needs =
         "{\"conflicts\":[{\"min_version\":null,\"name\":\"oldtool\"}],"
         "\"depends\":[{\"min_version\":\"1.2\",\"name\":\"base\"},{\"min_version\":null,\"name\":\"fonts\"}],"
-        "\"recommends\":[],\"replaces\":[],"
+        "\"needed_by\":[\"client\",\"tool\"],\"recommends\":[],\"replaces\":[],"
         "\"requires_system\":[{\"detail\":\"version 5 found\",\"id\":\"crt.library\",\"min_version\":\"2\",\"state\":\"satisfied\",\"type\":\"library\"},"
         "{\"detail\":\"not found\",\"id\":\"muimaster.library\",\"min_version\":\"0\",\"state\":\"missing\",\"type\":\"library\"}]}";
     char json[1600];
@@ -268,6 +269,7 @@ static void test_needs(void)
     assert(!strcmp(pm_needs_word(&(pm_needs){0}), ""));
     assert(pm_needs_parse(needs, &n) == 0 && n.known);
     assert(!strcmp(n.depends, "base 1.2 or later, fonts") && !strcmp(n.conflicts, "oldtool") && !n.recommends[0]);
+    assert(!strcmp(n.needed_by, "client, tool"));
     assert(!strcmp(n.system, "crt.library 2: satisfied (version 5 found)\nmuimaster.library: missing (not found)"));
     assert(n.missing == 1 && n.satisfied == 1 && !strcmp(n.missing_text, "muimaster.library"));
     assert(!strcmp(pm_needs_word(&n), "missing"));
@@ -280,6 +282,72 @@ static void test_needs(void)
     assert(pm_details_parse(json, &d) == 0 && d.n == 2 && d.needs.known && d.needs.missing == 1);
 }
 
+/* The last refresh, from the record the Shell reads too, and the sources it
+   could not read. */
+static void test_last_refresh(void)
+{
+    pm_apps a;
+    pm_last l;
+    pm_sources s;
+    pm_trouble t;
+    char out[600];
+    const char *record =
+        "{ \"schema\": 1, \"mode\": \"last-update\",\n \"catalogue\": \"https://example.org\", \"refreshed\": \"2026-12-23 10:15\","
+        " \"compared_with\": \"2026-12-20\",\n \"catalogue_sha256\": \"aa\",\n \"recorded\": true, \"current\": true,\n"
+        " \"first_catalogue\": false, \"first_reason\": \"\",\n \"counts\": { \"new_applications\": 1 },\n \"items\": [\n"
+        " { \"id\": \"alpha\", \"kind\": \"new-application\", \"returned\": false, \"version\": \"1.0\" },\n"
+        " { \"id\": \"gone\", \"kind\": \"new-build\", \"returned\": false, \"version\": \"1\" },\n"
+        " { \"id\": \"gamma\", \"kind\": \"updated\", \"returned\": false, \"version\": \"3\", \"old_version\": \"2\" },\n"
+        " { \"id\": \"zeta\", \"kind\": \"updated\", \"returned\": false, \"version\": \"2.0\", \"old_version\": \"1.0\" } ] }";
+    assert(pm_apps_build(search_json, "Zeta\t1.0\t\t\n", &a) == 0);
+    pm_last_apply(record, &a, &l);
+    assert(l.recorded && !l.first && l.apps == 1 && l.builds == 1 && l.updated == 2 && l.updated_installed == 1 && l.listed == 3);
+    assert(a.v[0].last_kind == PM_LAST_NEW && a.v[0].last_rank == 1 && !strcmp(pm_last_word(&a.v[0]), "new"));
+    assert(a.v[a.n - 1].last_kind == PM_LAST_UPDATED && a.v[a.n - 1].last_rank == 3);
+    assert(!a.v[2].last_rank && !pm_last_word(&a.v[2])[0]);
+    pm_last_done(&l, "Refreshed AROS Packages", out, sizeof out);
+    assert(!strcmp(out, "Refreshed AROS Packages: 1 new application, 1 new build, 2 new versions (1 for installed applications). "
+                        "Choose \"Last refresh\" to list them."));
+    pm_last_line(&l, 2, out, sizeof out);
+    assert(!strcmp(out, "Refresh of 2026-12-23 10:15: 1 new application, 1 new build, 2 new versions (1 for installed applications); "
+                        "some are filtered out."));
+    /* No record, and one that is not a record. */
+    pm_last_apply(NULL, &a, &l);
+    assert(!l.recorded && !a.v[0].last_rank);
+    pm_last_line(&l, 0, out, sizeof out);
+    assert(strstr(out, "No refresh is recorded"));
+    pm_last_done(&l, "Refreshed X", out, sizeof out);
+    assert(!strcmp(out, "Refreshed X."));
+    pm_last_apply("{\"results\":[]}", &a, &l);
+    assert(!l.recorded);
+    pm_last_apply("{ \"schema\": 1, \"refreshed\": \"2026-12-23 10:15\", \"first_catalogue\": true, \"first_reason\": "
+                  "\"This is the first catalogue.\", \"items\": [ { \"id\": \"alpha\", \"kind\": \"recently-added\" } ] }", &a, &l);
+    assert(l.first && !strcmp(pm_last_word(&a.v[0]), "added"));
+    pm_last_done(&l, "Refreshed X", out, sizeof out);
+    assert(!strncmp(out, "Refreshed X. This is the first catalogue.", 41));
+    pm_apps_free(&a);
+
+    pm_sources_parse(list_text, &s);
+    s.v[1].enabled = 1;
+    memset(&t, 0, sizeof t);
+    pm_trouble_note(&t, "aros-archives\trefreshed\t2026-12-23T10:00:00Z\t-\t43\t-\nlocal\toffline\t-\t-\t-\tno route\n");
+    pm_trouble_words(&t, &s, out, sizeof out);
+    assert(!strcmp(out, "Could not reach local; using the last downloaded catalogue."));
+    assert(pm_trouble_of(&t, "local") == 1 && !pm_trouble_of(&t, "aros-archives"));
+    /* A refresh of the other source alone says nothing about this one. */
+    pm_trouble_note(&t, "aros-archives\trefused\t-\t-\t-\tbad signature\n");
+    pm_trouble_words(&t, &s, out, sizeof out);
+    assert(strstr(out, "Could not reach local;") && strstr(out, " aros-archives was refused:"));
+    pm_trouble_note(&t, "aros-archives\tcurrent\t-\t-\t-\t-\nlocal\trefreshed\t-\t-\t-\t-\n");
+    pm_trouble_words(&t, &s, out, sizeof out);
+    assert(!out[0] && !t.n);
+    pm_trouble_note(&t, NULL);
+    pm_trouble_note(&t, "local\toffline\t-\n");
+    s.v[1].enabled = 0;             /* disabled: nothing to say */
+    pm_trouble_words(&t, &s, out, sizeof out);
+    assert(!out[0]);
+}
+
 int main(void)
 {
     test_parse();
@@ -290,6 +358,7 @@ int main(void)
     test_restart_and_details();
     test_rows();
     test_needs();
+    test_last_refresh();
     puts("pm_sources: OK");
     return 0;
 }

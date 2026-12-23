@@ -481,6 +481,11 @@ static int needs_read(const char *j, const js_tok *t, int nt, int obj, pm_needs 
     relation_words(j, t, nt, obj, "recommends", out->recommends, sizeof out->recommends);
     relation_words(j, t, nt, obj, "conflicts", out->conflicts, sizeof out->conflicts);
     relation_words(j, t, nt, obj, "replaces", out->replaces, sizeof out->replaces);
+    a = js_member(j, t, nt, obj, "needed_by");
+    for (i = 0; a >= 0 && t[a].type == JS_ARR && (e = js_elem(t, nt, a, i)) >= 0; i++) {
+        char who[256];
+        if (js_str(j, t, e, who, sizeof who) == 0) append(out->needed_by, sizeof out->needed_by, ", ", who);
+    }
     a = js_member(j, t, nt, obj, "requires_system");
     for (i = 0; t[a].type == JS_ARR && (e = js_elem(t, nt, a, i)) >= 0; i++) {
         char id[128], min[24], state[16], detail[200], item[400], what[170];

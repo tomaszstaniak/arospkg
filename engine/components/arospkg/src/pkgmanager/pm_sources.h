@@ -110,7 +110,11 @@ typedef struct {
        none, and its place in "New and updated" (0: not listed). */
     char news_day[11];
     int  news_kind, news_rank;
+    /* From the last refresh's record (pm_news.h): PM_LAST_* or 0, its place
+       in "Last refresh", and 1 for an application back after a removal. */
+    int  last_kind, last_rank, last_back;
 } pm_app;
+enum { PM_LAST_NEW = 1, PM_LAST_BUILD, PM_LAST_UPDATED, PM_LAST_ADDED };
 
 typedef struct {
     int     n;
@@ -161,7 +165,7 @@ const char *pm_state_text(const char *state);
    apkg_client_installed_needs), ready to show. */
 typedef struct {
     int  known;
-    char depends[400], recommends[400], conflicts[400], replaces[400];  /* "name 1.2 or later, name" */
+    char depends[400], recommends[400], conflicts[400], replaces[400], needed_by[400];  /* "name 1.2 or later, name" */
     char system[900];               /* one requirement a line: "crt.library 5: satisfied (...)" */
     int  missing, undetermined, satisfied;
     char missing_text[300];         /* the missing ones, comma-separated */

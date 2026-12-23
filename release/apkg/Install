@@ -76,7 +76,12 @@ If "$move" EQ "1"
   EndIf
   If $st GT 0 VAL
     Echo "SYS:Packages was not moved (apkg status $st); the reason is above." >>T:apkg-install.log
-    Echo "arospkg 0.8 is still in place. To try again, run Install again." >>T:apkg-install.log
+    If EXISTS SYS:Packages/db
+      Echo "arospkg 0.8 is still in place. To try again, run Install again." >>T:apkg-install.log
+    Else
+      Echo "The move was interrupted between its two steps. Your applications are in" >>T:apkg-install.log
+      Echo "SYS:Packages.old and SYS:Packages.new. To finish the move, run Install again." >>T:apkg-install.log
+    EndIf
     Echo "RESULT failed: move from arospkg 0.8" >>T:apkg-install.log
     Delete >NIL: T:apkg-install-tool QUIET
     Type T:apkg-install.log

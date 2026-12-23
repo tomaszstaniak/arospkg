@@ -34,8 +34,28 @@ static void family(ak_buf *b, const ak_json *j, int relations,
         }
     ak_buf_add(b, "],");
 }
-/* `j` is a descriptor. */
-void ak_needs_json(ak_buf *b, const ak_json *j) {
+/* The installed packages whose dependencies name `name`. */
+static void needed_by(ak_buf *b, const apkg_snapshot *s, const char *name) {
+    int n = 0;
+    ak_buf_add(b, "\"needed_by\":[");
+    for (size_t r = 0; r < s->nrows; r++) {
+        ak_json d = {0};
+        if (!ak_entry_files(s->records[r], strlen(s->records[r]), &d)) {
+            int a = ak_member(&d, ak_member(&d, ak_member(&d, 0, "body"), "relations"), "depends");
+            for (size_t i = (size_t)a + 1; a >= 0 && i < d.tokens[a].next; i = d.tokens[i].next)
+                if (ak_equal(&d, ak_member(&d, (int)i, "name"), name)) {
+                    const apkg_text *who = &s->rows[r].name.value;
+                    ak_buf_add(b, "%s", n++ ? "," : "");
+                    ak_put_text(b, who->data, who->size);
+                    break;
+                }
+        }
+        ak_json_free(&d);
+    }
+    ak_buf_add(b, "],");
+}
+/* `j` is a descriptor; `s` and `name` are given for an installed one. */
+static void needs(ak_buf *b, const ak_json *j, const apkg_snapshot *s, const char *name) {
     static const char *const states[] = {"satisfied", "missing",
                                          "undetermined"};
     int body = ak_member(j, 0, "body"),
@@ -44,6 +64,8 @@ void ak_needs_json(ak_buf *b, const ak_json *j) {
     ak_buf_add(b, "{");
     family(b, j, relations, "conflicts");
     family(b, j, relations, "depends");
+    if (s)
+        needed_by(b, s, name);
     family(b, j, relations, "recommends");
     family(b, j, relations, "replaces");
     ak_buf_add(b, "\"requires_system\":[");
@@ -69,6 +91,7 @@ void ak_needs_json(ak_buf *b, const ak_json *j) {
         }
     ak_buf_add(b, "]}");
 }
+void ak_needs_json(ak_buf *b, const ak_json *j) { needs(b, j, NULL, NULL); }
 apkg_status apkg_client_installed_needs(const char *root, const char *name,
                                         char **json, apkg_error **error) {
     apkg_open_options o = {0};
@@ -101,7 +124,7 @@ apkg_status apkg_client_installed_needs(const char *root, const char *name,
                    : APKG_NOT_FOUND;
     }
     if (!code) {
-        ak_needs_json(&b, &d);
+        needs(&b, &d, s, name);
         code = (apkg_status)b.bad;
     }
     if (!code) {

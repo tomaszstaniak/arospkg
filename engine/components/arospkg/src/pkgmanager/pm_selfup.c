@@ -172,6 +172,9 @@ void pm_takeover_text(const char *report, const char *root, const char *lead, ch
                                         kept, kept == 1 ? "" : "s", root);
         else k += (size_t)snprintf(out + k, n - k, "No applications were imported from %s.", root);
     }
+    if (kept && k < n)
+        k += (size_t)snprintf(out + k, n - k, "\n\nTo return to arospkg 0.8, run in a Shell:\n  apkg migrate back %s%s%s",
+                              strchr(root, ' ') ? "\"" : "", root, strchr(root, ' ') ? "\"" : "");
     if (left && k < n) {
         int shown = 0;
         k += (size_t)snprintf(out + k, n - k, "\n\nNot imported (their files were left as they are):");

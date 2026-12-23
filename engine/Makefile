@@ -443,9 +443,10 @@ build/test_pm_dispatch: tests/apkg/test_pm_dispatch.c components/arospkg/src/pkg
 	$(CC) -std=c99 -Wall -Wextra -Werror -O1 -DAPKG_FUSION -pthread -Iinclude -Itests/pm_stubs tests/apkg/test_pm_dispatch.c -o $@
 
 # PkgManager's Software Sources model and catalogue: plain C, no AROS.
-build/test_pm_sources: tests/apkg/test_pm_sources.c components/arospkg/src/pkgmanager/pm_sources.c components/arospkg/src/pkgmanager/pm_sources.h components/arospkg/src/libpkg/json.c
+PM_SOURCES_SOURCES = components/arospkg/src/pkgmanager/pm_sources.c components/arospkg/src/pkgmanager/pm_news.c $(addprefix components/arospkg/src/libpkg/,news.c entries.c app.c listing.c req.c err.c json.c)
+build/test_pm_sources: tests/apkg/test_pm_sources.c $(PM_SOURCES_SOURCES) components/arospkg/src/pkgmanager/pm_sources.h components/arospkg/src/pkgmanager/pm_news.h $(wildcard components/arospkg/src/libpkg/*.h)
 	@mkdir -p build
-	$(CC) -std=c99 -Wall -Wextra -Werror -O1 tests/apkg/test_pm_sources.c components/arospkg/src/pkgmanager/pm_sources.c components/arospkg/src/libpkg/json.c -o $@
+	$(CC) -std=gnu99 -Wall -Wextra -Werror -O1 tests/apkg/test_pm_sources.c $(PM_SOURCES_SOURCES) -o $@
 
 # PkgManager's presentation layer and its plan, progress and refusal texts.
 PM_PRESENT_SOURCES = components/arospkg/src/pkgmanager/pm_present.c components/arospkg/src/pkgmanager/pm_plan.c components/arospkg/src/libpkg/json.c

@@ -78,7 +78,10 @@ class Details(unittest.TestCase):
             result = confirmed('source-install', s.root, 'client')
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(lib.apkg_client_installed_needs(str(s.root).encode(), b'client', C.byref(out), None), 0)
-            self.assertEqual(json.loads(C.string_at(out)), needs)
+            self.assertEqual(json.loads(C.string_at(out)), dict(needs, needed_by=[]))
+            lib.apkg_client_text_free(out)
+            self.assertEqual(lib.apkg_client_installed_needs(str(s.root).encode(), b'base', C.byref(out), None), 0)
+            self.assertEqual(json.loads(C.string_at(out))['needed_by'], ['client'])
             lib.apkg_client_text_free(out)
 
     def test_unknown_or_disabled_names_are_not_found(self):
