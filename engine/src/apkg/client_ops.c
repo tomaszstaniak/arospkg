@@ -726,9 +726,9 @@ done:
 /* The installed package is a container; authoring may put the application
  * inside its named drawer. Select only a unique declared application record,
  * never an undeclared live file or the first result of a directory scan. */
-static apkg_status launch_folder(const apkg_snapshot *snapshot,
-                                 const char *name, const char *container,
-                                 char **out, apkg_error **error) {
+apkg_status ak_launch_folder(const apkg_snapshot *snapshot, const char *name,
+                             const char *container, char **out,
+                             apkg_error **error) {
     apkg_inspection *inspection = NULL;
     ak_json descriptor = {0};
     char selected[AK_PATH] = "", path[AK_PATH], absolute[AK_PATH];
@@ -826,7 +826,7 @@ apkg_status apkg_client_run(const char *root, const char *name,
     if (!code && s->view.state != APKG_ROOT_READY)
         code = APKG_RECOVERY_REQUIRED;
     if (!code)
-        code = launch_folder(s, name, folder, &application, e);
+        code = ak_launch_folder(s, name, folder, &application, e);
     if (!code)
         code = apkg_bundle_run(application, s->target, e);
     apkg_snapshot_free(s);

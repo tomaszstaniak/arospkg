@@ -285,6 +285,16 @@ apkg_status apkg_client_outdated(const char *root, const char *endpoint,
 apkg_status apkg_client_folder(const char *, const char *, char **,
                                apkg_error **);
 apkg_status apkg_client_run(const char *, const char *, apkg_error **);
+/* Which installed packages can be started, without starting one. A line each:
+ *   NAME TAB STATE TAB TITLE TAB PROGRAM TAB REASON
+ * STATE is "ready", "none" (the package does not say how to start it) or
+ * "broken" (REASON says what is wrong). TITLE is the application's own name
+ * and PROGRAM the full path of its program, each empty when unknown. NAME
+ * NULL lists every installed package from the first bytes of its program;
+ * for one NAME the system requirements of its application.json are looked
+ * at too. System packages are "none". Free with apkg_client_text_free. */
+apkg_status apkg_client_startable(const char *root, const char *name,
+                                  char **text, apkg_error **);
 apkg_status apkg_client_query(const char *root, const char *match, char **,
                               apkg_error **);
 /* Exact installed name, read-only inspection. NULL/empty field emits all

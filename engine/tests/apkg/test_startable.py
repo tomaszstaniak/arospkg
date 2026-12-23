@@ -1,0 +1,76 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Tomasz Staniak
+"""apkg_client_startable: Run is offered only for what would start."""
+import tempfile
+import unittest
+from pathlib import Path
+from support import *
+import test_client as clients
+from test_author import author_fixture, build, key_fixture
+
+lib.apkg_client_startable.argtypes = [C.c_char_p, C.c_char_p, C.POINTER(C.c_void_p), C.c_void_p]
+lib.apkg_client_startable.restype = C.c_int
+lib.apkg_client_text_free.argtypes = [C.c_void_p]
+
+
+def startable(root, name=None):
+    text = C.c_void_p()
+    code = lib.apkg_client_startable(str(root).encode(), name.encode() if name else None, C.byref(text), None)
+    out = C.string_at(text).decode() if text else None
+    lib.apkg_client_text_free(text)
+    return code, out
+
+
+class Startable(unittest.TestCase):
+    def installed(self, d, launch):
+        source = d / 'App'
+        author_fixture(source, kind='app', launch=launch)
+        archive = d / 'app.pkg'
+        result = build(source, archive, key_fixture(d / 'key'))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        root, _ = clients.OperationClients().setup_root_package(d, 'installed')
+        clients.OperationClients().commit('install', root, archive)
+        return root.resolve()
+
+    def test_ready_then_broken(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = self.installed(Path(t).resolve(), True)
+            program = root / 'demo/App/program'
+            code, out = startable(root)
+            self.assertEqual(code, 0)
+            fields = out.rstrip('\n').split('\t')
+            self.assertEqual(fields[:2], ['demo', 'ready'])
+            self.assertEqual(fields[2], '')
+            self.assertEqual(fields[3:], [str(program), ''])
+            self.assertEqual(startable(root, 'demo'), (0, out))
+            # The application's own name, when its description gives one.
+            record = root / 'demo/App/application.json'
+            app = json.loads(record.read_text())
+            app['name'] = 'Demo Game'
+            record.write_text(json.dumps(app))
+            self.assertEqual(startable(root)[1].split('\t')[1:3], ['ready', 'Demo Game'])
+            data = program.read_bytes()
+            program.write_bytes(b'text')
+            self.assertEqual(startable(root)[1].split('\t')[1::3], ['broken', 'it is built for another system\n'])
+            program.write_bytes(data)
+            record.write_text('{')
+            self.assertEqual(startable(root)[1].split('\t')[1], 'broken')
+
+    def test_no_description(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = self.installed(Path(t).resolve(), False)
+            self.assertEqual(startable(root), (0, 'demo\tnone\t\t\tthe installed package does not say how to '
+                                                  'start it (no application.json)\n'))
+
+    def test_unknown_name_and_empty_root(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t).resolve() / 'root'
+            lib.apkg_close(init(root))
+            self.assertEqual(startable(root), (0, ''))
+            code, out = startable(root, 'demo')
+            self.assertNotEqual(code, 0)
+            self.assertIsNone(out)
+
+
+if __name__ == '__main__':
+    unittest.main()
