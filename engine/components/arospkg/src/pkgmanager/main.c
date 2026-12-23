@@ -1295,28 +1295,31 @@ static void show_detail(void)
     }
     s = source_of(a);
     r = present_of(a, &exact);
+    const char *unpacked = "";
     long began = now_ms();
     if (page) o = offer_of(a);
     needs_read_for(a, page);
     start_read_for(a);
     attention_of(a, attention, sizeof attention);
     if (now_ms() - began > 200) logline("facts of %s: %ld ms%s", a->name, now_ms() - began, page ? " (page)" : "");
-    if (a->archive_bytes) pm_size_text(a->archive_bytes, size, sizeof size);
-    else if (o && o->archive_bytes) pm_size_text(o->archive_bytes, size, sizeof size);
-    else if (r && exact && r->size > 0) pm_size_text((unsigned long long)r->size, size, sizeof size);
+    /* The catalogue has the size of the file that is downloaded; the signed
+       source that of the package written from it. */
+    if (r && exact && r->size > 0) pm_size_text((unsigned long long)r->size, size, sizeof size);
+    else if (a->archive_bytes) { pm_size_text(a->archive_bytes, size, sizeof size); unpacked = " unpacked"; }
+    else if (o && o->archive_bytes) { pm_size_text(o->archive_bytes, size, sizeof size); unpacked = " unpacked"; }
     if (a->action == PM_ACT_UPDATE) snprintf(ver, sizeof ver, "%s, %s available", a->installed_version, a->version);
     else if (a->action == PM_ACT_RESTART)
         snprintf(ver, sizeof ver, "%s, %s available from a newer AROS ISO", a->installed_version, a->version);
     else snprintf(ver, sizeof ver, "%s", a->installed && a->installed_version[0] ? a->installed_version : a->version);
     /* The source is said where the list has a column for it. */
-    snprintf(head, sizeof head, "%s \267 %s%s%s%s%s", ver, a->installed ? "installed" : "not installed",
-             size[0] ? " \267 download " : "", size, row_sources && a->source[0] ? " \267 from " : "", row_sources ? a->source : "");
+    snprintf(head, sizeof head, "%s \267 %s%s%s%s%s%s", ver, a->installed ? "installed" : "not installed",
+             size[0] ? *unpacked ? " \267 " : " \267 download " : "", size, unpacked, row_sources && a->source[0] ? " \267 from " : "", row_sources ? a->source : "");
     if (a->installed && a->place) {
         size_t k = strlen(head);
         snprintf(head + k, sizeof head - k, " \267 in %s", where_is(a));
     }
-    snprintf(phead, sizeof phead, "%s \267 %s%s%s\n%s", ver, a->installed ? "installed" : "not installed",
-             size[0] ? " \267 download " : "", size, attention[0] ? attention : pm_state_text(a->state));
+    snprintf(phead, sizeof phead, "%s \267 %s%s%s%s\n%s", ver, a->installed ? "installed" : "not installed",
+             size[0] ? *unpacked ? " \267 " : " \267 download " : "", size, unpacked, attention[0] ? attention : pm_state_text(a->state));
     snprintf(under, sizeof under, "%s%s%s", attention, attention[0] && a->summary[0] ? "\n" : "", a->summary);
     snprintf(name, sizeof name, "%s", pm_app_title(a));
     snprintf(sum, sizeof sum, "%s", a->summary);
@@ -1532,13 +1535,21 @@ static pkg_status legacy_job(void *arg, pkg_err *e)
 {
     job *j = arg;
     char *report = NULL;
-    int rc = j->kind == JOB_RUN ? pm_view_legacy_run(j->root, j->id, e->summary, sizeof e->summary)
-           : j->kind == JOB_VERIFY ? pm_view_legacy_verify(j->root, j->id, &report, e->summary, sizeof e->summary)
+    int rc = j->kind == JOB_VERIFY ? pm_view_legacy_verify(j->root, j->id, &report, e->summary, sizeof e->summary)
                                    : pm_view_legacy_refresh(j->root, e->summary, sizeof e->summary);
     if (report && (j->done->common_record = AllocVec(strlen(report) + 1, MEMF_PUBLIC))) strcpy(j->done->common_record, report);
     free(report);
     j->done->common_status = rc == 0 ? APKG_OK : j->kind == JOB_COMMON_SOURCES_REFRESH ? APKG_NETWORK : APKG_IO;
     return rc == 0 ? PKG_OK : (e->status = PKG_E_IO);
+}
+
+/* As the Shell's `apkg run` reads it, but in a window of its own. */
+static pkg_status run_job(void *arg, pkg_err *e)
+{
+    job *j = arg;
+    int rc = pm_view_run(j->root, j->id, j->done->run.how, sizeof j->done->run.how, e->summary, sizeof e->summary);
+    j->done->common_status = rc == 0 ? APKG_OK : APKG_IO;
+    return rc == 0 ? PKG_OK : (e->status = PKG_E_LAUNCH);
 }
 
 static int start(job_kind kind, const job_args *ja)
@@ -1621,7 +1632,8 @@ static int start(job_kind kind, const job_args *ja)
         break;
     default: break;
     }
-    if (legacy_root() && (kind == JOB_RUN || kind == JOB_VERIFY || kind == JOB_COMMON_SOURCES_REFRESH)) cur.run = legacy_job;
+    if (kind == JOB_RUN) cur.run = run_job;
+    if (legacy_root() && (kind == JOB_VERIFY || kind == JOB_COMMON_SOURCES_REFRESH)) cur.run = legacy_job;
     cur.kind = kind;
     if (apkg_cancel_create(&cur.common_cancel) != APKG_OK) return -1;
     last_phase[0] = 0; last_can_cancel = 0;
@@ -2916,7 +2928,7 @@ static int on_message(pm_msg *m)
                 }
             } else snprintf(line, sizeof line, "Could not check %s: %s", shown, why);
         } else if (kind == JOB_RUN) {
-            if (ok) snprintf(line, sizeof line, "Started %s.", shown);
+            if (ok) snprintf(line, sizeof line, "%s", m->run.how[0] ? m->run.how : "Started.");
             else snprintf(line, sizeof line, "Could not start %s: %s", shown, why);
         } else if (kind == JOB_PRESENT_FETCH || kind == JOB_PRESENT_GALLERY) {
             /* Pictures and dates are optional: a failure is said, not shown

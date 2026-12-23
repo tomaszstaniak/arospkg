@@ -90,5 +90,5 @@ const char *view_source(const pkg_ctx *, const char *id);
 void view_signature(pkg_ctx *, const char *id, char *out, size_t);
 /* The name or drawer as a drawer with application.json. */
 pkg_status view_app(pkg_ctx *, const char *what, pkg_app_info *, pkg_err *);
-pkg_status view_run(pkg_ctx *, const char *what, const char *const *args, int nargs, pkg_run_result *, pkg_err *);
+pkg_status view_run(pkg_ctx *, const char *what, const char *const *args, int nargs, int flags, pkg_run_result *, pkg_err *);
 #endif

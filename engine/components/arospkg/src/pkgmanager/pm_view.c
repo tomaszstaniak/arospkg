@@ -298,17 +298,20 @@ char *pm_view_legacy_search(const char *root)
     return grown(&g);
 }
 
-int pm_view_legacy_run(const char *root, const char *id, char *why, size_t n)
+int pm_view_run(const char *root, const char *id, char *how, size_t size, char *why, size_t n)
 {
     pkg_run_result r;
     pkg_err e;
     pkg_status st;
-    pkg_ctx *c = legacy_open(root, why, n);
-    if (!c) return -1;
+    pkg_ctx *c = NULL;
+    how[0] = why[0] = 0;
     memset(&e, 0, sizeof e);
-    st = view_run(c, id, NULL, 0, &r, &e);
+    if (pkg_open(root, PKG_OPEN_READ, &c, &e) != PKG_OK) return said(&e, why, n);
+    st = view_run(c, id, NULL, 0, 0, &r, &e);
     pkg_close(c);
-    return st == PKG_OK ? 0 : said(&e, why, n);
+    if (st != PKG_OK) return said(&e, why, n);
+    snprintf(how, size, "%s", r.how);
+    return 0;
 }
 
 int pm_view_legacy_verify(const char *root, const char *id, char **report, char *why, size_t n)

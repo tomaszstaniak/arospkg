@@ -184,7 +184,15 @@ class Takeover(unittest.TestCase):
         record['icon'] = {'state': 'installed', 'dst': str(icon), 'size': 4,
                           'sha256': hashlib.sha256(b'icon').hexdigest()}
         row.write_bytes(json.dumps(record).encode())
+        said = lambda name: self.ok(cli('--root', self.root, 'verify', name)).stdout.splitlines()[0]
+        self.assertIn('drawer icon ours', said('local'))
         self.ok(self.take())
+        self.assertIn('drawer icon ours', said('local'))
+        self.assertIn('drawer icon kept-existing', said('same'))
+        self.assertIn('drawer icon none', said('newer'))
+        icon.write_bytes(b'moved')
+        self.assertIn('drawer icon changed locally', said('local'))
+        icon.write_bytes(b'icon')
         self.confirmed('remove', self.root, 'local')
         self.assertFalse((self.root / 'local').exists())
         self.assertFalse(icon.exists())

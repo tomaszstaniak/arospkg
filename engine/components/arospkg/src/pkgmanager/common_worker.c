@@ -544,9 +544,7 @@ pkg_status pm_common_install(job *j, pkg_err *error) {
         apkg_snapshot_free(snapshot);
     } else
         status =
-            j->kind == JOB_RUN
-                ? apkg_client_run(j->root, j->id, &detail)
-                : apkg_client_apply((apkg_client_action)j->common_action,
+            apkg_client_apply((apkg_client_action)j->common_action,
                                     j->root, j->common_package, j->common_pool,
                                     ask, j, &observer, &result, &detail);
     if (j->common_main[0] && (j->kind == JOB_COMMON_SOURCE_INSTALL || j->kind == JOB_COMMON_INSTALL)) {

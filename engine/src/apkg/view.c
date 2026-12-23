@@ -1436,25 +1436,45 @@ static int files_of(const char *text, const char *list, inv_ent **out, int *n) {
     free(t);
     return 0;
 }
-static void icon_verdict(pkg_ctx *c, const char *id, char *out, size_t n) {
-    const char *txt = recorded(c, id, NULL);
-    char state[24] = "", want[65] = "", sha[65] = "", leaf[PKG_MAXID + 8], path[AK_PATH];
+static void icon_recorded(const char *txt, size_t len, char state[24], char want[65]) {
     js_tok *t;
-    int nt = txt ? js_parse_alloc(txt, strlen(txt), &t, PKG_JSON_MAXTOK) : 0;
-    if (nt > 0) {
-        int icon = js_member(txt, t, nt, 0, "icon");
-        if (icon >= 0) {
-            member(txt, t, nt, icon, "state", state, sizeof state);
-            member(txt, t, nt, icon, "sha256", want, sizeof want);
-        }
-        free(t);
-    }
-    snprintf(leaf, sizeof leaf, "%s.info", id);
-    if (strcmp(state, "installed")) {
-        snprintf(out, n, "%s", *state ? state : "none");
+    int nt = js_parse_alloc(txt, len, &t, PKG_JSON_MAXTOK), icon;
+    if (nt <= 0)
         return;
+    if ((icon = js_member(txt, t, nt, 0, "icon")) >= 0) {
+        member(txt, t, nt, icon, "state", state, 24);
+        member(txt, t, nt, icon, "sha256", want, 65);
     }
-    if (ak_path(path, c->root, leaf) || ak_exists(path) != 1)
+    free(t);
+}
+/* ROOT/<id>.info: made here (drawer_icon.c wrote its SHA-256 down), made by
+ * arospkg 0.8 (its record is in the archive of the import), or somebody's. */
+static void icon_verdict(pkg_ctx *c, const char *id, char *out, size_t n) {
+    char state[24] = "", want[65] = "", sha[65] = "", leaf[PKG_MAXID + 64], path[AK_PATH], dir[AK_PATH], from[AK_PATH];
+    unsigned char *raw = NULL;
+    const char *txt;
+    size_t len = 0;
+    int there;
+    snprintf(leaf, sizeof leaf, "%s.info", id);
+    there = !ak_path(path, c->root, leaf) && ak_exists(path) == 1;
+    if (!ak_root_data_path(c->root, "icons", dir, 0) && !ak_path(from, dir, id) && ak_exists(from) == 1 &&
+        !ak_read(from, &raw, &len, 64) && len == 64) {
+        memcpy(want, raw, 64);
+        snprintf(state, sizeof state, "installed");
+    }
+    free(raw);
+    raw = NULL;
+    if (!*state && (txt = recorded(c, id, NULL)))
+        icon_recorded(txt, strlen(txt), state, want);
+    if (!*state) {
+        snprintf(leaf, sizeof leaf, ".apkg-legacy/db/installed/%s.json", id);
+        if (!ak_path(from, c->root, leaf) && ak_exists(from) == 1 && !ak_read(from, &raw, &len, AK_MAX))
+            icon_recorded((const char *)raw, len, state, want);
+        free(raw);
+    }
+    if (strcmp(state, "installed"))
+        snprintf(out, n, "%s", there ? "kept-existing" : "none");
+    else if (!there)
         snprintf(out, n, "missing");
     else
         snprintf(out, n, sha256_file(path, sha) == 0 && !strcmp(sha, want) ? "ours" : "changed locally");
@@ -1554,7 +1574,7 @@ pkg_status pkg_remove(pkg_ctx *c, const char *id, pkg_stop stop, pkg_err *e) {
         }
         if (ak_exists(dest) == 1)
             snprintf(r->dir, sizeof r->dir, "%s", dest);
-        if (had_icon && ak_exists(icon) == 1 && !r->dir[0])
+        if (had_icon && read && !strcmp(v.icon, "changed locally") && ak_exists(icon) == 1 && !r->dir[0])
             snprintf(r->icon, sizeof r->icon, "%s", icon);
     }
     noted(top, c);
@@ -1962,11 +1982,12 @@ pkg_status view_app(pkg_ctx *c, const char *what, pkg_app_info *a, pkg_err *e) {
     }
     return st;
 }
-pkg_status view_run(pkg_ctx *c, const char *what, const char *const *args, int nargs, pkg_run_result *r, pkg_err *e) {
+pkg_status view_run(pkg_ctx *c, const char *what, const char *const *args, int nargs, int flags, pkg_run_result *r,
+                    pkg_err *e) {
     pkg_app_info a;
     memset(r, 0, sizeof *r);
     if (strpbrk(what, ":/"))
-        return pkg_run(NULL, what, args, nargs, PKG_RUN_WAIT, r, e);
+        return pkg_run(NULL, what, args, nargs, flags, r, e);
     pkg_status st = view_app(c, what, &a, e);
     if (st != PKG_OK)
         return st;
@@ -1974,7 +1995,7 @@ pkg_status view_run(pkg_ctx *c, const char *what, const char *const *args, int n
         return pkg_fail(e, PKG_E_NOT_FOUND, "not installed", a.why, what);
     if (a.state == PKG_RUN_INVALID)
         return pkg_fail(e, PKG_E_LAUNCH, "it cannot be started as described", a.why, a.drawer);
-    return pkg_run(NULL, a.drawer, args, nargs, PKG_RUN_WAIT, r, e);
+    return pkg_run(NULL, a.drawer, args, nargs, flags, r, e);
 }
 pkg_status pkg_open_folder(pkg_ctx *c, const char *id, char *where, size_t n, pkg_err *e) {
     if (n)

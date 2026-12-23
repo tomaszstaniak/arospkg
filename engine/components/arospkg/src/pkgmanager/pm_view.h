@@ -33,8 +33,11 @@ char *pm_view_legacy_search(const char *root);
 char *pm_view_legacy_installed(const char *root);
 /* What still works there without importing. verify: the report, malloc'd, as
    the engine words one. Return 0, or -1 with the reason in `why`. */
-int pm_view_legacy_run(const char *root, const char *id, char *why, size_t n);
 int pm_view_legacy_verify(const char *root, const char *id, char **report, char *why, size_t n);
 int pm_view_legacy_folder(const char *root, const char *id, char *folder, size_t size, char *why, size_t n);
 int pm_view_legacy_refresh(const char *root, char *why, size_t n);
+/* Start an installed application, in either kind of drawer. A Shell program
+   gets a console window of its own and nobody waits for its end. `how` says
+   what was started. */
+int pm_view_run(const char *root, const char *id, char *how, size_t size, char *why, size_t n);
 #endif

@@ -173,10 +173,10 @@ static void show_rich(pkg_ctx *c, const char *index, const char *id, const pkg_d
     if (d->in_index) {
         if (d->e.size >= 0) {
             snprintf(text, sizeof text, "%ld KiB (%ld bytes)", d->e.size / 1024, d->e.size);
-            pr_field("Download", text, -1);
+            pr_field(index || view_legacy(c) ? "Download" : "Size unpacked", text, -1);
         }
         if (*view_source(c, id)) pr_field("Offered by", view_source(c, id), -1);
-        pr_field("URL", d->url, -1);
+        if (index || view_legacy(c)) pr_field("URL", d->url, -1);
         if (*d->sha256) pr_field("SHA-256", d->sha256, -1);
     }
     if (*d->source) pr_field("Source", d->source, -1);
@@ -220,7 +220,10 @@ static pkg_status show_package(pkg_ctx *c, const char *index, const char *id, pk
     }
     printf("  compatibility: "); verdict(pkg_compat_word(d.compat)); printf(" -- %s\n", d.compat_why);
     if (d.in_index) {
-        if (d.e.size >= 0) printf("  download:     %ld KB from %s\n", (d.e.size + 1023) / 1024, d.url);
+        /* A signed source has the size of the package written from the author's
+           archive, and its own address, where that archive need not be. */
+        if (!index && !view_legacy(c)) printf("  size:         %ld KB unpacked\n", (d.e.size + 1023) / 1024);
+        else if (d.e.size >= 0) printf("  download:     %ld KB from %s\n", (d.e.size + 1023) / 1024, d.url);
         else printf("  download:     %s\n", d.url);
         if (*view_source(c, id)) printf("  offered by:   %s\n", view_source(c, id));
         if (d.sha256[0]) printf("  sha256:       %s\n", d.sha256);
@@ -331,6 +334,9 @@ static void cli_progress(void *u, const pkg_progress_ev *ev, int *cancel)
        archive's. */
     if (!strcmp(ev->phase, "download")) looking = !ev->total;
     silent = looking && (!strcmp(ev->phase, "download") || !strcmp(ev->phase, "verify"));
+    /* The size is known when bytes come: the source is asked for its own
+       archive first, and the author's may be the one that is there. */
+    if (!strcmp(ev->phase, "download") && !ev->done) silent = 1;
     /* Ctrl-C asks the library to stop. It honours that only while nothing
        has been changed (the download, and right after verification); once a
        transaction exists the request is ignored and the operation finishes,
@@ -1083,7 +1089,7 @@ static pkg_status run_app(pkg_ctx *c, const char *what, const char *const *args,
         if (a.state != PKG_RUN_READY) *rc = 5;
         return PKG_OK;
     }
-    st = view_run(c, what, args, nargs, &r, e);
+    st = view_run(c, what, args, nargs, PKG_RUN_WAIT, &r, e);
     if (st != PKG_OK) return st;
     pr_text(r.how, 0);
     if (r.waited && r.rc > 0) *rc = (int)r.rc;
