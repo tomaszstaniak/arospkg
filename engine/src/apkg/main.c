@@ -308,6 +308,22 @@ static int apkg_main(int argc, char **argv) {
     const char *dos = strrchr(base, ':'); if (dos) base = dos + 1;
     if (!strcmp(base, "apkg-legacy")) return ak_legacy_main(argc, argv);
     if (argc > 1 && !strcmp(argv[1], "legacy")) return ak_legacy_main(argc - 1, argv + 1);
+#ifdef APKG_RELEASE_UPDATE
+    /* arospkg 0.8 took the options of self-update before it as well. */
+    for (int i = 1; i < argc && argv[1][0] == '-'; i++) {
+        static const char *const with[] = { "--root", "--drawer", "--self-update-from", NULL };
+        if (argv[i][0] != '-') {
+            if (!strcmp(argv[i], "self-update")) {
+                char *word = argv[i];
+                memmove(argv + 2, argv + 1, (size_t)(i - 1) * sizeof *argv);
+                argv[1] = word;
+            }
+            break;
+        }
+        for (int k = 0; with[k]; k++)
+            if (!strcmp(argv[i], with[k])) { i++; break; }
+    }
+#endif
     if (apkg_classic_wanted(argc, argv)) return apkg_classic_main(argc, argv);
     if (argc > 3 && !strcmp(argv[1], "migrate") && !strcmp(argv[2], "register")) {
         /* migrate register ROOT [--json | --confirm DIGEST]: the packages of
@@ -472,6 +488,7 @@ static int apkg_main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "self-update") && (argc < 3 || argv[2][0] == '-')) {
         su_opts o;
         const char *root = "SYS:Packages";
+        int plain = 0, color = PR_COLOR_AUTO;
         memset(&o, 0, sizeof o);
         for (int i = 2; i < argc; i++) {
             if (!strcmp(argv[i], "--check"))
@@ -482,6 +499,16 @@ static int apkg_main(int argc, char **argv) {
                 o.repair = 1;
             else if (!strcmp(argv[i], "--protocol"))
                 o.protocol = 1;
+            else if (!strcmp(argv[i], "--plain"))
+                plain = 1;
+            else if (!strcmp(argv[i], "--color=always"))
+                color = PR_COLOR_ALWAYS;
+            else if (!strcmp(argv[i], "--color=never"))
+                color = PR_COLOR_NEVER;
+            else if (!strcmp(argv[i], "--color=auto"))
+                color = PR_COLOR_AUTO;
+            else if (!strcmp(argv[i], "--verbose"))
+                ; /* the addresses and places are always said */
             else if (!strcmp(argv[i], "--apkg-only"))
                 o.drawer = "";
             else if (!strcmp(argv[i], "--drawer") && i + 1 < argc)
@@ -497,7 +524,7 @@ static int apkg_main(int argc, char **argv) {
                 return APKG_INVALID;
             }
         }
-        pr_init(0, 0, PR_COLOR_AUTO);
+        pr_init(0, plain, color);
         return apkg_self_update(APKG_RELEASE, root, &o);
     }
 #endif
