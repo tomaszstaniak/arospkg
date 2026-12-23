@@ -213,6 +213,9 @@ apkg_status apkg_client_verify_summary(const char *root, const char *name,
         code = ak_tree_read(path,
                             ak_object_limit(ctx),
                             &tree, &identity);
+    if (code == APKG_UNSUPPORTED)
+        ak_tree_fail(error, code, "the package's drawer cannot be recorded",
+                     path);
     if (!code) {
         int parsed = ak_json_parse(tree, strlen(tree), &live);
         if (parsed)

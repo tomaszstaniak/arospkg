@@ -91,8 +91,8 @@ int ak_migrate_manifest(const char *, char *, size_t);
 int ak_migrate_main(int, char **);
 /* Whether ownership and extended metadata of a node can be round-tripped. */
 int ak_metadata_supported(const char *, const struct stat *);
-apkg_status ak_verify_command(int, char **, char **);
-apkg_status ak_author_command(int, char **, char **);
+apkg_status ak_verify_command(int, char **, char **, apkg_error **);
+apkg_status ak_author_command(int, char **, char **, apkg_error **);
 apkg_status ak_push_verify_command(int, char **, char **);
 apkg_status ak_signature_check(apkg_bytes, apkg_bytes, const char *,
                                unsigned char[32], apkg_digest *);
@@ -631,6 +631,21 @@ int ak_presentation_valid(const ak_json *, int);
 int ak_day_valid(apkg_text);
 int ak_valid_name(const char *);
 int ak_valid_path(const char *);
+/* names.c: the entry a check refused, and why; for messages only. */
+void ak_path_shown(const char *, char *, size_t);
+void ak_path_say(char *, size_t, const char *, const char *);
+const char *ak_path_problem(const char *);
+int ak_tree_problem(const char *, char *, size_t);
+int ak_descriptor_problem(const ak_json *, char *, size_t);
+int ak_path_set_problem(const ak_json *, int, char *, size_t);
+apkg_status ak_descriptor_fail(apkg_error **, apkg_status, const char *,
+                               const ak_json *);
+struct pkg_ameta;
+struct pkg_ameta_entry;
+void ak_ameta_fail(apkg_error **, apkg_status, const char *, const struct pkg_ameta *,
+                   const struct pkg_ameta_entry *, const char *);
+int ak_channel_problem(const ak_json *, char *, size_t);
+apkg_status ak_tree_fail(apkg_error **, apkg_status, const char *, const char *);
 #ifdef APKG_TESTING
 void *ak_test_malloc(size_t);
 void *ak_test_calloc(size_t, size_t);

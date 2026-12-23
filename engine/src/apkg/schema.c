@@ -5,6 +5,7 @@
 #include "pkg_target.h"
 #include <ctype.h>
 #include <errno.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -180,7 +181,32 @@ int ak_attestation_policy(const ak_json *j, const char *role, const char *id,
 static int compare_paths(const void *a, const void *b) {
     return strcmp(*(const char *const *)a, *(const char *const *)b);
 }
-static int path_set_valid(const ak_json *j, int arr) {
+static void same_names(char **original, size_t n, const char *folded, char *out,
+                       size_t size) {
+    const char *first = NULL;
+    for (size_t i = 0; i < n; i++) {
+        size_t x = 0;
+        while (original[i][x] &&
+               tolower((unsigned char)original[i][x]) == (unsigned char)folded[x])
+            x++;
+        if (original[i][x] || folded[x])
+            continue;
+        if (!first) {
+            first = original[i];
+            continue;
+        }
+        size_t used = size / 2;
+        ak_path_shown(first, out, used);
+        used = strlen(out);
+        used += (size_t)snprintf(out + used, size - used, " and ");
+        ak_path_say(out + used, size - used, original[i],
+                    "the names differ only in upper and lower case, and AROS "
+                    "keeps one of them");
+        return;
+    }
+}
+/* `out`, when given, receives the paths and the reason of a refusal. */
+static int path_set(const ak_json *j, int arr, char *out, size_t size) {
     size_t n = 0, i, k = 0;
     char **original = NULL, **folded = NULL;
     unsigned char *directory = NULL;
@@ -224,15 +250,24 @@ static int path_set_valid(const ak_json *j, int arr) {
                 prefix[x] = 0;
                 found =
                     bsearch(&key, original, n, sizeof *original, compare_paths);
-                if (!found || !directory[(size_t)(found - original)])
+                if (!found || !directory[(size_t)(found - original)]) {
+                    if (out)
+                        ak_path_say(out, size, original[i],
+                                    found ? "the drawer it lies in is listed as "
+                                            "a file"
+                                          : "the drawer it lies in is not listed");
                     goto done;
+                }
                 prefix[x] = '/';
             }
     }
     qsort(folded, n, sizeof *folded, compare_paths);
     for (i = 1; i < n; i++)
-        if (!strcmp(folded[i - 1], folded[i]))
+        if (!strcmp(folded[i - 1], folded[i])) {
+            if (out)
+                same_names(original, n, folded[i], out, size);
             goto done;
+        }
     valid = 1;
 done:
     for (i = 0; i < n; i++) {
@@ -247,6 +282,13 @@ done:
     if (oom)
         errno = ENOMEM;
     return valid;
+}
+static int path_set_valid(const ak_json *j, int arr) {
+    return path_set(j, arr, NULL, 0);
+}
+int ak_path_set_problem(const ak_json *j, int arr, char *out, size_t size) {
+    *out = 0;
+    return !path_set(j, arr, out, size) && *out;
 }
 int ak_descriptor(const ak_json *j) {
     static const char *const bodyf[] = {"authority", "files",  "kind",   "name",

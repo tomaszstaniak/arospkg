@@ -745,6 +745,7 @@ apkg_status ak_plan_state(apkg_ctx *c, const apkg_snapshot *s,
         }
         code = ak_tree_read(path, state.max, &live, &binding);
         if (code) {
+            ak_tree_fail(e, code, "the package's drawer cannot be recorded", path);
             apkg_package_free(old);
             goto done;
         }
@@ -1284,6 +1285,9 @@ apkg_status apkg_plan_rollback(apkg_ctx *c, const apkg_snapshot *s,
                 }
             }
             code = ak_tree_read(livepath, max, &live, &binding);
+            if (code)
+                ak_tree_fail(e, code,
+                             "the package's drawer cannot be recorded", livepath);
             if (!code && (ak_json_parse(was, strlen(was), &wasj) ||
                           ak_json_parse(next, strlen(next), &nextj)))
                 code = errno == ENOMEM ? APKG_NOMEM : APKG_INVALID;

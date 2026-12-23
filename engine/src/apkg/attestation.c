@@ -192,6 +192,7 @@ apkg_status ak_attestation_observe(const apkg_snapshot *snapshot,
                : errno == EIO     ? APKG_INTEGRITY
                : errno == ENOEXEC ? APKG_TARGET
                                   : APKG_UNSUPPORTED;
+        ak_descriptor_fail(error, code, "the attested descriptor is refused", &d);
         goto done;
     }
     int b = ak_member(&a->json, 0, "body"), db = ak_member(&d, 0, "body");
