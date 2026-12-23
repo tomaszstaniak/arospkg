@@ -392,7 +392,12 @@ clean:
 
 # Common context engine, separate from the provisional global-state backend.
 # The everyday commands of apkg; they share PkgManager's words.
-APKG_CLI = src/apkg/classic.c components/arospkg/src/pkgmanager/pm_plan.c
+APKG_CLI_SHELL = src/apkg/classic.c src/apkg/view.c src/apkg/everyday.c components/arospkg/src/pkgmanager/pm_plan.c components/arospkg/src/pkg/present.c components/arospkg/src/pkg/hint.c $(addprefix components/arospkg/src/libpkg/,json.c entries.c listing.c updates.c news.c relations.c upgrade.c req.c app.c err.c sha256.c verify.c)
+APKG_CLI = $(APKG_CLI_SHELL) src/apkg/host_shell.c
+APKG_CLI_FLAGS = -Icomponents/arospkg/tests/presentation-stubs
+.PHONY: print-apkg-cli-sources
+print-apkg-cli-sources:
+	@echo $(APKG_CLI_SHELL)
 APKG_ENGINE = src/apkg/staging.c src/apkg/renew.c src/apkg/fetch.c src/apkg/client_mirror.c src/apkg/store.c src/apkg/system_place.c src/apkg/client_update.c src/apkg/inuse.c src/apkg/migrate.c src/apkg/unsigned.c src/apkg/drawer.c src/apkg/drawer_icon.c src/apkg/startable.c src/apkg/needs.c src/apkg/packages_policy.c src/apkg/news.c src/apkg/recent.c src/apkg/presentation.c src/apkg/legacy.c src/apkg/verify.c src/apkg/system.c src/apkg/sources.c src/apkg/sources_local.c src/apkg/sources_address.c src/apkg/layout.c src/apkg/export.c src/apkg/policy.c src/apkg/self_update.c src/apkg/identity.c src/apkg/adopt.c src/apkg/qualification.c src/apkg/channel_attestation.c src/apkg/attestation.c src/apkg/source_config.c src/apkg/summary.c src/apkg/inspect.c src/apkg/client_channel.c src/apkg/channel_install.c src/apkg/heads.c src/apkg/origin.c src/apkg/transfer.c src/apkg/upstream.c src/apkg/http.c src/apkg/channel.c src/apkg/author.c src/apkg/source.c src/apkg/attributes.c src/apkg/blob.c src/apkg/archive.c src/apkg/client_ops.c src/apkg/bundle.c src/apkg/relations.c src/apkg/version.c src/apkg/tree.c src/apkg/operations.c src/apkg/alloc.c src/apkg/json.c src/apkg/context.c src/apkg/schema.c src/apkg/signed.c src/apkg/plan.c src/apkg/events.c src/apkg/execute.c src/apkg/client.c
 APKG_SERVICES = src/pkg_ameta.c src/pkg_container.c src/pkg_sha256.c src/pkg_sha512.c src/pkg_ed25519.c src/pkg_target.c src/pkg_application.c src/pkg_fs_posix.c
 build/libapkg-test.dylib: $(APKG_ENGINE) $(APKG_SERVICES) include/apkg.h include/apkg_client.h include/pkg_ameta.h src/apkg/internal.h src/apkg/changes.inc
@@ -471,9 +476,9 @@ APKG_UNPACK_FLAGS = -DAPKG_UNPACK
 print-apkg-unpack-sources:
 	@echo $(APKG_UNPACK)
 
-build/apkg-core: src/apkg/main.c $(APKG_CLI) $(APKG_ENGINE) $(APKG_SERVICES) $(APKG_UNPACK) include/apkg.h include/apkg_client.h include/apkg_release.h include/pkg_ameta.h src/apkg/internal.h src/apkg/changes.inc
+build/apkg-core: src/apkg/main.c src/apkg/view.h src/apkg/everyday.h src/apkg/classic.h $(APKG_CLI) $(APKG_ENGINE) $(APKG_SERVICES) $(APKG_UNPACK) include/apkg.h include/apkg_client.h include/apkg_release.h include/pkg_ameta.h src/apkg/internal.h src/apkg/changes.inc
 	@mkdir -p build
-	$(CC) -std=c99 -Wall -Wextra -Werror -O2 -DPKG_FS_LOCAL_ONLY -DPKG_BUILD_ID='"$(COMMIT)"' $(APKG_UNPACK_FLAGS) -Iinclude -Isrc/apkg src/apkg/main.c $(APKG_CLI) $(APKG_ENGINE) $(APKG_SERVICES) $(APKG_UNPACK) -lz -o $@
+	$(CC) -std=c99 -Wall -Wextra -Werror -O2 -DPKG_FS_LOCAL_ONLY -DPKG_BUILD_ID='"$(COMMIT)"' $(APKG_UNPACK_FLAGS) -Iinclude -Isrc/apkg $(APKG_CLI_FLAGS) src/apkg/main.c $(APKG_CLI) $(APKG_ENGINE) $(APKG_SERVICES) $(APKG_UNPACK) -lz -o $@
 
 build/test_pm_common: tests/apkg/test_pm_worker.c components/arospkg/src/pkgmanager/common_worker.c components/arospkg/src/pkgmanager/common_browser.c components/arospkg/src/pkgmanager/pm_plan.c components/arospkg/src/pkgmanager/pm_plan.h $(APKG_ENGINE) $(APKG_SERVICES) include/apkg.h include/apkg_client.h include/pkg_ameta.h components/arospkg/src/pkgmanager/job.h components/arospkg/src/pkgmanager/common_catalogue.h components/arospkg/src/pkgmanager/rexxcmd.h src/apkg/changes.inc src/apkg/internal.h
 	@mkdir -p build
@@ -509,11 +514,11 @@ build/test_preparation_memory: tests/apkg/test_preparation_memory.c $(APKG_ENGIN
 # retain explicit provisional names above; they are never a product fallback.
 build/apkg-macos: src/apkg/main.c $(APKG_CLI) $(APKG_ENGINE) $(APKG_SERVICES) $(APKG_UNPACK) include/apkg.h include/apkg_client.h src/apkg/internal.h src/apkg/changes.inc
 	@mkdir -p build
-	cc $(CFLAGS) -DPKG_FS_LOCAL_ONLY $(APKG_UNPACK_FLAGS) -Iinclude -Isrc/apkg -arch arm64 -arch x86_64 src/apkg/main.c $(APKG_CLI) $(APKG_ENGINE) $(APKG_SERVICES) $(APKG_UNPACK) -lz -o $@
+	cc $(CFLAGS) -DPKG_FS_LOCAL_ONLY $(APKG_UNPACK_FLAGS) -Iinclude -Isrc/apkg $(APKG_CLI_FLAGS) -arch arm64 -arch x86_64 src/apkg/main.c $(APKG_CLI) $(APKG_ENGINE) $(APKG_SERVICES) $(APKG_UNPACK) -lz -o $@
 
 build/apkg-linux-%: src/apkg/main.c $(APKG_CLI) $(APKG_ENGINE) $(APKG_SERVICES) include/apkg.h include/apkg_client.h src/apkg/internal.h src/apkg/changes.inc
 	@mkdir -p build
-	zig cc -target $*-linux-musl $(CFLAGS) -DPKG_FS_LOCAL_ONLY -Iinclude -Isrc/apkg -static src/apkg/main.c $(APKG_CLI) $(APKG_ENGINE) $(APKG_SERVICES) -o $@
+	zig cc -target $*-linux-musl $(CFLAGS) -DPKG_FS_LOCAL_ONLY -Iinclude -Isrc/apkg $(APKG_CLI_FLAGS) -static src/apkg/main.c $(APKG_CLI) $(APKG_ENGINE) $(APKG_SERVICES) -o $@
 
 .PHONY: unsupported-common-windows
 build/apkg.exe: unsupported-common-windows

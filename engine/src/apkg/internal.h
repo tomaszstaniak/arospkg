@@ -263,6 +263,25 @@ apkg_status ak_source_kept(apkg_ctx *, const ak_source *, apkg_channel **,
 void ak_source_kept_facts(const char *root, const ak_source *,
                           ak_source_kept_info *);
 void ak_source_forget(const char *root, const char *name);
+/* What search reports, for callers that need the entries themselves: one
+ * offer per name in name order, from the kept indexes of enabled sources. */
+typedef struct {
+    const apkg_channel_entry_view *row;
+    const ak_source *source;
+    const char *state;
+} ak_offer;
+typedef struct {
+    apkg_ctx *ctx;
+    apkg_snapshot *snapshot;
+    ak_source *sources;
+    apkg_channel **channels;
+    ak_offer *v;
+    size_t nsources, enabled, kept, n;
+    long long fetched; /* the newest kept index; -1 none */
+    char digest[65];   /* of which snapshots are kept */
+} ak_offers;
+apkg_status ak_offers_open(const char *root, ak_offers *, apkg_error **);
+void ak_offers_close(ak_offers *);
 apkg_status ak_system_source(const char *root, char endpoint[AK_PATH],
                              char id[33], char package[128]);
 int ak_sources_valid(const ak_json *, int);

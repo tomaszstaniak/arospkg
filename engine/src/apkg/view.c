@@ -1,0 +1,1639 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 Tomasz Staniak <https://tomaszstaniak.com>
+ * arospkg 0.8's library calls over the engine (view.h). What only reads
+ * works on the texts of ak_day with 0.8's own code; what changes a root is
+ * one transaction of the engine. */
+#include "view.h"
+#include "internal.h"
+#include "pkg_target.h"
+#define INDEX_LIMIT (16u * 1024u * 1024u)
+#include "../../components/arospkg/src/libpkg/app.h"
+#include "../../components/arospkg/src/libpkg/entries.h"
+#include "../../components/arospkg/src/libpkg/internal.h"
+#include "../../components/arospkg/src/libpkg/listing.h"
+#include "../../components/arospkg/src/libpkg/news.h"
+#include "../../components/arospkg/src/libpkg/relations.h"
+#include "../../components/arospkg/src/libpkg/sha256.h"
+#include "../../components/arospkg/src/libpkg/updates.h"
+#include "../../components/arospkg/src/libpkg/upgrade.h"
+#include "../../components/arospkg/src/libpkg/util.h"
+#include "../../components/arospkg/src/libpkg/verify.h"
+#include "../../components/arospkg/src/pkgmanager/pm_plan.h"
+#include <dirent.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+#ifdef __AROS__
+#include <proto/dos.h>
+#include <proto/exec.h>
+#include <proto/workbench.h>
+#endif
+
+typedef struct {
+    struct pkg_ctx c; /* first: the front end's pkg_ctx is this */
+    ak_day day;
+    int pending_root;  /* an operation of the engine did not finish */
+    char *file;        /* a catalogue the user named */
+    char file_name[PKG_MAXPATH];
+    size_t file_size;
+    view_more more;
+    void *more_user;
+} view;
+#define V(c) ((view *)(c))
+
+/* ---- this program -------------------------------------------------------- */
+
+#ifndef PKG_ABI
+#define PKG_ABI ""
+#endif
+static char target_arch[16], target_abi[8];
+static const char *abi_forced;
+static int abi_all, verbose_on;
+const char *pkg_abi(void) { return *target_abi ? target_abi : PKG_ABI; }
+const char *pkg_arch(void) { return target_arch; }
+void pkg_set_abi_override(const char *a) { abi_forced = a; }
+const char *pkg_abi_override(void) { return abi_forced; }
+void pkg_set_abi_show_all(int v) { abi_all = v; }
+int pkg_abi_show_all(void) { return abi_all; }
+void pkg_set_verbose(int v) { verbose_on = v; }
+int pkg_verbose(void) { return verbose_on; }
+static const char *my_abi(void) { return abi_forced && *abi_forced ? abi_forced : pkg_abi(); }
+static void take_target(const char *target) {
+    struct pkg_target t;
+    char why[160];
+    target_arch[0] = target_abi[0] = 0;
+    if (pkg_target_parse(target, &t, why, sizeof why))
+        return;
+    snprintf(target_arch, sizeof target_arch, "%s", t.cpu);
+    snprintf(target_abi, sizeof target_abi, "%s", t.abi);
+}
+int pkg_self_sha256(char out[65]) {
+    strcpy(out, "unknown");
+#ifdef __AROS__
+    char name[512], here[520];
+    if (!GetProgramName((STRPTR)name, sizeof name - 1) || !name[0])
+        return -1;
+    if (!sha256_file(name, out))
+        return 0;
+    /* Typed without a path it is found where it was loaded from. */
+    snprintf(here, sizeof here, "PROGDIR:%s", (const char *)FilePart((STRPTR)name));
+    if (!sha256_file(here, out))
+        return 0;
+    strcpy(out, "unknown");
+#endif
+    return -1;
+}
+void pkg_days_ago(int days, char out[11]) {
+    time_t t = time(NULL) - (time_t)days * 86400;
+    struct tm *g = gmtime(&t);
+    out[0] = 0;
+    if (g)
+        strftime(out, 11, "%Y-%m-%d", g);
+}
+
+/* ---- errors --------------------------------------------------------------- */
+
+/* What PkgManager's window calls something, as the Shell does it. */
+static void in_shell_words(char *text, size_t size) {
+    static const char *const words[][2] = {
+        {"Choose Refresh", "Type apkg update"},
+        {"choose Refresh", "type apkg update"},
+        {"in Settings > Preferences", "in PkgManager's Settings > Preferences"}};
+    for (size_t i = 0; i < sizeof words / sizeof *words; i++) {
+        char *at = strstr(text, words[i][0]), rest[500];
+        if (!at)
+            continue;
+        snprintf(rest, sizeof rest, "%s", at + strlen(words[i][0]));
+        snprintf(at, size - (size_t)(at - text), "%s%s", words[i][1], rest);
+    }
+}
+pkg_status view_error(pkg_err *e, apkg_status code, apkg_error *err, const char *subject, const char *root) {
+    char what[500], todo[500] = "", message[300] = "", about[PKG_MAXPATH] = "";
+    pkg_status st;
+    if (err) {
+        const apkg_error_view *v = apkg_error_get(err);
+        snprintf(message, sizeof message, "%.*s", (int)v->message.size, v->message.data ? v->message.data : "");
+        snprintf(about, sizeof about, "%.*s", (int)v->subject.size, v->subject.data ? v->subject.data : "");
+    }
+    apkg_error_free(err);
+    pm_explain((int)code, message, NULL, root, what, sizeof what, todo, sizeof todo);
+    in_shell_words(todo, sizeof todo);
+    switch (code) {
+    case APKG_BUSY: st = PKG_E_LOCKED; break;
+    case APKG_RECOVERY_REQUIRED: st = PKG_E_UNRESOLVED_TXN; break;
+    case APKG_NOT_FOUND: st = PKG_E_NOT_FOUND; break;
+    case APKG_CONFLICT: case APKG_TARGET: st = PKG_E_CONFLICT; break;
+    case APKG_INTEGRITY: case APKG_TRUST: case APKG_SIGNATURE: st = PKG_E_VERIFY; break;
+    case APKG_NETWORK: st = PKG_E_NETWORK; break;
+    case APKG_DEPENDENCY: st = strstr(message, "needs it") ? PKG_E_REQUIRED : PKG_E_REQUIRES; break;
+    case APKG_REQUIREMENT: st = PKG_E_REQUIRES; break;
+    case APKG_CANCELLED: st = PKG_E_CANCELLED; break;
+    case APKG_NOMEM: st = PKG_E_NOMEM; break;
+    default: st = PKG_E_IO; break;
+    }
+    if (code == APKG_CANCELLED && !*message)
+        snprintf(what, sizeof what, "cancelled");
+    return pkg_fail(e, st, what, todo, *about ? about : subject);
+}
+
+/* ---- the root --------------------------------------------------------------- */
+
+static apkg_status load(view *v, unsigned want, apkg_error **e) {
+    ak_day_free(&v->day);
+    apkg_status code = ak_day_read(v->c.root, want, &v->day, e);
+    if (!code) {
+        take_target(v->day.target);
+        v->c.pending = v->day.pending;
+    }
+    return code;
+}
+static int agree_always(void *user, const apkg_plan *plan, const char *text) {
+    (void)user;
+    (void)plan;
+    (void)text;
+    return 1;
+}
+pkg_status pkg_open(const char *root, pkg_mode mode, pkg_ctx **out, pkg_err *e) {
+    char *state = NULL;
+    apkg_error *err = NULL;
+    view *v;
+    *out = NULL;
+    if (strlen(root) > PKG_MAXROOT)
+        return pkg_fail(e, PKG_E_IO, "the package directory's path is too long", "", root);
+    if (!(v = calloc(1, sizeof *v)))
+        return pkg_fail(e, PKG_E_NOMEM, "out of memory", "", root);
+    snprintf(v->c.root, sizeof v->c.root, "%s", root);
+    apkg_status code = apkg_client_root_status(root, 0, &state, &err);
+    if (!code && !strncmp(state, "pending", 7)) {
+        if (mode == PKG_OPEN_READ) {
+            v->pending_root = v->c.pending = 1;
+        } else {
+            apkg_result *r = NULL;
+            code = apkg_client_apply(APKG_CLIENT_RECOVER, root, "", NULL, agree_always, NULL, NULL, &r, &err);
+            apkg_result_free(r);
+            if (!code)
+                v->c.recovered = 1;
+        }
+    }
+    apkg_client_text_free(state);
+    if (!code && !v->pending_root)
+        code = load(v, AK_DAY_INDEX | AK_DAY_CONTENTS, &err);
+    if (code) {
+        free(v);
+        return view_error(e, code, err, root, root);
+    }
+    *out = &v->c;
+    return PKG_OK;
+}
+void pkg_close(pkg_ctx *c) {
+    if (!c)
+        return;
+    ak_day_free(&V(c)->day);
+    free(V(c)->file);
+    free(c);
+}
+void view_reload(pkg_ctx *c) {
+    apkg_error *err = NULL;
+    load(V(c), AK_DAY_INDEX | AK_DAY_CONTENTS, &err);
+    apkg_error_free(err);
+}
+void pkg_recovery_counts(const pkg_ctx *c, int *r, int *u) {
+    *r = c->recovered;
+    *u = c->unresolved;
+}
+int pkg_pending_txns(const pkg_ctx *c) { return c->pending; }
+const char *pkg_replacements_finished(const pkg_ctx *c) { return c->replaced_note; }
+void pkg_set_progress(pkg_ctx *c, pkg_progress cb, void *user) {
+    c->progress = cb;
+    c->progress_user = user;
+}
+void pkg_last_removal(pkg_ctx *c, pkg_removal *r) { *r = c->removal; }
+void view_ask(pkg_ctx *c, view_more more, void *user) {
+    V(c)->more = more;
+    V(c)->more_user = user;
+}
+int view_legacy(const pkg_ctx *c) { return ((const view *)c)->day.legacy; }
+int view_unreadable(const pkg_ctx *c) { return ((const view *)c)->pending_root; }
+const char *view_state(const pkg_ctx *c, const char *id) {
+    const ak_day *d = &((const view *)c)->day;
+    for (size_t i = 0; i < d->noffers; i++)
+        if (!strcmp(d->offers[i].name, id))
+            return d->offers[i].state;
+    return "";
+}
+const char *view_target(const pkg_ctx *c) { return ((const view *)c)->day.target; }
+const char *view_source(const pkg_ctx *c, const char *id) {
+    const ak_day *d = &((const view *)c)->day;
+    for (size_t i = 0; i < d->noffers; i++)
+        if (!strcmp(d->offers[i].name, id))
+            return d->offers[i].source;
+    return "";
+}
+
+/* The catalogue: the root's, or the file named with --index. Borrowed. */
+static const char *catalogue(pkg_ctx *c, const char *path, size_t *len) {
+    view *v = V(c);
+    if (!path) {
+        *len = v->day.index_size;
+        return v->day.index;
+    }
+    if (!v->file || strcmp(v->file_name, path)) {
+        unsigned char *raw = NULL;
+        free(v->file);
+        v->file = NULL;
+        if (ak_read(path, &raw, &v->file_size, 16u * 1024 * 1024))
+            return NULL;
+        v->file = (char *)raw;
+        snprintf(v->file_name, sizeof v->file_name, "%s", path);
+    }
+    *len = v->file_size;
+    return v->file;
+}
+static const char *shown(pkg_ctx *c, const char *path) { return path ? path : c->root; }
+
+static int same_id(const char *a, const char *b)
+{
+    for (; *a && *b; a++, b++) {
+        int x = *a >= 'A' && *a <= 'Z' ? *a + 32 : *a, y = *b >= 'A' && *b <= 'Z' ? *b + 32 : *b;
+        if (x != y) return 0;
+    }
+    return *a == *b;
+}
+
+/* The registry entry of an installed package. Borrowed. */
+static const char *recorded(pkg_ctx *c, const char *id, size_t *len) {
+    ak_day *d = &V(c)->day;
+    for (size_t i = 0; i < d->nrecords; i++)
+        if (same_id(d->records[i].name, id)) {
+            if (len)
+                *len = strlen(d->records[i].text);
+            return d->records[i].text;
+        }
+    return NULL;
+}
+static void member(const char *js, const js_tok *t, int n, int obj, const char *name, char *out, size_t len) {
+    out[0] = 0;
+    if (js_str(js, t, js_member(js, t, n, obj, name), out, len) != 0)
+        out[0] = 0;
+}
+static void record_text(const char *text, const char *name, char *out, size_t n) {
+    js_tok *t;
+    int nt = js_parse_alloc(text, strlen(text), &t, PKG_JSON_MAXTOK);
+    out[0] = 0;
+    if (nt <= 0)
+        return;
+    member(text, t, nt, 0, name, out, n);
+    free(t);
+}
+void view_signature(pkg_ctx *c, const char *id, char *out, size_t n) {
+    char sig[16], who[200];
+    const char *text = recorded(c, id, NULL);
+    out[0] = 0;
+    if (!text)
+        return;
+    record_text(text, "signature", sig, sizeof sig);
+    record_text(text, "authority", who, sizeof who);
+    if (!strcmp(sig, "verified"))
+        snprintf(out, n, "verified, by %s", who);
+    else
+        snprintf(out, n, "none -- installed by arospkg 0.8, checked by size and SHA-256");
+}
+
+/* ---- reading: 0.8's code on these texts ------------------------------------ */
+
+static pkg_status cannot_use(pkg_err *e, int code, const char *path)
+{
+    char why[160];
+    if (code == JS_ENOMEM)
+        return pkg_fail(e, PKG_E_NOMEM, "not enough memory to read the index",
+                        "Close other programs and try again.", path);
+    if (code == JS_ELIMIT) {
+        snprintf(why, sizeof why, "It holds more than %d JSON values, more than this "
+                 "apkg reads from one file. A newer apkg may read it.", PKG_JSON_MAXTOK);
+        return pkg_fail(e, PKG_E_VERIFY, "the index is too large", why, path);
+    }
+    return pkg_fail(e, PKG_E_VERIFY, "the index is not readable",
+                    "It is not valid JSON, or has no packages array. Run apkg update "
+                    "to fetch it again.", path);
+}
+
+pkg_status pkg_query(pkg_ctx *c, const char *index_path, const char *term, pkg_entries *out, int *hidden,
+                     pkg_err *e) {
+    size_t len;
+    int i;
+    memset(out, 0, sizeof *out);
+    const char *idx = catalogue(c, index_path, &len);
+    if (!idx)
+        return pkg_fail(e, PKG_E_NOT_FOUND, "no index -- run apkg update first", "", shown(c, index_path));
+    if ((i = entries_from_index_on(idx, len, term, pkg_arch(), my_abi(), pkg_abi_show_all(), out, hidden)) != 0) {
+        pkg_entries_free(out);
+        return cannot_use(e, i, shown(c, index_path));
+    }
+    for (i = 0; i < out->n; i++) {
+        size_t rl;
+        pkg_entry r;
+        const char *txt = recorded(c, out->v[i].id, &rl);
+        out->v[i].installed = txt != NULL;
+        if (txt && entry_from_registry(txt, rl, &r) == 0) {
+            snprintf(out->v[i].installed_version, sizeof out->v[i].installed_version, "%s", r.installed_version);
+            out->v[i].installed_revision = r.installed_revision;
+        }
+    }
+    return PKG_OK;
+}
+pkg_status pkg_installed(pkg_ctx *c, const char *index_path, pkg_entries *out, pkg_err *e) {
+    ak_day *d = &V(c)->day;
+    pkg_entries all = {0};
+    size_t len;
+    memset(out, 0, sizeof *out);
+    for (size_t i = 0; i < d->nrecords; i++) {
+        pkg_entry ent;
+        if (entry_from_registry(d->records[i].text, strlen(d->records[i].text), &ent) != 0)
+            continue;
+        snprintf(ent.abi, sizeof ent.abi, "%s", pkg_abi());
+        ent.ours = 1;
+        record_text(d->records[i].text, "summary", ent.summary, sizeof ent.summary);
+        record_text(d->records[i].text, "category", ent.category, sizeof ent.category);
+        record_text(d->records[i].text, "kind", ent.kind, sizeof ent.kind);
+        if (entries_push(out, &ent) != 0)
+            return pkg_fail(e, PKG_E_NOMEM, "out of memory", "", "");
+    }
+    /* The catalogue's words where it lists the package. */
+    const char *idx = catalogue(c, index_path, &len);
+    if (idx && entries_from_index(idx, len, NULL, "", 1, &all, NULL) == 0)
+        for (int i = 0; i < out->n; i++)
+            for (int j = 0; j < all.n; j++)
+                if (strcmp(out->v[i].id, all.v[j].id) == 0) {
+                    memcpy(out->v[i].summary, all.v[j].summary, sizeof out->v[i].summary);
+                    memcpy(out->v[i].category, all.v[j].category, sizeof out->v[i].category);
+                    memcpy(out->v[i].kind, all.v[j].kind, sizeof out->v[i].kind);
+                    break;
+                }
+    pkg_entries_free(&all);
+    return PKG_OK;
+}
+pkg_status pkg_requirements(pkg_ctx *c, const char *index_path, const char *id,
+                            char *out, size_t n, pkg_err *e)
+{
+    const char *idx; size_t len; js_tok *t; int ntok, arr, i, found = -1, nreq = 0;
+    req_ent reqs[MAXREQ]; char why[200]; size_t k = 0;
+
+    out[0] = 0;
+    idx = catalogue(c, index_path, &len);
+    if (!idx) return pkg_fail(e, PKG_E_NOT_FOUND, "no index -- run apkg update first", "", shown(c, index_path));
+    ntok = js_parse_alloc(idx, len, &t, PKG_JSON_MAXTOK);
+    if (ntok < 0) return cannot_use(e, ntok, shown(c, index_path));
+    arr = js_member(idx, t, ntok, 0, "packages");
+    {
+        int how;
+        found = index_select_variant(idx, t, ntok, arr, id, pkg_arch(), pkg_abi(), &how, NULL);
+    }
+    if (found < 0) { free(t); return pkg_fail(e, PKG_E_NOT_FOUND, "no such package in the index", "", id); }
+    if (req_parse(idx, t, ntok, found, reqs, MAXREQ, &nreq, why, sizeof why) != 0) {
+        free(t);
+        return pkg_fail(e, PKG_E_REQUIRES, "this package's system requirements are not readable", why, id);
+    }
+    free(t);
+    req_probe_all(reqs, nreq);
+    for (i = 0; i < nreq && k + 1 < n; i++)
+        k += (size_t)snprintf(out + k, n - k, "%s%s: %s (%s)", i ? "\n" : "",
+                              reqs[i].id, req_statename(reqs[i].state), reqs[i].why);
+    return PKG_OK;
+}
+
+pkg_status pkg_details_get(pkg_ctx *c, const char *index_path, const char *id,
+                           pkg_details *d, pkg_err *e)
+{
+    const char *idx, *txt; size_t len; int rc = 1;
+
+    memset(d, 0, sizeof *d);
+    idx = catalogue(c, index_path, &len);
+    if (!idx) d->index_missing = 1;
+    else {
+        rc = details_from_index(idx, len, id, pkg_arch(), my_abi(), d);
+        if (rc < 0) return cannot_use(e, rc, shown(c, index_path));
+    }
+    if ((txt = recorded(c, id, &len)) != NULL) {
+        pkg_entry r;
+        if (entry_from_registry(txt, len, &r) == 0) {
+            js_tok *t = NULL;
+            char dir[PKG_MAXID] = "", rabi[16] = "";
+            if (!d->in_index) {
+                /* Known to the registry alone: describe what is installed. */
+                d->e = r;
+                d->e.revision = r.installed_revision;
+            }
+            d->e.installed = 1;
+            snprintf(d->e.installed_version, sizeof d->e.installed_version, "%s", r.installed_version);
+            d->e.installed_revision = r.installed_revision;
+            snprintf(d->installed_arch, sizeof d->installed_arch, "%s", r.arch);
+            {
+                int ntok = js_parse_alloc(txt, len, &t, PKG_JSON_MAXTOK);
+                if (ntok > 0) {
+                    js_str(txt, t, js_member(txt, t, ntok, 0, "dir"), dir, sizeof dir);
+                    js_str(txt, t, js_member(txt, t, ntok, 0, "installed"), d->installed_when, sizeof d->installed_when);
+                    js_str(txt, t, js_member(txt, t, ntok, 0, "abi"), rabi, sizeof rabi);
+                    notes_from_element(txt, t, ntok, 0, d->notes_recorded, sizeof d->notes_recorded);
+                }
+                free(t);
+            }
+            snprintf(d->installed_dir, sizeof d->installed_dir, "%s/%s", c->root, dir[0] ? dir : id);
+            snprintf(d->installed_abi, sizeof d->installed_abi, "%s", rabi);
+        }
+    }
+    if (!d->in_index && !d->e.installed)
+        return pkg_fail(e, PKG_E_NOT_FOUND,
+                        d->index_missing ? "no index, and no such package installed -- run apkg update first"
+                                         : "no such package in the index, and none installed",
+                        "", id);
+    if (!d->in_index) {
+        if (d->installed_abi[0])
+            d->compat = pkg_compat_of(d->installed_arch, d->installed_abi, pkg_arch(), pkg_abi(),
+                                      d->compat_why, sizeof d->compat_why);
+        else {
+            /* Written before 0.3: the registry has the CPU, not the ABI, and
+               the install passed this client's ABI check. */
+            d->compat = PKG_COMPAT_NATIVE;
+            snprintf(d->compat_why, sizeof d->compat_why, "installed here for %s after the ABI check",
+                     d->installed_arch[0] ? d->installed_arch : "this machine");
+        }
+    }
+    /* The requirements are a question only for a package that is compatible,
+       and only the index says what they are. */
+    snprintf(d->requirements, sizeof d->requirements, "not checked");
+    if (d->in_index && d->compat == PKG_COMPAT_NATIVE) {
+        if (!d->e.requires[0]) snprintf(d->requirements, sizeof d->requirements, "none");
+        else {
+            char lines[1024]; pkg_err e2; memset(&e2, 0, sizeof e2);
+            if (pkg_requirements(c, index_path, id, lines, sizeof lines, &e2) == PKG_OK) {
+                const char *w = strstr(lines, ": missing") ? "missing"
+                              : strstr(lines, ": undetermined") ? "undetermined" : "satisfied";
+                snprintf(d->requirements, sizeof d->requirements, "%s", w);
+            }
+        }
+    }
+    if (d->in_index) snprintf(d->catalogue, sizeof d->catalogue, "%s", index_path ? index_path : V(c)->day.catalogue);
+    return PKG_OK;
+}
+
+pkg_status pkg_search(pkg_ctx *c, const char *index_path, const char *term,
+                      char **out, pkg_err *e)
+{
+    pkg_entries es;
+    int hidden = 0, i;
+    size_t cap = 16384, olen = 0;
+    char *buf;
+    pkg_status st = pkg_query(c, index_path, term, &es, &hidden, e);
+    if (st != PKG_OK) return st;
+
+    buf = (char *)malloc(cap);
+    if (!buf) { pkg_entries_free(&es); return pkg_fail(e, PKG_E_NOMEM, "out of memory", "", ""); }
+    buf[0] = 0;
+    for (i = 0; i < es.n; i++) {
+        const pkg_entry *p = &es.v[i];
+        if (olen + 700 >= cap) { cap *= 2; buf = (char *)realloc(buf, cap); if (!buf) break; }
+        /* Says why a listed entry is not for this machine: the CPU is
+           checked before the ABI, as everywhere else. */
+        const char *tag = p->ours ? ""
+            : (*pkg_arch() && p->arch[0] && strcmp(p->arch, pkg_arch())) ? "[other CPU] "
+            : !pkg_abi_known(p->abi) ? "[unknown ABI] " : "[other ABI] ";
+        olen += (size_t)sprintf(buf + olen, "%-20s %-10s %-9s %s%s\n",
+                                p->id, p->version, p->arch, tag, p->summary);
+    }
+    if (!es.n) olen += (size_t)sprintf(buf + olen, "nothing matches\n");
+    if (hidden)
+        olen += (size_t)sprintf(buf + olen,
+            "\n%d package(s) hidden: built for another CPU or ABI, or for one this\n"
+            "client cannot judge, so not known to run here. apkg show <id> says\n"
+            "why; --all-abi lists them.\n", hidden);
+    pkg_entries_free(&es);
+    *out = buf;
+    return PKG_OK;
+}
+
+pkg_status pkg_list(pkg_ctx *c, char **out, pkg_err *e) {
+    ak_day *d = &V(c)->day;
+    ak_buf b = {0};
+    b.max = AK_MAX;
+    ak_buf_add(&b, "%s", "");
+    for (size_t i = 0; i < d->nrecords; i++)
+        ak_buf_add(&b, "%s\n", d->records[i].name);
+    if (b.bad) {
+        free(b.data);
+        return pkg_fail(e, PKG_E_NOMEM, "out of memory", "", "");
+    }
+    *out = b.data;
+    return PKG_OK;
+}
+pkg_status pkg_info(pkg_ctx *c, const char *id, char **out, pkg_err *e) {
+    const char *txt = recorded(c, id, NULL);
+    if (!txt)
+        return pkg_fail(e, PKG_E_NOT_FOUND, "not installed", "", id);
+    if (!(*out = ak_copy(txt, strlen(txt))))
+        return pkg_fail(e, PKG_E_NOMEM, "out of memory", "", id);
+    return PKG_OK;
+}
+
+/* ---- updates --------------------------------------------------------------- */
+
+static void when_text(long long at, const char *format, char *out, size_t n) {
+    time_t t = (time_t)at;
+#ifdef __AROS__
+    struct tm *g = gmtime(&t);
+#else
+    struct tm *g = localtime(&t);
+#endif
+    out[0] = 0;
+    if (at > 0 && g)
+        strftime(out, n, format, g);
+}
+/* The engine decides what is newer; 0.8's rule knows version numbers only. */
+static void engine_says(const ak_day *d, pkg_update_row *r) {
+    const char *s = NULL;
+    for (size_t i = 0; i < d->noffers; i++)
+        if (!strcmp(d->offers[i].name, r->id))
+            s = d->offers[i].state;
+    if (!s)
+        return;
+    if (!strcmp(s, "upgrade")) {
+        if (r->state != PKG_UPD_BLOCKED && r->state != PKG_UPD_AVAILABLE) {
+            r->state = PKG_UPD_AVAILABLE;
+            r->why[0] = 0;
+        }
+    } else if (!strcmp(s, "current")) {
+        r->state = PKG_UPD_CURRENT;
+    } else if (!strcmp(s, "older")) {
+        if (r->state != PKG_UPD_NEWER_INSTALLED) {
+            r->state = PKG_UPD_NEWER_INSTALLED;
+            snprintf(r->why, sizeof r->why, "the installed one is newer; apkg does not go back to an older version");
+        }
+    } else if (!strcmp(s, "other-authority")) {
+        r->state = PKG_UPD_BLOCKED;
+        snprintf(r->why, sizeof r->why, "the installed copy comes from another publisher; remove it first to use this build");
+    } else if (!strcmp(s, "conflict")) {
+        r->state = PKG_UPD_BLOCKED;
+        snprintf(r->why, sizeof r->why, "several sources offer it and disagree; disable all but one of them in PkgManager's Settings > Preferences");
+    } else {
+        r->state = PKG_UPD_BLOCKED;
+        snprintf(r->why, sizeof r->why, "this system's package policy does not accept its publisher");
+    }
+    r->newer = r->state == PKG_UPD_AVAILABLE || r->state == PKG_UPD_BLOCKED;
+}
+pkg_status pkg_updates_get(pkg_ctx *c, const char *index_path, int probe, pkg_updates *out, pkg_err *e) {
+    ak_day *d = &V(c)->day;
+    upd_installed *inst = calloc(d->nrecords ? d->nrecords : 1, sizeof *inst);
+    size_t len = 0;
+    int n = 0, rc;
+    memset(out, 0, sizeof *out);
+    if (!inst)
+        return pkg_fail(e, PKG_E_NOMEM, "out of memory", "", "");
+    for (size_t i = 0; i < d->nrecords; i++) {
+        const char *txt = d->records[i].text;
+        js_tok *t;
+        int nt = js_parse_alloc(txt, strlen(txt), &t, PKG_JSON_MAXTOK);
+        if (nt <= 0)
+            continue;
+        upd_installed *r = &inst[n];
+        member(txt, t, nt, 0, "name", r->id, sizeof r->id);
+        member(txt, t, nt, 0, "version", r->version, sizeof r->version);
+        member(txt, t, nt, 0, "arch", r->arch, sizeof r->arch);
+        member(txt, t, nt, 0, "abi", r->abi, sizeof r->abi);
+        r->revision = js_long(txt, t, js_member(txt, t, nt, 0, "revision"), 0);
+        if (r->id[0])
+            n++;
+        free(t);
+    }
+    const char *idx = catalogue(c, index_path, &len);
+    if (idx && !index_path && d->index_time > 0) {
+        long long now = (long long)time(NULL);
+        out->catalogue_time = (long)d->index_time;
+        when_text(d->index_time, "%Y-%m-%d %H:%M", out->catalogue_when, sizeof out->catalogue_when);
+        out->catalogue_stale = now > d->index_time && now - d->index_time > PKG_CATALOGUE_STALE_DAYS * 86400LL;
+    }
+    rc = updates_compute(idx, len, inst, n, pkg_arch(), pkg_abi(), pkg_abi_override(), probe, out);
+    free(inst);
+    if (rc != 0) {
+        pkg_updates_free(out);
+        return pkg_fail(e, PKG_E_NOMEM, "out of memory", "", "");
+    }
+    if (!index_path && !d->legacy && out->catalogue == PKG_CAT_OK) {
+        out->newer = out->ready = out->blocked = 0;
+        for (int i = 0; i < out->n; i++) {
+            engine_says(d, &out->rows[i]);
+            out->newer += out->rows[i].newer;
+            out->ready += out->rows[i].state == PKG_UPD_AVAILABLE;
+            out->blocked += out->rows[i].state == PKG_UPD_BLOCKED;
+        }
+    }
+    out->pending = c->pending;
+    return PKG_OK;
+}
+int pkg_can_upgrade(const pkg_entry *e, char *why, size_t n) {
+    if (!e->installed) {
+        snprintf(why, n, "not installed");
+        return 0;
+    }
+    return upgrade_allowed(e->installed_version, e->installed_revision, e->version, e->revision, why, n) == 0;
+}
+
+/* ---- news -------------------------------------------------------------------- */
+
+static void mark_installed(pkg_ctx *c, pkg_news *nw) {
+    for (int i = 0; i < nw->n; i++)
+        nw->rows[i].installed = recorded(c, nw->rows[i].id, NULL) != NULL;
+}
+pkg_status pkg_news_last(pkg_ctx *c, const char *index_path, pkg_news *out, pkg_err *e) {
+    char *txt = NULL;
+    apkg_error *err = NULL;
+    memset(out, 0, sizeof *out);
+    apkg_status code = apkg_client_last_update(c->root, &txt, &err);
+    if (code == APKG_NOT_FOUND) {
+        apkg_error_free(err);
+        return PKG_OK;
+    }
+    if (code)
+        return view_error(e, code, err, c->root, c->root);
+    if (news_from_json(txt, strlen(txt), out) != 0) {
+        apkg_client_text_free(txt);
+        memset(out, 0, sizeof *out);
+        return pkg_fail(e, PKG_E_IO, "the record of the last update cannot be read", "apkg update writes it again.",
+                        c->root);
+    }
+    apkg_client_text_free(txt);
+    out->recorded = 1;
+    out->current = !index_path && V(c)->day.index && !strcmp(V(c)->day.digest, out->catalogue_sha256);
+    mark_installed(c, out);
+    return PKG_OK;
+}
+pkg_status pkg_recent(pkg_ctx *c, const char *index_path, const pkg_recent_opts *o, pkg_news *out, pkg_err *e) {
+    size_t len;
+    memset(out, 0, sizeof *out);
+    const char *idx = catalogue(c, index_path, &len);
+    if (!idx)
+        return pkg_fail(e, PKG_E_NOT_FOUND, "no catalogue -- run apkg update first", "", shown(c, index_path));
+    int rc = news_recent(idx, len, pkg_arch(), my_abi(), o, out);
+    if (rc != 0)
+        return cannot_use(e, rc, shown(c, index_path));
+    if (!index_path) {
+        when_text(V(c)->day.index_time, "%Y-%m-%d %H:%M", out->when, sizeof out->when);
+        snprintf(out->catalogue, sizeof out->catalogue, "%s", V(c)->day.catalogue);
+    }
+    mark_installed(c, out);
+    return PKG_OK;
+}
+
+/* ---- relations ------------------------------------------------------------ */
+
+/* Every installed package with its relations: the recorded ones, or for an
+ * entry from before arospkg 0.6 the catalogue's for that build. */
+static int load_installed(pkg_ctx *c, const char *idx, size_t idxlen, rel_inst **out, int *nout) {
+    ak_day *d = &V(c)->day;
+    js_tok *it = NULL;
+    int intok = -1, iarr = -1, n = 0;
+    *out = NULL;
+    *nout = 0;
+    if (!d->nrecords)
+        return 0;
+    rel_inst *v = calloc(d->nrecords, sizeof *v);
+    if (!v)
+        return -1;
+    if (idx && (intok = js_parse_alloc(idx, idxlen, &it, PKG_JSON_MAXTOK)) > 0)
+        iarr = js_member(idx, it, intok, 0, "packages");
+    for (size_t i = 0; i < d->nrecords; i++) {
+        const char *txt = d->records[i].text;
+        char why[200];
+        js_tok *t;
+        rel_inst *r = &v[n];
+        int nt = js_parse_alloc(txt, strlen(txt), &t, PKG_JSON_MAXTOK);
+        if (nt <= 0)
+            continue;
+        member(txt, t, nt, 0, "name", r->id, sizeof r->id);
+        member(txt, t, nt, 0, "version", r->version, sizeof r->version);
+        member(txt, t, nt, 0, "arch", r->arch, sizeof r->arch);
+        member(txt, t, nt, 0, "abi", r->abi, sizeof r->abi);
+        member(txt, t, nt, 0, "reason", r->reason, sizeof r->reason);
+        r->revision = js_long(txt, t, js_member(txt, t, nt, 0, "revision"), 0);
+        if (!r->abi[0])
+            snprintf(r->abi, sizeof r->abi, "%s", pkg_abi());
+        r->rel_known = js_member(txt, t, nt, 0, "relations_schema") >= 0;
+        if (r->rel_known && rel_read(txt, t, nt, 0, &r->rel, why, sizeof why) != 0)
+            r->rel_known = 0;
+        if (!r->rel_known && iarr >= 0) {
+            int how, same, el = index_select_variant(idx, it, intok, iarr, r->id, r->arch, r->abi, &how, &same);
+            if (el >= 0 && how == VARIANT_ONE && rel_read(idx, it, intok, el, &r->rel, why, sizeof why) != 0)
+                memset(&r->rel, 0, sizeof r->rel);
+        }
+        if (r->id[0])
+            n++;
+        free(t);
+    }
+    if (intok > 0)
+        free(it);
+    *out = v;
+    *nout = n;
+    return 0;
+}
+static pkg_status plan_for(struct pkg_ctx *c, const char *index_path, const char *id, int upgrade,
+                           const char *arch, const char *abi,
+                           rel_plan *rp, rel_inst **inst, int *ninst, pkg_err *e)
+{
+    size_t len; const char *idx = catalogue(c, index_path, &len);
+    int rc;
+    if (!idx) return pkg_fail(e, PKG_E_NOT_FOUND, "no catalogue -- run apkg update first", "", shown(c, index_path));
+    if (load_installed(c, idx, len, inst, ninst) != 0) { return pkg_fail(e, PKG_E_NOMEM, "out of memory", "", id); }
+    rc = rel_plan_install(idx, len, *inst, *ninst, id, arch && *arch ? arch : pkg_arch(),
+                          abi && *abi ? abi : my_abi(), upgrade, rp);
+    if (rc != 0 && rp->ok) return cannot_use(e, rc, shown(c, index_path));
+    return PKG_OK;
+}
+
+pkg_status pkg_relations_get(pkg_ctx *c, const char *index_path, const char *id,
+                             pkg_relation *rows, int max, int *nrows, pkg_err *e)
+{
+    size_t len = 0; const char *idx = catalogue(c, index_path, &len);
+    rel_inst *inst = NULL; int ninst = 0, i;
+    rel_decl *d = (rel_decl *)calloc(1, sizeof *d);
+    *nrows = 0;
+    if (!d) { return pkg_fail(e, PKG_E_NOMEM, "out of memory", "", id); }
+    if (load_installed(c, idx, len, &inst, &ninst) != 0) { free(d); return pkg_fail(e, PKG_E_NOMEM, "out of memory", "", id); }
+    {
+        /* The catalogue's build for this system; else what the registry recorded. */
+        int found = 0;
+        if (idx) {
+            js_tok *t; int nt = js_parse_alloc(idx, len, &t, PKG_JSON_MAXTOK);
+            if (nt > 0) {
+                int how, same, el = index_select_variant(idx, t, nt, js_member(idx, t, nt, 0, "packages"),
+                                                        id, pkg_arch(), my_abi(), &how, &same);
+                char why[200];
+                if (el >= 0 && rel_read(idx, t, nt, el, d, why, sizeof why) == 0) found = 1;
+                free(t);
+            }
+        }
+        for (i = 0; !found && i < ninst; i++) if (same_id(inst[i].id, id)) { *d = inst[i].rel; found = 1; }
+    }
+    *nrows = rel_rows(idx, len, d, inst, ninst, pkg_arch(), my_abi(), rows, max);
+    /* And the other way: what installed here needs this one. */
+    for (i = 0; i < ninst && *nrows < max; i++) {
+        int j;
+        for (j = 0; j < inst[i].rel.ndepends; j++)
+            if (same_id(inst[i].rel.depends[j].id, id)) {
+                pkg_relation *r = &rows[(*nrows)++];
+                memset(r, 0, sizeof *r);
+                r->kind = PKG_REL_NEEDED_BY;
+                snprintf(r->id, sizeof r->id, "%s", inst[i].id);
+                snprintf(r->min_version, sizeof r->min_version, "%s", inst[i].rel.depends[j].min_version);
+                r->installed = r->satisfied = 1;
+                snprintf(r->state, sizeof r->state, "installed; it cannot be removed while %s is", inst[i].id);
+                break;
+            }
+    }
+    free(inst); free(d);
+    return PKG_OK;
+}
+static pkg_status check_remove(struct pkg_ctx *c, const char *id, pkg_err *e)
+{
+    rel_inst *inst = NULL; int ninst = 0, n, rc;
+    char who[400], why[500]; const char *idx; size_t len = 0;
+    /* Entries from before 0.6 recorded no relations: the catalogue on this
+       machine says what they need. */
+    idx = catalogue(c, NULL, &len);
+    rc = load_installed(c, idx, len, &inst, &ninst);
+    if (rc != 0) return pkg_fail(e, PKG_E_NOMEM, "out of memory", "", id);
+    n = rel_required_by(inst, ninst, id, NULL, who, sizeof who);
+    free(inst);
+    if (!n) return PKG_OK;
+    snprintf(why, sizeof why, "Installed package%s that need%s it: %s. Remove %s first; nothing was changed.",
+             n == 1 ? "" : "s", n == 1 ? "s" : "", who, n == 1 ? "that one" : "those");
+    return pkg_fail(e, PKG_E_REQUIRED, "other installed packages need it", why, id);
+}
+
+char *pkg_install_plan_json(const pkg_install_plan *pl)
+{
+    size_t cap = 2048 + (size_t)pl->nops * 700;
+    char *buf = (char *)malloc(cap);
+    js_out o; int i;
+    static const char *const kinds[] = { "install-dependency", "install", "remove-replaced", "mark-explicit" };
+    if (!buf) return NULL;
+    js_out_init(&o, buf, cap);
+    js_raw(&o, "{ "); js_key(&o, "schema"); js_vlong(&o, 1);
+    js_raw(&o, ", "); js_key(&o, "ok"); js_raw(&o, pl->ok ? "true" : "false");
+    js_raw(&o, ", "); js_key(&o, "refusal"); js_vstr(&o, pl->ok ? "" : pl->why);
+    js_raw(&o, ",\n  "); js_key(&o, "steps"); js_raw(&o, "[");
+    for (i = 0; i < pl->nops; i++) {
+        const pkg_plan_op *s = &pl->ops[i];
+        js_raw(&o, i ? ",\n    { " : "\n    { ");
+        js_key(&o, "action"); js_vstr(&o, kinds[s->kind]);
+        js_raw(&o, ", "); js_key(&o, "id"); js_vstr(&o, s->id);
+        js_raw(&o, ", "); js_key(&o, "version"); js_vstr(&o, s->version);
+        js_raw(&o, ", "); js_key(&o, "revision"); js_vlong(&o, s->revision);
+        js_raw(&o, ", "); js_key(&o, "note"); js_vstr(&o, s->note);
+        js_raw(&o, ", "); js_key(&o, "done"); js_raw(&o, s->done ? "true" : "false");
+        js_raw(&o, ", "); js_key(&o, "result"); js_vstr(&o, s->done ? pkg_strstatus(s->status) : "");
+        js_raw(&o, ", "); js_key(&o, "error"); js_vstr(&o, s->error);
+        js_raw(&o, " }");
+    }
+    js_raw(&o, pl->nops ? "\n  ]\n}\n" : "]\n}\n");
+    if (o.fail) { free(buf); return NULL; }
+    return buf;
+}
+
+pkg_status pkg_plan_install(pkg_ctx *c, const char *index_path, const char *id, pkg_install_plan *out, pkg_err *e) {
+    rel_inst *inst = NULL;
+    int ninst = 0;
+    memset(out, 0, sizeof *out);
+    if (recorded(c, id, NULL))
+        return pkg_fail(e, PKG_E_EXISTS, "already installed", "Remove it first if you want to install it again.", id);
+    rel_plan *rp = malloc(sizeof *rp);
+    if (!rp)
+        return pkg_fail(e, PKG_E_NOMEM, "out of memory", "", id);
+    pkg_status st = plan_for(c, index_path, id, 0, NULL, NULL, rp, &inst, &ninst, e);
+    if (st == PKG_OK) {
+        out->ok = rp->ok;
+        out->status = rp->status;
+        snprintf(out->why, sizeof out->why, "%s", rp->why);
+        for (int i = 0; rp->ok && i < rp->nops && i < PKG_PLAN_OPS; i++) {
+            pkg_plan_op *o = &out->ops[out->nops++];
+            o->kind = rp->ops[i].kind == RELOP_DEP      ? PKG_OP_DEPENDENCY
+                      : rp->ops[i].kind == RELOP_TARGET ? PKG_OP_INSTALL
+                                                        : PKG_OP_REMOVE_REPLACED;
+            snprintf(o->id, sizeof o->id, "%s", rp->ops[i].id);
+            snprintf(o->version, sizeof o->version, "%s", rp->ops[i].version);
+            o->revision = rp->ops[i].revision;
+            snprintf(o->note, sizeof o->note, "%s", rp->ops[i].note);
+        }
+        out->extra = out->nops ? out->nops - 1 : 0;
+    }
+    free(rp);
+    free(inst);
+    return st;
+}
+
+/* ---- changing: one transaction of the engine --------------------------------- */
+
+typedef struct {
+    pkg_ctx *c;
+    const char *id;
+    const pkg_install_plan *shown;
+    int dry, asked, declined;
+    char *text;
+    pm_plan plan;
+} asking;
+static apkg_event_action event(void *user, const apkg_event *ev) {
+    asking *a = user;
+    pkg_progress_ev p;
+    char subject[PKG_MAXID * 4];
+    int cancel = 0;
+    if (!a->c->progress || ev->kind != APKG_EVENT_PROGRESS)
+        return APKG_CONTINUE;
+    snprintf(subject, sizeof subject, "%.*s", (int)ev->subject.size, ev->subject.data ? ev->subject.data : "");
+    p.phase = ev->phase == APKG_PHASE_FETCH   ? "download"
+              : ev->phase == APKG_PHASE_CHECK ? "verify"
+              : ev->phase == APKG_PHASE_STAGE ? "extract"
+                                              : "publish";
+    p.id = *subject ? subject : a->id;
+    p.done = (unsigned long)ev->completed;
+    p.total = ev->total.state == APKG_KNOWN ? (unsigned long)ev->total.value : 0;
+    p.can_cancel = ev->cancellable;
+    a->c->progress(a->c->progress_user, &p, &cancel);
+    return cancel && ev->cancellable ? APKG_REQUEST_CANCEL : APKG_CONTINUE;
+}
+static int was_shown(const asking *a, const char *name) {
+    if (!strcmp(a->id, name))
+        return 1;
+    for (int i = 0; a->shown && i < a->shown->nops; i++)
+        if (!strcmp(a->shown->ops[i].id, name))
+            return 1;
+    return 0;
+}
+static int agree(void *user, const apkg_plan *plan, const char *text) {
+    asking *a = user;
+    int more = 0;
+    (void)plan;
+    a->asked = 1;
+    if (a->dry) {
+        a->text = ak_copy(text, strlen(text));
+        if (pm_plan_parse(text, &a->plan))
+            memset(&a->plan, 0, sizeof a->plan);
+        return 0;
+    }
+    /* A plan these words do not cover is asked about as it is. */
+    if (pm_plan_parse(text, &a->plan))
+        more = 1;
+    else {
+        for (int i = 0; i < a->plan.n; i++)
+            more += a->plan.v[i].changed && !was_shown(a, a->plan.v[i].name);
+        more += a->plan.overflow + a->plan.system;
+    }
+    if (!more)
+        return 1;
+    if (V(a->c)->more && V(a->c)->more(V(a->c)->more_user, text))
+        return 1;
+    a->declined = 1;
+    return 0;
+}
+static apkg_status engine(asking *a, apkg_client_action action, apkg_result **r, apkg_error **err) {
+    apkg_observer o = {event, a, NULL};
+    if (action != APKG_CLIENT_SOURCE_INSTALL)
+        return apkg_client_apply(action, a->c->root, a->id, NULL, agree, a, &o, r, err);
+    apkg_client_request q = {0};
+    q.contract_version = APKG_CONTRACT_VERSION;
+    q.struct_size = sizeof q;
+    q.action = action;
+    q.root = a->c->root;
+    q.argument = a->id;
+    q.confirm = agree;
+    q.user = a;
+    q.observer = &o;
+    return apkg_client_request_apply(&q, r, err);
+}
+static pkg_status change(pkg_ctx *c, const char *index_path, const char *id, apkg_client_action action,
+                         const pkg_install_plan *plan, pkg_err *e) {
+    asking *a = calloc(1, sizeof *a);
+    apkg_result *r = NULL;
+    apkg_error *err = NULL;
+    pkg_status st = PKG_OK;
+    if (!a)
+        return pkg_fail(e, PKG_E_NOMEM, "out of memory", "", id);
+    if (index_path) {
+        free(a);
+        return pkg_fail(e, PKG_E_VERIFY, "a catalogue file can only be read",
+                        "What is installed comes from the root's software sources, which are signed.", index_path);
+    }
+    if (V(c)->day.legacy) {
+        free(a);
+        return pkg_fail(e, PKG_E_IO, "arospkg 0.8 still manages this drawer", "Import its applications with: apkg import",
+                        c->root);
+    }
+    a->c = c;
+    a->id = id;
+    a->shown = plan;
+    apkg_status code = engine(a, action, &r, &err);
+    if (code == APKG_CANCELLED && a->declined) {
+        apkg_error_free(err);
+        st = pkg_fail(e, PKG_E_CANCELLED, "the plan was not accepted", "Nothing was changed.", id);
+    } else if (code)
+        st = view_error(e, code, err, id, c->root);
+    else
+        apkg_error_free(err);
+    apkg_result_free(r);
+    free(a);
+    view_reload(c);
+    return st;
+}
+pkg_status pkg_install_plan_run(pkg_ctx *c, const char *index_path, pkg_install_plan *pl, pkg_stop stop, pkg_err *e) {
+    int target = -1;
+    (void)stop;
+    if (!pl->ok)
+        return pkg_fail(e, pl->status ? pl->status : PKG_E_REQUIRES, "the plan was refused", pl->why, "");
+    for (int i = 0; i < pl->nops; i++)
+        if (pl->ops[i].kind == PKG_OP_INSTALL)
+            target = i;
+    if (target < 0)
+        return pkg_fail(e, PKG_E_IO, "the plan installs nothing", "", "");
+    /* All of it or nothing, unlike 0.8, where each package was one step. */
+    pkg_status st = change(c, index_path, pl->ops[target].id, APKG_CLIENT_SOURCE_INSTALL, pl, e);
+    for (int i = 0; i < pl->nops; i++) {
+        if (st != PKG_OK && i != target)
+            continue;
+        pl->ops[i].done = 1;
+        pl->ops[i].status = st;
+        if (st != PKG_OK)
+            snprintf(pl->ops[i].error, sizeof pl->ops[i].error, "%s%s%.60s", e->summary, e->detail[0] ? ": " : "", e->detail);
+    }
+    return st;
+}
+pkg_status pkg_upgrade(pkg_ctx *c, const char *index_path, const char *id, pkg_stop stop, pkg_err *e) {
+    pkg_details *d = malloc(sizeof *d);
+    char why[240];
+    const char *state;
+    pkg_status st = PKG_OK;
+    (void)stop;
+    if (!d)
+        return pkg_fail(e, PKG_E_NOMEM, "out of memory", "", id);
+    if (!recorded(c, id, NULL))
+        st = pkg_fail(e, PKG_E_NOT_FOUND, "not installed", "", id);
+    if (st == PKG_OK)
+        st = pkg_details_get(c, index_path, id, d, e);
+    if (st == PKG_OK && d->index_missing)
+        st = pkg_fail(e, PKG_E_NOT_FOUND, "cannot read the index", "Run apkg update to fetch one.", c->root);
+    else if (st == PKG_OK && !d->in_index)
+        st = pkg_fail(e, PKG_E_NOT_FOUND, "no such package in the index", "", id);
+    state = view_state(c, id);
+    /* Only what is current or older is refused here: the engine says best
+     * why any other offer cannot be taken. */
+    if (st == PKG_OK && (!strcmp(state, "current") || !strcmp(state, "older"))) {
+        if (pkg_can_upgrade(&d->e, why, sizeof why))
+            snprintf(why, sizeof why, "the installed one is %s", strcmp(state, "older") ? "the one the index offers" : "newer");
+        st = pkg_fail(e, PKG_E_CONFLICT, "nothing to upgrade to", why, id);
+    }
+    free(d);
+    return st == PKG_OK ? change(c, index_path, id, APKG_CLIENT_SOURCE_INSTALL, NULL, e) : st;
+}
+pkg_status pkg_rollback(pkg_ctx *c, const char *id, pkg_stop stop, pkg_err *e) {
+    (void)stop;
+    return change(c, NULL, id, APKG_CLIENT_ROLLBACK_LAST, NULL, e);
+}
+int pkg_can_rollback(pkg_ctx *c, const char *id, char *why, size_t n) {
+    if (!recorded(c, id, NULL)) {
+        snprintf(why, n, "not installed");
+        return 0;
+    }
+    if (V(c)->day.legacy) {
+        char path[AK_PATH], leaf[300];
+        snprintf(leaf, sizeof leaf, "db/previous/%s.json", id);
+        if (ak_path(path, c->root, leaf) || ak_exists(path) != 1) {
+            snprintf(why, n, "no upgrade of this package is recorded, or its record is gone");
+            return 0;
+        }
+        return 1;
+    }
+    asking *a = calloc(1, sizeof *a);
+    apkg_result *r = NULL;
+    apkg_error *err = NULL;
+    if (!a) {
+        snprintf(why, n, "out of memory");
+        return 0;
+    }
+    a->c = c;
+    a->id = id;
+    a->dry = 1;
+    apkg_status code = engine(a, APKG_CLIENT_ROLLBACK_LAST, &r, &err);
+    int can = code == APKG_CANCELLED && a->asked;
+    if (!can) {
+        const apkg_error_view *v = err ? apkg_error_get(err) : NULL;
+        if (v && v->message.size)
+            snprintf(why, n, "%.*s", (int)v->message.size, v->message.data);
+        else
+            snprintf(why, n, "no earlier version of this package is recorded");
+    }
+    apkg_error_free(err);
+    apkg_result_free(r);
+    free(a->text);
+    free(a);
+    return can;
+}
+
+/* ---- the files ----------------------------------------------------------------- */
+
+static void drawer_of(pkg_ctx *c, const char *id, char *out, size_t n) {
+    char dir[PKG_MAXID] = "", leaf[AK_PATH];
+    const char *txt = recorded(c, id, NULL);
+    if (txt)
+        record_text(txt, "dir", dir, sizeof dir);
+    if (ak_path(leaf, c->root, dir[0] ? dir : id) || strlen(leaf) >= n)
+        out[0] = 0;
+    else
+        strcpy(out, leaf);
+}
+/* The files of a record (contents) or of a live tree (files). -1 when it
+ * cannot be read, -2 without memory. */
+static int files_of(const char *text, const char *list, inv_ent **out, int *n) {
+    js_tok *t;
+    int nt = js_parse_alloc(text, strlen(text), &t, PKG_JSON_MAXTOK), at;
+    *out = NULL;
+    *n = 0;
+    if (nt <= 0)
+        return nt == JS_ENOMEM ? -2 : -1;
+    at = js_member(text, t, nt, 0, list);
+    if (at < 0 || t[at].type != JS_ARR) {
+        free(t);
+        return 0;
+    }
+    if (!(*out = calloc((size_t)t[at].size + 1, sizeof **out))) {
+        free(t);
+        return -2;
+    }
+    for (int el = js_child(t, nt, at); el >= 0; el = js_sibling(t, nt, el)) {
+        inv_ent *f = &(*out)[*n];
+        char type[16], size[24];
+        member(text, t, nt, el, "type", type, sizeof type);
+        if (*type && strcmp(type, "file"))
+            continue;
+        member(text, t, nt, el, "path", f->rel, sizeof f->rel);
+        member(text, t, nt, el, "sha256", f->sha, sizeof f->sha);
+        /* The engine writes numbers as strings. */
+        member(text, t, nt, el, "size", size, sizeof size);
+        f->size = *size ? atol(size) : js_long(text, t, js_member(text, t, nt, el, "size"), -1);
+        if (f->rel[0])
+            ++*n;
+    }
+    free(t);
+    return 0;
+}
+static void icon_verdict(pkg_ctx *c, const char *id, char *out, size_t n) {
+    const char *txt = recorded(c, id, NULL);
+    char state[24] = "", want[65] = "", sha[65] = "", leaf[PKG_MAXID + 8], path[AK_PATH];
+    js_tok *t;
+    int nt = txt ? js_parse_alloc(txt, strlen(txt), &t, PKG_JSON_MAXTOK) : 0;
+    if (nt > 0) {
+        int icon = js_member(txt, t, nt, 0, "icon");
+        if (icon >= 0) {
+            member(txt, t, nt, icon, "state", state, sizeof state);
+            member(txt, t, nt, icon, "sha256", want, sizeof want);
+        }
+        free(t);
+    }
+    snprintf(leaf, sizeof leaf, "%s.info", id);
+    if (strcmp(state, "installed")) {
+        snprintf(out, n, "%s", *state ? state : "none");
+        return;
+    }
+    if (ak_path(path, c->root, leaf) || ak_exists(path) != 1)
+        snprintf(out, n, "missing");
+    else
+        snprintf(out, n, sha256_file(path, sha) == 0 && !strcmp(sha, want) ? "ours" : "changed locally");
+}
+static pkg_status compare(pkg_ctx *c, const char *id, pkg_verify_result *out, vf_item **items, int *nitems, pkg_err *e) {
+    const char *txt = recorded(c, id, NULL);
+    inv_ent *reg = NULL, *live = NULL;
+    int nreg = 0, nlive = 0, n;
+    char dest[PKG_MAXPATH], *tree = NULL;
+    ak_identity identity;
+    memset(out, 0, sizeof *out);
+    *items = NULL;
+    *nitems = 0;
+    if (!txt)
+        return pkg_fail(e, PKG_E_NOT_FOUND, "not installed", "", id);
+    drawer_of(c, id, dest, sizeof dest);
+    int rc = files_of(txt, "contents", &reg, &nreg);
+    if (!rc && ak_exists(dest) == 1) {
+        if (ak_tree_read(dest, INDEX_LIMIT, &tree, &identity)) {
+            free(reg);
+            return pkg_fail(e, PKG_E_IO, "cannot read the drawer", "", dest);
+        }
+        rc = files_of(tree, "files", &live, &nlive);
+    }
+    free(tree);
+    n = nreg + nlive + 1;
+    if (rc || !(*items = malloc(sizeof **items * (size_t)n)) ||
+        (n = verify_classify(reg, nreg, live, nlive, *items, n, &out->ok, &out->changed, &out->missing, &out->unknown)) < 0) {
+        free(reg);
+        free(live);
+        free(*items);
+        *items = NULL;
+        return pkg_fail(e, rc == -1 ? PKG_E_IO : PKG_E_NOMEM, rc == -1 ? "the file list cannot be read" : "out of memory", "", id);
+    }
+    free(reg);
+    free(live);
+    *nitems = n;
+    icon_verdict(c, id, out->icon, sizeof out->icon);
+    return PKG_OK;
+}
+pkg_status pkg_verify(pkg_ctx *c, const char *id, pkg_verify_result *out, char **listing, pkg_err *e) {
+    vf_item *items;
+    ak_buf b = {0};
+    int n;
+    pkg_status st = compare(c, id, out, &items, &n, e);
+    if (listing)
+        *listing = NULL;
+    if (st != PKG_OK || !listing)
+        goto done;
+    b.max = INDEX_LIMIT;
+    ak_buf_add(&b, "%s", "");
+    for (int i = 0; i < n; i++)
+        ak_buf_add(&b, "%-18s %s\n", verify_statename(items[i].state), items[i].rel);
+    if (b.bad) {
+        free(b.data);
+        st = pkg_fail(e, PKG_E_NOMEM, "out of memory", "", id);
+    } else
+        *listing = b.data;
+done:
+    free(items);
+    return st;
+}
+pkg_status pkg_remove(pkg_ctx *c, const char *id, pkg_stop stop, pkg_err *e) {
+    pkg_removal *r = &c->removal;
+    pkg_verify_result v;
+    vf_item *items = NULL;
+    pkg_err ignored;
+    char dest[PKG_MAXPATH], path[AK_PATH], icon[AK_PATH], leaf[PKG_MAXID + 8];
+    int n = 0;
+    (void)stop;
+    memset(r, 0, sizeof *r);
+    if (!recorded(c, id, NULL))
+        return pkg_fail(e, PKG_E_NOT_FOUND, "not installed", "", id);
+    drawer_of(c, id, dest, sizeof dest);
+    snprintf(leaf, sizeof leaf, "%s.info", id);
+    int had_icon = !ak_path(icon, c->root, leaf) && ak_exists(icon) == 1;
+    /* What stays is known from the state before: read first, said after. */
+    int read = compare(c, id, &v, &items, &n, &ignored) == PKG_OK;
+    pkg_status st = change(c, NULL, id, APKG_CLIENT_REMOVE, NULL, e);
+    if (st == PKG_OK) {
+        for (int i = 0; read && i < n; i++) {
+            if ((items[i].state != VF_CHANGED && items[i].state != VF_UNKNOWN) || ak_path(path, dest, items[i].rel) ||
+                ak_exists(path) != 1)
+                continue;
+            if (items[i].state == VF_CHANGED) {
+                r->kept++;
+                if (r->named < 10)
+                    snprintf(r->names[r->named++], sizeof r->names[0], "%s", items[i].rel);
+            } else {
+                r->others++;
+                if (r->others_named < 10)
+                    snprintf(r->other_names[r->others_named++], sizeof r->other_names[0], "%s", items[i].rel);
+            }
+        }
+        if (ak_exists(dest) == 1)
+            snprintf(r->dir, sizeof r->dir, "%s", dest);
+        if (had_icon && ak_exists(icon) == 1 && !r->dir[0])
+            snprintf(r->icon, sizeof r->icon, "%s", icon);
+    }
+    free(items);
+    return st;
+}
+
+/* ---- dry runs ------------------------------------------------------------------- */
+
+typedef struct { char *p; size_t len, cap; } rep;
+static void rep_add(rep *r, const char *fmt, ...)
+{
+    va_list ap; int n;
+    if (!r->p) { r->cap = 8192; r->p = (char *)malloc(r->cap); if (!r->p) return; r->p[0] = 0; }
+    for (;;) {
+        va_start(ap, fmt); n = vsnprintf(r->p + r->len, r->cap - r->len, fmt, ap); va_end(ap);
+        if (n < 0) return;
+        if ((size_t)n < r->cap - r->len) { r->len += (size_t)n; return; }
+        { char *q = (char *)realloc(r->p, r->cap * 2); if (!q) return; r->p = q; r->cap *= 2; }
+    }
+}
+
+
+static void needs(pkg_ctx *c, const char *index_path, const char *id, rep *r) {
+    char lines[2048], *p = lines;
+    pkg_err ignored;
+    memset(&ignored, 0, sizeof ignored);
+    if (pkg_requirements(c, index_path, id, lines, sizeof lines, &ignored) != PKG_OK)
+        return;
+    while (*p) {
+        char *end = strchr(p, '\n');
+        rep_add(r, "  requires %.*s\n", (int)(end ? end - p : (long)strlen(p)), p);
+        p = end ? end + 1 : p + strlen(p);
+    }
+}
+/* The engine's own plan, in 0.8's words. */
+static pkg_status engine_plan(pkg_ctx *c, const char *id, apkg_client_action action, const char *op, const char *have,
+                              rep *r, pkg_err *e) {
+    asking *a = calloc(1, sizeof *a);
+    apkg_result *res = NULL;
+    apkg_error *err = NULL;
+    pkg_status st = PKG_OK;
+    if (!a)
+        return pkg_fail(e, PKG_E_NOMEM, "out of memory", "", id);
+    a->c = c;
+    a->id = id;
+    a->dry = 1;
+    apkg_status code = engine(a, action, &res, &err);
+    if (code != APKG_CANCELLED || !a->asked) {
+        if (code)
+            st = view_error(e, code, err, id, c->root);
+        else
+            rep_add(r, "nothing to do: %s is as it would be\n", id);
+    } else {
+        apkg_error_free(err);
+        if (!a->plan.n && a->text)
+            rep_add(r, "%s", a->text);
+        for (int i = 0; i < a->plan.n; i++) {
+            const pm_plan_pkg *p = &a->plan.v[i];
+            char to[80];
+            if (!p->changed)
+                continue;
+            rev_label(to, sizeof to, p->version, (long)p->revision > 1 ? (long)p->revision : 0);
+            if (!p->selected)
+                rep_add(r, "would remove %s %s\n", p->name, to);
+            else if (!strcmp(p->name, id) && *have)
+                rep_add(r, "would %s %s: %s -> %s\n", op, id, have, to);
+            else
+                rep_add(r, "would install %s %s\n", p->name, to);
+            rep_add(r, "  %d add, %d replace, %d remove, %d kept\n", p->create, p->replace, p->remove, p->preserve);
+        }
+        for (int i = 0; i < a->plan.nreq; i++)
+            rep_add(r, "  %s\n", a->plan.req[i]);
+    }
+    apkg_result_free(res);
+    free(a->text);
+    free(a);
+    return st;
+}
+pkg_status pkg_dry_run(pkg_ctx *c, const char *index_path, const char *op, const char *id, int allow_fetch,
+                       char **report, pkg_err *e) {
+    rep r = {0};
+    pkg_details *d = malloc(sizeof *d);
+    char have[80] = "", offered[80] = "", why[240];
+    pkg_status st = PKG_OK;
+    *report = NULL;
+    if (!d)
+        return pkg_fail(e, PKG_E_NOMEM, "out of memory", "", id);
+    memset(d, 0, sizeof *d);
+    int install = !strcmp(op, "install"), upgrade = !strcmp(op, "upgrade"), remove = !strcmp(op, "remove");
+    const char *there = recorded(c, id, NULL);
+    rep_add(&r, "dry run: %s %s -- nothing will be changed\n", op, id);
+    if (c->pending)
+        rep_add(&r, "note: %d uncommitted transaction(s) exist and are NOT recovered by a dry run;\n"
+                    "      run apkg doctor --retry first, and read this plan as provisional\n", c->pending);
+    if (!install && !there)
+        st = pkg_fail(e, PKG_E_NOT_FOUND, "not installed", "", id);
+    else if (install && there)
+        rep_add(&r, "already installed; an install would be refused\n");
+    else {
+        if (install || upgrade || there)
+            st = pkg_details_get(c, index_path, id, d, e);
+        if (st == PKG_OK && d->e.installed)
+            rev_label(have, sizeof have, d->e.installed_version, d->e.installed_revision);
+        if (st == PKG_OK && d->in_index)
+            rev_label(offered, sizeof offered, d->e.version, d->e.revision);
+        if (st == PKG_OK && (install || upgrade) && !d->in_index)
+            st = pkg_fail(e, PKG_E_NOT_FOUND, d->index_missing ? "no index -- run apkg update first" : "no such package in the index", "", id);
+        if (st != PKG_OK)
+            ;
+        else if (remove) {
+            pkg_verify_result v;
+            char *listing = NULL;
+            st = pkg_verify(c, id, &v, &listing, e);
+            if (st == PKG_OK) {
+                pkg_err need;
+                rep_add(&r, "installed: %s %s\n", id, have);
+                rep_add(&r, "would remove %d file(s) that are as installed\n", v.ok);
+                rep_add(&r, "would keep %d file(s) changed locally, and report them\n", v.changed);
+                rep_add(&r, "would leave %d file(s) that are not the package's\n", v.unknown);
+                if (v.missing)
+                    rep_add(&r, "%d file(s) already missing\n", v.missing);
+                if (!strcmp(v.icon, "ours"))
+                    rep_add(&r, "drawer icon: would delete (ours, unchanged)\n");
+                else if (!strcmp(v.icon, "changed locally"))
+                    rep_add(&r, "drawer icon: changed locally, would keep\n");
+                else if (!strcmp(v.icon, "kept-existing"))
+                    rep_add(&r, "drawer icon: was there before the install, would not touch\n");
+                rep_add(&r, "%s", listing);
+                memset(&need, 0, sizeof need);
+                if (check_remove(c, id, &need) != PKG_OK)
+                    rep_add(&r, "would be refused: %s -- %s\n", need.summary, need.detail);
+            }
+            free(listing);
+        } else if (upgrade && !pkg_can_upgrade(&d->e, why, sizeof why))
+            rep_add(&r, "%s %s: not possible -- %s\n", op, id, why);
+        else if (install || upgrade) {
+            char where[PKG_MAXPATH];
+            if (install)
+                rep_add(&r, "would install %s %s from %s (%ld bytes)\n", id, offered, d->url, d->e.size);
+            else
+                rep_add(&r, "would upgrade %s: %s -> %s, from %s (%ld bytes)\n", id, have, offered, d->url, d->e.size);
+            if (d->compat != PKG_COMPAT_NATIVE)
+                rep_add(&r, "would be refused: it is %s\n", d->compat_why);
+            else {
+                needs(c, index_path, id, &r);
+                drawer_of(c, id, where, sizeof where);
+                if (install && *where && ak_exists(where) == 1)
+                    rep_add(&r, "note: %s already exists; files in it that are not the package's stay\n", where);
+                if (allow_fetch && !index_path && !V(c)->day.legacy)
+                    st = engine_plan(c, id, APKG_CLIENT_SOURCE_INSTALL, op, have, &r, e);
+                else
+                    rep_add(&r, "plan incomplete: which files change is known from the archive; --fetch may download it\n");
+            }
+        } else if (V(c)->day.legacy)
+            rep_add(&r, pkg_can_rollback(c, id, why, sizeof why) ? "%s %s: possible after the import (apkg import)\n"
+                                                                 : "%s %s: not possible\n", op, id);
+        else
+            st = engine_plan(c, id, APKG_CLIENT_ROLLBACK_LAST, "roll back", have, &r, e);
+    }
+    free(d);
+    if (st != PKG_OK) {
+        free(r.p);
+        return st;
+    }
+    *report = r.p;
+    return r.p ? PKG_OK : pkg_fail(e, PKG_E_NOMEM, "out of memory", "", id);
+}
+
+/* ---- doctor and the lock --------------------------------------------------------- */
+
+pkg_status pkg_doctor(pkg_ctx *c, char **out, pkg_err *e) {
+    rep r = {0};
+    char folder[AK_PATH], op[AK_PATH], path[AK_PATH];
+    struct dirent *f;
+    DIR *dir;
+    int open_ = 0, left = 0;
+    rep_add(&r, "root      %s\n", c->root);
+    if (V(c)->pending_root) {
+        rep_add(&r, "\ntransaction interrupted\n"
+                    "  do        apkg doctor --retry, then read this again\n");
+        open_ = 1;
+    }
+    if (V(c)->day.legacy && !ak_path(folder, c->root, "db/transactions") && (dir = opendir(folder))) {
+        while ((f = readdir(dir))) {
+            char what[16] = "?", name[PKG_MAXID] = "?";
+            unsigned char *raw = NULL;
+            size_t n;
+            if (f->d_name[0] == '.' || ak_path(op, folder, f->d_name))
+                continue;
+            open_++;
+            rep_add(&r, "\ntransaction %s\n", f->d_name);
+            if (ak_path(path, op, "000-plan.json") || ak_read(path, &raw, &n, AK_MAX)) {
+                rep_add(&r, "  plan      UNREADABLE\n"
+                            "  meaning   recovery cannot know what was intended, so it\n"
+                            "            stops and keeps everything.\n"
+                            "  do        inspect %s by hand; nothing here was cleaned up\n", op);
+                continue;
+            }
+            record_text((char *)raw, "op", what, sizeof what);
+            record_text((char *)raw, "package", name, sizeof name);
+            free(raw);
+            int done = !ak_path(path, op, "005-commit") && ak_exists(path) == 1;
+            rep_add(&r, "  operation %s %s\n  commit    %s\n", what, name,
+                    done ? "present (will be finished)"
+                    : !strcmp(what, "remove") ? "absent (remove rolls FORWARD)" : "absent (rolls back)");
+            rep_add(&r, "  do        start the arospkg 0.8 that made it once more (it finishes this by itself),\n"
+                        "            then import its applications with: apkg import\n");
+        }
+        closedir(dir);
+    }
+    if (!open_)
+        rep_add(&r, "\nno unresolved transactions\n");
+    if (V(c)->day.legacy && !ak_path(folder, c->root, "db/doctor") && (dir = opendir(folder))) {
+        while ((f = readdir(dir)))
+            if (f->d_name[0] != '.') {
+                if (!left++)
+                    rep_add(&r, "\nremovals that left files behind:\n");
+                rep_add(&r, "  db/doctor/%s\n", f->d_name);
+            }
+        closedir(dir);
+    }
+    *out = r.p;
+    return r.p ? PKG_OK : pkg_fail(e, PKG_E_NOMEM, "out of memory", "", "");
+}
+/* The engine's own lock ends with the program that holds it: only 0.8 could
+ * leave one behind. */
+pkg_status pkg_unlock(const char *root, pkg_err *e) {
+    char path[AK_PATH];
+    if (ak_path(path, root, "db/lock.owner") || ak_exists(path) != 1)
+        return pkg_fail(e, PKG_E_NOT_FOUND, "no lock is held", "", root);
+    if (unlink(path))
+        return pkg_fail(e, PKG_E_IO, "cannot remove the lock", "", path);
+    return PKG_OK;
+}
+
+/* ---- starting and opening --------------------------------------------------------- */
+
+#ifdef __AROS__
+#ifndef APKG_RELEASE_UPDATE /* it links the real one */
+/* launch.c asks for these only for a name, and is given a drawer. */
+void registry_path(pkg_ctx *c, const char *id, char *out, size_t n) {
+    (void)c;
+    (void)id;
+    if (n)
+        out[0] = 0;
+}
+#endif
+#else
+const char *pkg_run_word(pkg_run_state s) {
+    static const char *const words[] = {"ready", "no-description", "invalid", "missing", "incompatible", "requires", "not-installed"};
+    return words[s];
+}
+/* Elsewhere than on AROS nothing starts; the description is still read. */
+pkg_status pkg_app_info_get(pkg_ctx *c, const char *what, pkg_app_info *a, pkg_err *e) {
+    char path[AK_PATH], why[300] = "";
+    unsigned char *raw = NULL;
+    size_t len;
+    app_desc d;
+    req_ent reqs[MAXREQ];
+    int nreq = 0;
+    (void)c;
+    (void)e;
+    memset(a, 0, sizeof *a);
+    snprintf(a->requirements, sizeof a->requirements, "none");
+    snprintf(a->drawer, sizeof a->drawer, "%s", what);
+    if (ak_exists(what) != 1) {
+        a->state = PKG_RUN_NOT_INSTALLED;
+        snprintf(a->why, sizeof a->why, "That drawer is not there.");
+    } else if (ak_path(path, what, PKG_APP_FILE) || ak_read(path, &raw, &len, (size_t)PKG_APP_MAXSIZE)) {
+        a->state = PKG_RUN_NO_DESCRIPTION;
+        snprintf(a->why, sizeof a->why, "It does not say how to start it (no application.json). Open folder shows its files.");
+    } else if (app_parse((char *)raw, len, &d, reqs, MAXREQ, &nreq, why, sizeof why)) {
+        a->state = PKG_RUN_INVALID;
+        snprintf(a->why, sizeof a->why, "%.230s", why);
+    } else {
+        a->launch = d.launch;
+        snprintf(a->id, sizeof a->id, "%s", d.id);
+        snprintf(a->name, sizeof a->name, "%s", d.name);
+        snprintf(a->version, sizeof a->version, "%s", d.version);
+        a->revision = d.revision;
+        if (!ak_path(path, what, d.launch.executable))
+            snprintf(a->program, sizeof a->program, "%.500s", path);
+        a->state = ak_exists(a->program) == 1 ? PKG_RUN_READY : PKG_RUN_MISSING;
+        snprintf(a->why, sizeof a->why, a->state == PKG_RUN_READY ? "Starts as a Shell command." : "Its program is missing.");
+    }
+    free(raw);
+    return PKG_OK;
+}
+pkg_status pkg_run(pkg_ctx *c, const char *what, const char *const *args, int nargs, int flags, pkg_run_result *r,
+                   pkg_err *e) {
+    (void)c;
+    (void)args;
+    (void)nargs;
+    (void)flags;
+    memset(r, 0, sizeof *r);
+    return pkg_fail(e, PKG_E_LAUNCH, "AROS execution is unavailable on this host", "", what);
+}
+#endif
+/* The package's one application.json: beside its files, or in the drawer the
+ * author put the program in. */
+static int app_drawer(pkg_ctx *c, const char *id, char *out, size_t n) {
+    const char *txt = recorded(c, id, NULL);
+    inv_ent *f = NULL;
+    int count = 0, found = 0;
+    char container[PKG_MAXPATH], path[AK_PATH];
+    drawer_of(c, id, container, sizeof container);
+    snprintf(out, n, "%s", container);
+    if (!txt || files_of(txt, "contents", &f, &count))
+        return -1;
+    for (int i = 0; i < count; i++) {
+        char *leaf = strrchr(f[i].rel, '/');
+        if (strcmp(leaf ? leaf + 1 : f[i].rel, PKG_APP_FILE) || found++)
+            continue;
+        if (leaf) {
+            *leaf = 0;
+            if (!ak_path(path, container, f[i].rel) && strlen(path) < n)
+                strcpy(out, path);
+        }
+    }
+    free(f);
+    return found > 1 ? 1 : 0;
+}
+pkg_status view_app(pkg_ctx *c, const char *what, pkg_app_info *a, pkg_err *e) {
+    char drawer[PKG_MAXPATH], id[PKG_MAXID];
+    if (strpbrk(what, ":/"))
+        return pkg_app_info_get(NULL, what, a, e);
+    memset(a, 0, sizeof *a);
+    snprintf(a->requirements, sizeof a->requirements, "none");
+    snprintf(a->id, sizeof a->id, "%s", what);
+    snprintf(a->name, sizeof a->name, "%s", what);
+    const char *txt = recorded(c, what, NULL);
+    if (!txt) {
+        a->state = PKG_RUN_NOT_INSTALLED;
+        snprintf(a->why, sizeof a->why, "It is not installed.");
+        return PKG_OK;
+    }
+    int many = app_drawer(c, what, drawer, sizeof drawer);
+    if (ak_exists(drawer) != 1) {
+        a->state = PKG_RUN_NOT_INSTALLED;
+        snprintf(a->drawer, sizeof a->drawer, "%s", drawer);
+        snprintf(a->why, sizeof a->why, "The drawer recorded for it is not there; it was moved or deleted outside apkg.");
+        return PKG_OK;
+    }
+    if (many > 0) {
+        a->state = PKG_RUN_INVALID;
+        snprintf(a->drawer, sizeof a->drawer, "%s", drawer);
+        snprintf(a->why, sizeof a->why, "It holds more than one application, so it does not say which to start. Open folder shows its files.");
+        return PKG_OK;
+    }
+    pkg_status st = pkg_app_info_get(NULL, drawer, a, e);
+    snprintf(id, sizeof id, "%s", a->id);
+    snprintf(a->id, sizeof a->id, "%s", what);
+    if (!*a->name || a->state == PKG_RUN_NO_DESCRIPTION)
+        snprintf(a->name, sizeof a->name, "%s", what);
+    if (*id && !same_id(id, what)) {
+        a->state = PKG_RUN_INVALID;
+        snprintf(a->why, sizeof a->why, "Its application.json describes \"%s\", not \"%s\".", id, what);
+    }
+    return st;
+}
+pkg_status view_run(pkg_ctx *c, const char *what, const char *const *args, int nargs, pkg_run_result *r, pkg_err *e) {
+    pkg_app_info a;
+    memset(r, 0, sizeof *r);
+    if (strpbrk(what, ":/"))
+        return pkg_run(NULL, what, args, nargs, PKG_RUN_WAIT, r, e);
+    pkg_status st = view_app(c, what, &a, e);
+    if (st != PKG_OK)
+        return st;
+    if (a.state == PKG_RUN_NOT_INSTALLED)
+        return pkg_fail(e, PKG_E_NOT_FOUND, "not installed", a.why, what);
+    if (a.state == PKG_RUN_INVALID)
+        return pkg_fail(e, PKG_E_LAUNCH, "it cannot be started as described", a.why, a.drawer);
+    return pkg_run(NULL, a.drawer, args, nargs, PKG_RUN_WAIT, r, e);
+}
+pkg_status pkg_open_folder(pkg_ctx *c, const char *id, char *where, size_t n, pkg_err *e) {
+    if (n)
+        where[0] = 0;
+    if (!recorded(c, id, NULL))
+        return pkg_fail(e, PKG_E_NOT_FOUND, "not installed", "", id);
+    drawer_of(c, id, where, n);
+    if (ak_exists(where) != 1)
+        return pkg_fail(e, PKG_E_NOT_FOUND, "the drawer recorded for it is not there",
+                        "It was moved or deleted outside apkg.", where);
+#ifdef __AROS__
+    /* A bare name would search the command path. */
+    if (!strchr(where, ':'))
+        return pkg_fail(e, PKG_E_IO, "the recorded location is not a full path", "", where);
+    struct Library *WorkbenchBase = OpenLibrary((CONST_STRPTR) "workbench.library", 44);
+    if (!WorkbenchBase)
+        return pkg_fail(e, PKG_E_IO, "there is no desktop to open it with", "workbench.library 44 is not available.", where);
+    BOOL ok = OpenWorkbenchObjectA((STRPTR)where, NULL);
+    CloseLibrary(WorkbenchBase);
+    if (!ok)
+        return pkg_fail(e, PKG_E_IO, "the desktop did not open the drawer", "Is Wanderer (or another desktop) running?", where);
+#endif
+    return PKG_OK;
+}

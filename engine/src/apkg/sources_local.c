@@ -994,6 +994,79 @@ apkg_status apkg_client_source_search(const char *root, const char *text,
     return code;
 }
 
+/* The offer search reports for each name, with its channel kept open. */
+apkg_status ak_offers_open(const char *root, ak_offers *o, apkg_error **e) {
+    ak_sources_local local = {0};
+    hit *hits = NULL;
+    size_t nhits = 0, cap = 0;
+    apkg_digest all;
+    ak_buf seen = {0};
+    memset(o, 0, sizeof *o);
+    o->fetched = -1;
+    seen.max = AK_MAX;
+    if (e)
+        *e = NULL;
+    apkg_status code = open_read(root, &o->ctx, &o->snapshot, e);
+    if (!code)
+        code = ak_sources_rows(o->snapshot->raw, &o->sources, &o->nsources, 0);
+    if (!code)
+        code = ak_sources_local_read(o->ctx->root, &local);
+    if (!code && !(o->channels = calloc(o->nsources ? o->nsources : 1, sizeof *o->channels)))
+        code = APKG_NOMEM;
+    for (size_t k = 0; !code && k < o->nsources; k++) {
+        ak_source_kept_info info;
+        if (ak_source_disabled(&local, o->sources[k].name))
+            continue;
+        o->enabled++;
+        if (ak_source_kept(o->ctx, &o->sources[k], &o->channels[k], &info) == APKG_NOMEM)
+            code = APKG_NOMEM;
+        else if (o->channels[k]) {
+            o->kept++;
+            if (info.fetched > o->fetched)
+                o->fetched = info.fetched;
+            ak_buf_add(&seen, "%s %s\n", o->sources[k].id, info.snapshot);
+            code = collect(o->snapshot, o->channels[k], k, "", &hits, &nhits, &cap);
+        }
+    }
+    if (!code && nhits > 1)
+        qsort(hits, nhits, sizeof *hits, hit_cmp);
+    if (!code && !(o->v = calloc(nhits ? nhits : 1, sizeof *o->v)))
+        code = APKG_NOMEM;
+    for (size_t g = 0, n; !code && g < nhits; g += n) {
+        size_t chosen;
+        for (n = 1; g + n < nhits && same(hits[g].row->name, hits[g + n].row->name); n++)
+            ;
+        ak_offer *v = &o->v[o->n++];
+        v->state = search_state(hits + g, n, &chosen);
+        v->row = hits[g + chosen].row;
+        v->source = &o->sources[hits[g + chosen].source];
+    }
+    if (!code && seen.bad)
+        code = (apkg_status)seen.bad;
+    if (!code) {
+        ak_hash(seen.data ? seen.data : "", seen.size, &all);
+        ak_tohex(all.bytes, 32, o->digest);
+    }
+    if (code && e && !*e)
+        ak_fail(e, code, "the kept source indexes cannot be read", root);
+    free(seen.data);
+    free(hits);
+    ak_sources_local_free(&local);
+    if (code)
+        ak_offers_close(o);
+    return code;
+}
+void ak_offers_close(ak_offers *o) {
+    for (size_t k = 0; o->channels && k < o->nsources; k++)
+        apkg_channel_free(o->channels[k]);
+    free(o->channels);
+    free(o->sources);
+    free(o->v);
+    apkg_snapshot_free(o->snapshot);
+    apkg_close(o->ctx);
+    memset(o, 0, sizeof *o);
+}
+
 static void day_json(ak_buf *b, apkg_text day) {
     if (day.size)
         json_text(b, day.data, day.size);

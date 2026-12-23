@@ -93,13 +93,13 @@ compile() {
 # (components/arospkg/src/pkg/selfupdate.c), as PkgManager has it.
 # shellcheck disable=SC2086
 compile apkg "$cc" "$@" $warn -Wl,--allow-multiple-definition $both -DMBEDTLS_CONFIG_FILE='<mbedtls_config.h>' \
-    -DAPKG_UNPACK -DAPKG_RELEASE_UPDATE -Icomponents/arospkg/src/pkg src/apkg/main.c src/apkg/classic.c components/arospkg/src/pkgmanager/pm_plan.c $sources src/apkg/unpack.c $libpkg/*.c \
-    components/arospkg/src/pkg/selfupdate.c components/arospkg/src/pkg/present.c components/arospkg/third_party/aros-xterm/aros_tty_client.c \
+    -DAPKG_UNPACK -DAPKG_RELEASE_UPDATE -Icomponents/arospkg/src/pkg src/apkg/main.c src/apkg/classic.c src/apkg/view.c src/apkg/everyday.c components/arospkg/src/pkgmanager/pm_plan.c $sources src/apkg/unpack.c $libpkg/*.c \
+    components/arospkg/src/pkg/selfupdate.c components/arospkg/src/pkg/present.c components/arospkg/src/pkg/hint.c components/arospkg/third_party/aros-xterm/aros_tty_client.c \
     $tls & apkg_job=$!
 # shellcheck disable=SC2086
 compile PkgManager "$cc" "$@" $warn -Wl,--allow-multiple-definition $both -DMBEDTLS_CONFIG_FILE='<mbedtls_config.h>' \
     -DLINKTEXT_EMBEDDED -Icomponents/arospkg/third_party/zunekit \
-    $libpkg/*.c components/arospkg/src/pkgmanager/*.c components/arospkg/third_party/zunekit/*.c src/apkg/unpack.c $sources \
+    $libpkg/*.c components/arospkg/src/pkgmanager/*.c components/arospkg/third_party/zunekit/*.c src/apkg/unpack.c src/apkg/everyday.c $sources \
     $tls & manager_job=$!
 wait "$apkg_job"
 wait "$manager_job"

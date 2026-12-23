@@ -432,6 +432,15 @@ apkg_status apkg_client_source_list_format(const char *root, int json,
                                            char **text, apkg_error **);
 apkg_status apkg_client_source_refresh(const char *root, const char *name,
     int json, const apkg_observer *, char **report, apkg_error **);
+/* refresh: source_refresh with the same arguments and report, which also
+ * records what the refresh brought. last_update returns that record, the one
+ * of the Shell and of PkgManager: the JSON of arospkg 0.8's db/news.json
+ * (apkg recent --since-last-update --json). APKG_NOT_FOUND when none was
+ * made; free with apkg_client_text_free. Both are in src/apkg/everyday.c,
+ * linked with the pure modules of components/arospkg/src/libpkg. */
+apkg_status apkg_client_refresh(const char *root, const char *name,
+    int json, const apkg_observer *, char **report, apkg_error **);
+apkg_status apkg_client_last_update(const char *root, char **json, apkg_error **);
 apkg_status apkg_client_source_search(const char *root, const char *text,
     int json, char **result, apkg_error **);
 /* details: what the kept indexes of the enabled sources say about one exact
@@ -501,6 +510,11 @@ const char *apkg_client_packages_address(void);
  * 0.8's. A call that was cut off is finished by the next one. */
 apkg_status apkg_client_takeover(const char *root, const char *target,
     const apkg_observer *, char **text, apkg_error **);
+/* import_postpone: the user's "not now" to that takeover, kept in the root for
+ * the Shell, ARexx and PkgManager alike; on = 0 takes it back. postponed: 1
+ * when it was said. (src/apkg/everyday.c) */
+int apkg_client_import_postponed(const char *root);
+apkg_status apkg_client_import_postpone(const char *root, int on, apkg_error **);
 /* root_data: the drawer a client keeps its own data for a root in, with the
  * root's other data (docs/fusion/layout.md); `leaf` is "pkgmanager".
  * create makes it. APKG_NOT_FOUND for a root without a data drawer yet. */

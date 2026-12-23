@@ -136,6 +136,7 @@ static void fill_row_raw(const catalogue *c, int el, pkg_news_kind kind, pkg_new
     mstr(c->json, c->t, c->ntok, el, "summary", r->summary, sizeof r->summary);
     r->revision = js_long(c->json, c->t, js_member(c->json, c->t, c->ntok, el, "revision"), 0);
     dates_from_element(c->json, c->t, c->ntok, el, r->first_added, r->app_first_added);
+    updated_from_element(c->json, c->t, c->ntok, el, r->updated);
 }
 
 static void fill_row(const catalogue *c, int el, pkg_news_kind kind, pkg_news_row *r)
@@ -166,7 +167,8 @@ void pkg_news_free(pkg_news *nw)
    recent, but kept stable for the first-catalogue case). */
 static const char *row_date(const pkg_news_row *r)
 {
-    return r->kind == PKG_NEWS_BUILD ? r->first_added : r->app_first_added;
+    return r->kind == PKG_NEWS_BUILD ? r->first_added :
+           r->kind == PKG_NEWS_UPDATED ? r->updated : r->app_first_added;
 }
 
 static int cmp_newest(const void *a, const void *b)
@@ -196,7 +198,14 @@ static int recent_from(const catalogue *c, const pkg_recent_opts *o, pkg_news_ki
                application itself is a new build, by its own date; listed
                only when builds are asked for. */
             if (!r.app_first_added[0]) out->unknown_dates++;
-            else if (r.first_added[0] && strcmp(r.first_added, r.app_first_added) > 0) {
+            else if (o->versions && r.updated[0] && strcmp(r.updated, r.first_added) > 0) {
+                /* The version listed now came after the build was first
+                   added: listed by the day that version was published. */
+                if (!o->since[0] || strcmp(r.updated, o->since) >= 0) {
+                    r.kind = PKG_NEWS_UPDATED;
+                    if (push(out, &r)) return -1;
+                }
+            } else if (r.first_added[0] && strcmp(r.first_added, r.app_first_added) > 0) {
                 if (o->builds && (!o->since[0] || strcmp(r.first_added, o->since) >= 0)) {
                     r.kind = PKG_NEWS_BUILD;
                     if (push(out, &r)) return -1;
@@ -213,6 +222,7 @@ static int recent_from(const catalogue *c, const pkg_recent_opts *o, pkg_news_ki
         int k;
         for (k = start + o->limit; k < out->n; k++)
             if (out->rows[k].kind == PKG_NEWS_BUILD) out->builds--;
+            else if (out->rows[k].kind == PKG_NEWS_UPDATED) out->updated--;
             else if (out->rows[k].kind == PKG_NEWS_APP) out->apps--;
             else out->recent--;
         out->n = start + o->limit;
@@ -336,6 +346,7 @@ char *pkg_news_json(const pkg_news *nw, const char *mode, int limit)
         js_raw(&o, ", "); jk(&o, "abi"); js_vstr(&o, r->abi);
         js_raw(&o, ", "); jk(&o, "first_added"); js_vstr(&o, r->first_added);
         js_raw(&o, ", "); jk(&o, "app_first_added"); js_vstr(&o, r->app_first_added);
+        js_raw(&o, ", "); jk(&o, "updated"); js_vstr(&o, r->updated);
         js_raw(&o, ", "); jk(&o, "installed"); js_raw(&o, r->installed ? "true" : "false");
         js_raw(&o, ",\n      "); jk(&o, "summary"); js_vstr(&o, r->summary);
         js_raw(&o, " }");
@@ -383,6 +394,7 @@ int news_from_json(const char *json, size_t len, pkg_news *out)
         mstr(json, t, n, el, "abi", r.abi, sizeof r.abi);
         mstr(json, t, n, el, "summary", r.summary, sizeof r.summary);
         dates_from_element(json, t, n, el, r.first_added, r.app_first_added);
+        updated_from_element(json, t, n, el, r.updated);
         if (r.id[0] && push(out, &r)) { free(t); pkg_news_free(out); return JS_ENOMEM; }
     }
     free(t);
