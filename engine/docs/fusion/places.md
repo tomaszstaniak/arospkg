@@ -15,6 +15,12 @@ elsewhere. The first of these that applies decides:
 back. The path names the drawer that will hold the application's drawer:
 wordcraft in `Work:Text` is `Work:Text/wordcraft`.
 
+In PkgManager, **Package > Install in...** says where the selected application
+would go and why, and takes another drawer for this time, for the application,
+for its category or for all others. **Settings > Install locations...** shows the
+places and the rules. The ARexx command is `INSTALL wordcraft TO Work:Text`.
+Without `TO` it follows the rules.
+
 With `--root` the rules are not used: the command names its drawer.
 `--dry-run` shows the place and what chose it and makes nothing.
 
@@ -31,8 +37,11 @@ The package manager itself (`apkg`) and system packages are not placed.
 
 A place is an ordinary root with its own state, history and journal
 ([layout](layout.md)). It gets the trust policy, the target and the sources of
-the main drawer when it is made, and `apkg update` gives it the sources the
-main drawer got since. No record format changes, and a volume with a place on
+the main drawer when it is made. Later changes follow: a source that is removed,
+disabled or enabled in the main drawer is so in its places at once, and
+`apkg update` gives them new sources and a changed trust policy. A drawer that
+was in use before with a trust policy of its own is refused as a place and stays
+usable with `--root`. No record format changes, and a volume with a place on
 it can be used with any other main drawer. What an application needs is
 installed in the same place, so a place does not depend on another volume.
 

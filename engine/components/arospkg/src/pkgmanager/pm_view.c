@@ -2,6 +2,7 @@
  * Copyright (c) 2026 Tomasz Staniak <https://tomaszstaniak.com>
  * ARexx answers with the fields of arospkg 0.8 (pm_view.h). */
 #include "../../../../src/apkg/view.h"
+#include "../../../../src/apkg/everyday.h"
 #include "pm_view.h"
 #include "rexxcmd.h"
 #include "../libpkg/updates.h"
@@ -15,11 +16,26 @@ static int refused(const pkg_err *e, pkg_status st, char *out, size_t n)
     return RX_RC_ERROR;
 }
 
+/* The last reading, kept until pm_view_forget: the same drawer is asked about
+   many times by one script. It is read only and holds no lock. */
+static pkg_ctx *kept;
+static char kept_root[PKG_MAXPATH];
+void pm_view_forget(void)
+{
+    if (kept) pkg_close(kept);
+    kept = NULL;
+}
+static void done_with(pkg_ctx *c)
+{
+    if (c && c != kept) pkg_close(c);
+}
 static pkg_ctx *opened(const char *root, char *out, size_t n, int *rc)
 {
     pkg_ctx *c = NULL;
     pkg_err e;
     pkg_status st;
+    if (kept && !strcmp(kept_root, root)) return kept;
+    pm_view_forget();
     memset(&e, 0, sizeof e);
     st = pkg_open(root, PKG_OPEN_READ, &c, &e);
     if (st == PKG_OK && view_unreadable(c)) {
@@ -28,6 +44,7 @@ static pkg_ctx *opened(const char *root, char *out, size_t n, int *rc)
         snprintf(out, n, "UNRESOLVED an operation was interrupted; run apkg doctor --retry in a Shell");
         *rc = RX_RC_ERROR;
     } else if (st != PKG_OK) *rc = refused(&e, st, out, n);
+    if (c) { kept = c; snprintf(kept_root, sizeof kept_root, "%s", root); }
     return c;
 }
 
@@ -55,7 +72,7 @@ int pm_view_info(const char *root, const char *id, const char *field, char *out,
     if (field && *field && !pm_view_has_field(field, strlen(field))) return -1;
     if (!(c = opened(root, out, n, &rc))) return rc;
     if (!(d = (pkg_details *)calloc(1, sizeof *d))) {
-        pkg_close(c);
+        done_with(c);
         snprintf(out, n, "NOMEM not enough memory");
         return RX_RC_ERROR;
     }
@@ -87,7 +104,7 @@ int pm_view_info(const char *root, const char *id, const char *field, char *out,
         }
     }
     free(d);
-    pkg_close(c);
+    done_with(c);
     return rc;
 }
 
@@ -101,7 +118,7 @@ int pm_view_requirements(const char *root, const char *id, char *out, size_t n)
     if (!c) return rc;
     memset(&e, 0, sizeof e);
     st = pkg_requirements(c, NULL, id, out, n, &e);
-    pkg_close(c);
+    done_with(c);
     if (st == PKG_E_NOT_FOUND) {
         snprintf(out, n, "NOTFOUND %s is not in the catalogue", id);
         return RX_RC_ERROR;
@@ -121,7 +138,7 @@ int pm_view_outdated(const char *root, char *out, size_t n)
     if (!c) return rc;
     memset(&e, 0, sizeof e);
     st = pkg_updates_get(c, NULL, 1, &u, &e);
-    pkg_close(c);
+    done_with(c);
     if (st != PKG_OK) return refused(&e, st, out, n);
     if (rx_format_updates(&u, out, n) != 0) {
         snprintf(out, n, "TOOLONG the answer does not fit in one ARexx result");
@@ -173,4 +190,171 @@ int pm_view_verified(const char *report, char *out, size_t n)
     snprintf(out, n, "%llu as installed, %llu changed locally, %llu missing, %llu not the package's", ok, changed + edited,
              missing, unknown);
     return 0;
+}
+
+/* ---- a drawer of arospkg 0.8, read without importing it ---------------------- */
+
+typedef struct { char *text; size_t len, cap; int bad; } grow;
+static void put(grow *g, const char *s, int quote)
+{
+    for (; *s; s++) {
+        if (g->len + 8 > g->cap) {
+            size_t cap = g->cap ? g->cap * 2 : 4096;
+            char *more = realloc(g->text, cap);
+            if (!more) { g->bad = 1; return; }
+            g->text = more; g->cap = cap;
+        }
+        if (quote && ((unsigned char)*s < 0x20)) g->text[g->len++] = ' ';
+        else {
+            if (quote && (*s == '"' || *s == '\\')) g->text[g->len++] = '\\';
+            g->text[g->len++] = *s;
+        }
+        g->text[g->len] = 0;
+    }
+}
+static char *grown(grow *g)
+{
+    if (g->bad) { free(g->text); return NULL; }
+    if (!g->text) g->text = calloc(1, 1);
+    return g->text;
+}
+static pkg_ctx *legacy_open(const char *root, char *why, size_t n)
+{
+    pkg_ctx *c = NULL;
+    pkg_err e;
+    memset(&e, 0, sizeof e);
+    if (why && n) why[0] = 0;
+    if (pkg_open(root, PKG_OPEN_READ, &c, &e) != PKG_OK) {
+        if (why) snprintf(why, n, "%s%s%s", e.summary, e.detail[0] ? ": " : "", e.detail);
+        return NULL;
+    }
+    if (view_legacy(c)) return c;
+    pkg_close(c);
+    if (why) snprintf(why, n, "arospkg 0.8 does not manage this drawer");
+    return NULL;
+}
+static int said(const pkg_err *e, char *why, size_t n)
+{
+    snprintf(why, n, "%s%s%s", e->summary, e->detail[0] ? ": " : "", e->detail);
+    return -1;
+}
+
+char *pm_view_legacy_installed(const char *root)
+{
+    grow g = {0};
+    pkg_entries es;
+    pkg_err e;
+    int i;
+    pkg_ctx *c = legacy_open(root, NULL, 0);
+    if (!c) return NULL;
+    memset(&e, 0, sizeof e);
+    if (pkg_installed(c, NULL, &es, &e) != PKG_OK) { pkg_close(c); return NULL; }
+    for (i = 0; i < es.n; i++) {
+        const pkg_entry *r = &es.v[i];
+        char version[96];
+        if (r->installed_revision > 0) snprintf(version, sizeof version, "%s (revision %ld)", r->installed_version, r->installed_revision);
+        else snprintf(version, sizeof version, "%s", r->installed_version);
+        put(&g, r->id, 0); put(&g, "\t", 0); put(&g, version, 0);
+        put(&g, "\t", 0); put(&g, r->summary, 0); put(&g, "\t", 0); put(&g, r->category, 0); put(&g, "\n", 0);
+    }
+    pkg_entries_free(&es);
+    pkg_close(c);
+    return grown(&g);
+}
+
+char *pm_view_legacy_search(const char *root)
+{
+    grow g = {0};
+    pkg_entries es;
+    pkg_updates u;
+    pkg_err e;
+    int i, hidden = 0, compared;
+    pkg_ctx *c = legacy_open(root, NULL, 0);
+    if (!c) return NULL;
+    memset(&e, 0, sizeof e);
+    if (pkg_query(c, NULL, NULL, &es, &hidden, &e) != PKG_OK) { pkg_close(c); return NULL; }
+    compared = pkg_updates_get(c, NULL, 0, &u, &e) == PKG_OK;
+    put(&g, "{\"results\":[", 0);
+    for (i = 0; i < es.n; i++) {
+        const pkg_entry *r = &es.v[i];
+        const pkg_update_row *up = compared && r->installed ? pkg_updates_find(&u, r->id) : NULL;
+        char number[32];
+        const char *const field[] = { "name", r->id, "version", r->version, "summary", r->summary, "category", r->category,
+                                      "source", "arospkg-0.8", "state",
+                                      !r->installed ? "install"
+                                      : up && (up->state == PKG_UPD_AVAILABLE || up->state == PKG_UPD_BLOCKED) ? "upgrade" : "current" };
+        size_t k;
+        put(&g, i ? ",{" : "{", 0);
+        for (k = 0; k + 1 < sizeof field / sizeof field[0]; k += 2) {
+            put(&g, "\"", 0); put(&g, field[k], 0); put(&g, "\":\"", 0); put(&g, field[k + 1], 1); put(&g, "\",", 0);
+        }
+        snprintf(number, sizeof number, "\"revision\":%ld}", r->revision);
+        put(&g, number, 0);
+    }
+    put(&g, "]}", 0);
+    if (compared) pkg_updates_free(&u);
+    pkg_entries_free(&es);
+    pkg_close(c);
+    return grown(&g);
+}
+
+int pm_view_legacy_run(const char *root, const char *id, char *why, size_t n)
+{
+    pkg_run_result r;
+    pkg_err e;
+    pkg_status st;
+    pkg_ctx *c = legacy_open(root, why, n);
+    if (!c) return -1;
+    memset(&e, 0, sizeof e);
+    st = view_run(c, id, NULL, 0, &r, &e);
+    pkg_close(c);
+    return st == PKG_OK ? 0 : said(&e, why, n);
+}
+
+int pm_view_legacy_verify(const char *root, const char *id, char **report, char *why, size_t n)
+{
+    pkg_verify_result v;
+    char *listing = NULL;
+    pkg_err e;
+    pkg_status st;
+    pkg_ctx *c = legacy_open(root, why, n);
+    *report = NULL;
+    if (!c) return -1;
+    memset(&e, 0, sizeof e);
+    st = pkg_verify(c, id, &v, &listing, &e);
+    pkg_close(c);
+    if (st == PKG_OK) {
+        size_t size = (listing ? strlen(listing) : 0) + strlen(id) + 200;
+        if ((*report = malloc(size)))
+            snprintf(*report, size, "Verification of %s\nok %d\nchanged %d\nmissing %d\nunknown %d\n\n%s", id, v.ok, v.changed,
+                     v.missing, v.unknown, listing ? listing : "");
+        else { snprintf(why, n, "not enough memory"); st = PKG_E_NOMEM; }
+    } else said(&e, why, n);
+    free(listing);
+    return st == PKG_OK ? 0 : -1;
+}
+
+int pm_view_legacy_folder(const char *root, const char *id, char *folder, size_t size, char *why, size_t n)
+{
+    pkg_err e;
+    pkg_status st;
+    pkg_ctx *c = legacy_open(root, why, n);
+    if (!c) return -1;
+    memset(&e, 0, sizeof e);
+    st = pkg_open_folder(c, id, folder, size, &e);
+    pkg_close(c);
+    return st == PKG_OK ? 0 : said(&e, why, n);
+}
+
+int pm_view_legacy_refresh(const char *root, char *why, size_t n)
+{
+    apkg_error *err = NULL;
+    apkg_status code = ak_day_legacy_refresh(root, NULL, &err);
+    if (code) {
+        const apkg_error_view *v = err ? apkg_error_get(err) : NULL;
+        if (v && v->message.size) snprintf(why, n, "%.*s", (int)v->message.size, v->message.data);
+        else snprintf(why, n, "status %d", (int)code);
+    }
+    apkg_error_free(err);
+    return code ? -1 : 0;
 }

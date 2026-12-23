@@ -606,6 +606,9 @@ int ak_supersedes(const apkg_package *old, const apkg_package *nw);
 extern const char ak_packages_policy[];
 void ak_running_target(char out[64]);
 /* Set up an absent root: identity, target and trust policy, no source. */
+/* places.c: the places of `main_root` follow a source of it that was removed
+ * (enabled -1) or switched (0, 1). Does nothing for a root without places. */
+void ak_places_source(const char *main_root, const char *name, const char *channel, int enabled);
 apkg_status ak_root_setup(const char *root, const char *target,
                           const void *policy, size_t size,
                           int (*confirm)(void *, const apkg_plan *,

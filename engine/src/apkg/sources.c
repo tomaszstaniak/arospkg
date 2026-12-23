@@ -481,6 +481,7 @@ apkg_status apkg_client_source_remove(const char *root, const char *name,
     source *rows = NULL;
     size_t count = 0, k = 0;
     int found = 0;
+    char channel[sizeof rows->id] = "";
     apkg_status code;
     if (e)
         *e = NULL;
@@ -494,6 +495,7 @@ apkg_status apkg_client_source_remove(const char *root, const char *name,
     for (size_t i = 0; !code && i < count; i++) {
         if (!strcmp(rows[i].name, name)) {
             found = 1;
+            strcpy(channel, rows[i].id);
             continue;
         }
         rows[k++] = rows[i];
@@ -507,6 +509,8 @@ apkg_status apkg_client_source_remove(const char *root, const char *name,
     apkg_snapshot_free(s);
     apkg_close(c);
     free(rows);
+    if (!code)
+        ak_places_source(root, name, channel, -1);
     return code;
 }
 apkg_status apkg_client_source_list(const char *root, char **text,

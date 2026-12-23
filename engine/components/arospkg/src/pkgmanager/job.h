@@ -87,6 +87,12 @@ typedef struct {
     char            id[PKG_MAXID];
 #endif
     char            root[PKG_MAXPATH];
+#ifdef APKG_FUSION
+    /* The main drawer when root is another place of it (apkg_client.h,
+       "Places"); common_place: root may have to be made one first. */
+    char            common_main[PKG_MAXPATH];
+    int             common_place;
+#endif
     char            index[PKG_MAXPATH];
     char            index_url[512];
     char            current[16];  /* JOB_CHECK_RELEASE: this PkgManager's version */
@@ -111,6 +117,8 @@ typedef struct {
     /* JOB_COMMON_UPGRADE_ALL: the names the user confirmed, one per line;
        UI-owned until PM_DONE. Each plan of the list is approved as made. */
     const char     *common_names;
+    /* ...and where each is, in the same order; NULL: all in root. */
+    const char *const *common_roots;
     /* Update all: the name being planned or carried out, for the gauge;
        written and read by the worker only. */
     char            common_current[64];

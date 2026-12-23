@@ -7,6 +7,7 @@
 #include "apkg_client.h"
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static char out[65536];
@@ -39,6 +40,17 @@ int main(int argc, char **argv)
     if (argc < 3) return 99;
     if (!strcmp(argv[2], "info")) rc = pm_view_info(argv[1], argv[3], argc > 4 ? argv[4] : "", out, sizeof out);
     else if (!strcmp(argv[2], "requirements")) rc = pm_view_requirements(argv[1], argv[3], out, sizeof out);
+    else if (!strncmp(argv[2], "legacy-", 7)) {
+        /* What the window shows and does in a drawer of arospkg 0.8. */
+        char *text = NULL;
+        rc = 0;
+        if (!strcmp(argv[2], "legacy-installed")) text = pm_view_legacy_installed(argv[1]);
+        else if (!strcmp(argv[2], "legacy-search")) text = pm_view_legacy_search(argv[1]);
+        else rc = pm_view_legacy_verify(argv[1], argv[3], &text, out, sizeof out) ? 10 : 0;
+        if (rc == 0 && !text) rc = 20;
+        if (text) snprintf(out, sizeof out, "%s", text);
+        free(text);
+    }
     else rc = pm_view_outdated(argv[1], out, sizeof out);
     puts(out);
     return rc < 0 ? 98 : rc;

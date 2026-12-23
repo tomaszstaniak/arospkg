@@ -425,18 +425,75 @@ static int agree(void *user, const apkg_plan *plan, const char *text) {
     (void)text;
     return 1;
 }
-/* The sources of the main drawer that `place` does not list yet, in order. */
+/* The policy of a root; NULL when it has none. */
+static apkg_status policy_of(const char *root, char **out, apkg_error **e) {
+    apkg_ctx *c = NULL;
+    apkg_snapshot *s = NULL;
+    *out = NULL;
+    apkg_status code = read_root(root, &c, &s, e);
+    if (!code && s->policy && !(*out = ak_copy(s->policy, strlen(s->policy))))
+        code = APKG_NOMEM;
+    apkg_snapshot_free(s);
+    apkg_close(c);
+    return code;
+}
+/* Whom the main drawer trusts, its places trust, and nobody else. */
+static apkg_status same_policy(const char *main_root, const char *place, const apkg_observer *o, apkg_error **e) {
+    char *from = NULL, *has = NULL;
+    apkg_ctx *c = NULL;
+    apkg_snapshot *s = NULL;
+    apkg_plan *p = NULL;
+    apkg_approval *a = NULL;
+    apkg_result *r = NULL;
+    apkg_open_options open = {0};
+    apkg_status code = policy_of(main_root, &from, e);
+    if (!code)
+        code = policy_of(place, &has, e);
+    if (!code && from && has && strcmp(from, has)) {
+        open.contract_version = APKG_CONTRACT_VERSION;
+        open.struct_size = sizeof open;
+        open.mode = APKG_WRITE;
+        open.root = (apkg_text){place, strlen(place)};
+        code = apkg_open(&open, &c, e);
+        if (!code)
+            code = apkg_snapshot_read(c, &s, e);
+        if (!code)
+            code = apkg_plan_policy(c, s, (apkg_bytes){(unsigned char *)from, strlen(from)}, &p, e);
+        if (!code)
+            code = apkg_plan_approve(c, p, &apkg_plan_get(p)->plan_digest, &a, e);
+        if (!code)
+            code = apkg_execute(c, p, a, o, &r, e);
+    }
+    apkg_result_free(r);
+    apkg_approval_free(a);
+    apkg_plan_free(p);
+    apkg_snapshot_free(s);
+    apkg_close(c);
+    free(from);
+    free(has);
+    return code;
+}
+/* The sources of the main drawer that `place` does not list yet, in order;
+ * those it has are enabled where they are enabled there. */
 static apkg_status same_sources(const char *main_root, const char *place, const apkg_observer *o, apkg_error **e) {
     char *from = NULL, *has = NULL, *f[6];
-    apkg_status code = apkg_client_source_list(main_root, &from, e);
+    apkg_status code = same_policy(main_root, place, o, e);
+    if (!code)
+        code = apkg_client_source_list(main_root, &from, e);
     if (!code)
         code = apkg_client_source_list(place, &has, e);
     for (char *at = from; !code && at && fields(&at, f, 6) >= 5;) {
         char known[1200];
         apkg_result *r = NULL;
         snprintf(known, sizeof known, "\t%s\t%s\t", f[1], f[2]);
-        if (strstr(has, known))
+        const char *at_place = strstr(has, known);
+        if (at_place) {
+            const char *state = strchr(at_place + strlen(known), '\t');
+            int off = !strcmp(f[4], "disabled");
+            if (state && off != !strncmp(state + 1, "disabled\t", 9))
+                code = apkg_client_source_enable(place, f[1], !off, e);
             continue;
+        }
         code = apkg_client_source_add(place, f[1], f[3], f[2], agree, NULL, o, &r, e);
         apkg_result_free(r);
         if (!code && !strcmp(f[4], "disabled"))
@@ -504,6 +561,13 @@ apkg_status apkg_client_place_check(const char *main_root, const char *place, ch
         }
         apkg_snapshot_free(s);
         apkg_close(c);
+        /* From here on it trusts whom the main drawer trusts. */
+        char *ours = NULL, *theirs = NULL;
+        if (!code && !(code = policy_of(main_root, &ours, e)) && !(code = policy_of(path, &theirs, e)) && ours && theirs &&
+            strcmp(ours, theirs))
+            code = ak_fail(e, APKG_CONFLICT, "that drawer has settings of its own about whom to trust; it is used with --root", path);
+        free(ours);
+        free(theirs);
     } else if (strcmp(word, "absent"))
         return ak_fail(e, APKG_INTEGRITY, "apkg's records in that drawer are damaged", path);
     return code;
@@ -538,6 +602,30 @@ apkg_status apkg_client_place_sync(const char *main_root, const char *place, con
     if (e)
         *e = NULL;
     return main_root && place ? same_sources(main_root, place, o, e) : APKG_INVALID;
+}
+/* A source was removed from the main drawer, or switched there: its places do
+ * the same at once. One that is away or fails does it with the next refresh,
+ * except for a removal, which then stays to be done by hand. */
+void ak_places_source(const char *main_root, const char *name, const char *channel, int enabled) {
+    char *places = NULL, *f[3];
+    if (apkg_client_places(main_root, &places, NULL))
+        return;
+    for (char *at = places; fields(&at, f, 3) >= 2;) {
+        char *has = NULL, known[1200];
+        apkg_result *r = NULL;
+        if (strcmp(f[1], "here"))
+            continue;
+        snprintf(known, sizeof known, "\t%s\t%s\t", name, channel);
+        if (!apkg_client_source_list(f[0], &has, NULL) && strstr(has, known)) {
+            if (enabled < 0)
+                (void)apkg_client_source_remove(f[0], name, agree, NULL, NULL, &r, NULL);
+            else
+                (void)apkg_client_source_enable(f[0], name, enabled, NULL);
+        }
+        apkg_client_text_free(has);
+        apkg_result_free(r);
+    }
+    apkg_client_text_free(places);
 }
 apkg_status apkg_client_place_forget(const char *main_root, const char *place, apkg_error **e) {
     char path[AK_PATH], *places = NULL, *f[3];

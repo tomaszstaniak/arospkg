@@ -30,6 +30,7 @@
 #include <proto/dos.h>
 #include <proto/intuition.h>
 #include <proto/muimaster.h>
+#include <libraries/asl.h>
 #include <proto/graphics.h>
 #include <proto/diskfont.h>
 #include <proto/workbench.h>
@@ -68,7 +69,7 @@ enum { ID_SEARCH = 1, ID_INSTALL, ID_REMOVE, ID_UPDATE, ID_CANCEL, ID_SELECT, ID
        ID_SYSUPDATES, ID_MAIN, ID_DETAILS, ID_BACK, ID_QUIT, ID_ROWCLICK, ID_ROWDOUBLE, ID_ONLYINST,
        ID_UPGRADEALL, ID_PREFS, ID_PREFS_CLOSE, ID_SRC_SELECT, ID_SRC_CLICK, ID_SRC_DOUBLE, ID_SRC_ADD,
        ID_SRC_REMOVE, ID_SRC_TOGGLE, ID_SRC_REFRESH, ID_SYS_CHECK, ID_SYS_DETAILS, ID_ADD_OK, ID_ADD_CANCEL,
-       ID_ADD_ADVANCED, ID_SETUP, ID_TECH, ID_CHECK, ID_SELFUPDATE,
+       ID_ADD_ADVANCED, ID_SETUP, ID_INSTALL_IN, ID_PLACES, ID_TECH, ID_CHECK, ID_SELFUPDATE,
        ID_PREV, ID_NEXT };
 
 static Object *app, *win, *menus, *str_search, *lst_side, *lst_sidelist, *txt_view, *lst, *lst_list,
@@ -111,6 +112,7 @@ static int rexx_quit;             /* QUIT arrived with nothing running */
 static int start_updates;         /* --updates: open with the Updates view */
 static char *common_preview_text; /* the plan shown, AllocVec'd by the worker */
 static char *upall_names;         /* Update all: the names, one per line */
+static const char **upall_roots;  /* where each of them is */
 static int upall_count;           /* ...and how many */
 static char log_path[PKG_MAXPATH];
 static char self_program[PKG_MAXPATH];
@@ -664,8 +666,15 @@ static void sources_read(void)
     apkg_client_text_free(text); apkg_error_free(e);
 }
 
-/* What the root has installed, as pm_apps_build reads it. */
-static char *installed_lines(apkg_status *code)
+/* The places with applications besides the root (pm_sources.h), and what
+   could not be read of them. */
+static pm_places places;
+static char place_trouble[PKG_MAXPATH + 200];
+static int legacy_root(void) { return !strcmp(apps_state, "legacy"); }
+static const char *where_is(const pm_app *a) { return pm_places_path(&places, a ? a->place : 0, root); }
+
+/* What a drawer has installed, as pm_apps_build reads it. */
+static char *installed_lines(const char *root, apkg_status *code)
 {
     pm_common_installed *in = NULL;
     size_t total = 1, i, k = 0;
@@ -726,12 +735,12 @@ static void present_load(void)
 
 /* Which installed applications can be started, and their own names: the
    button in the row says Run only where it works. */
-static void start_apply(void)
+static void start_apply(int place)
 {
     char *lines = NULL;
     apkg_error *e = NULL;
-    apkg_status code = apkg_client_startable(root, NULL, &lines, &e);
-    if (code == APKG_OK) pm_start_apply(&apps, lines);
+    apkg_status code = apkg_client_startable(pm_places_path(&places, place, root), NULL, &lines, &e);
+    if (code == APKG_OK) pm_start_apply(&apps, place, lines);
     else if (code != APKG_NOT_FOUND) logline("start states: not read (status %d)", (int)code);
     apkg_client_text_free(lines); apkg_error_free(e);
 }
@@ -756,17 +765,34 @@ static char refresh_said[600];      /* of the refresh the pictures followed */
 static char *rows_facts;
 static char *facts_now(void)
 {
-    char *list = NULL, *inst, *out = NULL, state[24], diag[40];
+    char *list = NULL, *inst, *out = NULL, *at = NULL, state[24], diag[40];
     apkg_error *e = NULL;
     apkg_status code = apkg_client_source_list_format(root, 0, &list, &e), ic;
+    pm_places now;
+    int i;
     apkg_error_free(e);
     root_state_read(root, state, sizeof state, diag, sizeof diag);
-    if (code == APKG_OK && list && (inst = installed_lines(&ic)) != NULL) {
+    if (code == APKG_OK && list && (inst = installed_lines(root, &ic)) != NULL) {
         size_t n = strlen(list) + strlen(inst) + strlen(state) + 3;
         if ((out = (char *)malloc(n))) snprintf(out, n, "%s\n%s\n%s", state, list, inst);
         free(inst);
     }
     apkg_client_text_free(list);
+    /* And each place: whether it is there, and what is in it. */
+    if (out && apkg_client_places(root, &at, NULL) == APKG_OK && pm_places_parse(at, &now) == 0) {
+        for (i = 0; out && i < now.n; i++) {
+            char *more;
+            size_t n;
+            inst = now.v[i].here ? installed_lines(now.v[i].path, &ic) : NULL;
+            n = strlen(out) + strlen(now.v[i].path) + (inst ? strlen(inst) : 0) + 16;
+            if ((more = (char *)malloc(n)))
+                snprintf(more, n, "%s\n%s %s\n%s", out, now.v[i].path, now.v[i].here ? "here" : "away", inst ? inst : "");
+            free(inst); free(out);
+            out = more;
+        }
+        pm_places_free(&now);
+    }
+    apkg_client_text_free(at);
     return out;
 }
 static int rows_current(void)
@@ -776,7 +802,53 @@ static int rows_current(void)
     free(now);
     return same;
 }
+/* ARexx's queries read the drawer as the Shell does, which takes seconds on a
+   slow machine: what was read is used again while nothing has changed. */
+static void view_fresh(void)
+{
+    static char *seen;
+    char *now = busy_now() ? NULL : facts_now();
+    if (!now || !seen || strcmp(now, seen)) pm_view_forget();
+    free(seen);
+    seen = now;
+}
 static int sources_enabled;
+/* The applications of the places, onto the rows. */
+static void places_read(void)
+{
+    char *text = NULL;
+    int i;
+    pm_places_free(&places);
+    place_trouble[0] = 0;
+    if (strcmp(apps_state, "ready") || apkg_client_places(root, &text, NULL) != APKG_OK) return;
+    if (pm_places_parse(text, &places) != 0) logline("places: not read");
+    apkg_client_text_free(text);
+    for (i = 0; i < places.n; i++) {
+        char *json = NULL, *inst;
+        apkg_status sc, ic;
+        if (!places.v[i].here) {
+            pm_apps_away(&apps, i + 1, places.v[i].names);
+            logline("place %s: not there now (%s)", places.v[i].path, places.v[i].names);
+            continue;
+        }
+        inst = installed_lines(places.v[i].path, &ic);
+        if (!inst || !inst[0]) {
+            if (!inst && !place_trouble[0]) {
+                if (ic == APKG_RECOVERY_REQUIRED)
+                    snprintf(place_trouble, sizeof place_trouble, " \33bAn operation in %.300s was interrupted:\33n in a Shell, run apkg doctor --retry.", places.v[i].path);
+                else snprintf(place_trouble, sizeof place_trouble, " \33bCould not read %.300s\33n (status %d).", places.v[i].path, (int)ic);
+            }
+            free(inst);
+            continue;
+        }
+        sc = apkg_client_source_search(places.v[i].path, "", 1, &json, NULL);
+        if (pm_apps_place(&apps, i + 1, sc == APKG_OK ? json : NULL, inst) != 0) logline("place %s: not read", places.v[i].path);
+        logline("place %s: search=%d installed=%d", places.v[i].path, (int)sc, (int)ic);
+        apkg_client_text_free(json); free(inst);
+        start_apply(i + 1);
+    }
+}
+
 static void catalogue_read(void)
 {
     char *json = NULL, *inst;
@@ -795,13 +867,24 @@ static void catalogue_read(void)
         if (srcs.v[i].has_index) kept++;
         if (at > newest) { newest = at; newest_at = i; }
     }
-    sc = enabled ? apkg_client_source_search(root, "", 1, &json, &e) : APKG_NOT_FOUND;
-    inst = installed_lines(&ic);
-    if (pm_apps_build(sc == APKG_OK ? json : NULL, inst, &apps) != 0) {
-        logline("catalogue: the search answer could not be read");
-        pm_apps_build(NULL, inst, &apps);
+    if (legacy_root()) {
+        /* Not imported: what arospkg 0.8 has, read as the Shell reads it. */
+        char *old = pm_view_legacy_search(root);
+        sc = APKG_NOT_FOUND;
+        inst = pm_view_legacy_installed(root);
+        ic = inst ? APKG_OK : APKG_IO;
+        if (pm_apps_build(old, inst, &apps) != 0) pm_apps_build(NULL, inst, &apps);
+        free(old);
+    } else {
+        sc = enabled ? apkg_client_source_search(root, "", 1, &json, &e) : APKG_NOT_FOUND;
+        inst = installed_lines(root, &ic);
+        if (pm_apps_build(sc == APKG_OK ? json : NULL, inst, &apps) != 0) {
+            logline("catalogue: the search answer could not be read");
+            pm_apps_build(NULL, inst, &apps);
+        }
+        start_apply(0);
     }
-    start_apply();
+    places_read();
     present_apply();
     pm_apps_sort(&apps);
     last_read();
@@ -809,7 +892,7 @@ static void catalogue_read(void)
     if (!strcmp(apps_state, "absent"))
         snprintf(cat_line, sizeof cat_line, "\33bapkg is not set up for applications yet.\33n Choose Settings > Set up AROS Packages.");
     else if (!strcmp(apps_state, "legacy"))
-        snprintf(cat_line, sizeof cat_line, "\33b%s has applications from arospkg 0.8.\33n To import them, choose Settings > Set up AROS Packages.", root);
+        snprintf(cat_line, sizeof cat_line, "\33bThe applications in %s are managed by arospkg 0.8.\33n To change them here, import them: Settings > Set up AROS Packages.", root);
     else if (!strcmp(apps_state, "pending")) {
         char again[PKG_MAXPATH + 64];
         pm_recover_command(root, again, sizeof again);
@@ -853,6 +936,10 @@ static void catalogue_read(void)
     if (ic != APKG_OK && ic != APKG_NOT_FOUND && !strcmp(apps_state, "ready")) {
         size_t k = strlen(cat_line);
         snprintf(cat_line + k, sizeof cat_line - k, " Could not read the installed packages (status %d).", (int)ic);
+    }
+    if (place_trouble[0]) {
+        size_t k = strlen(cat_line);
+        snprintf(cat_line + k, sizeof cat_line - k, "%s", place_trouble);
     }
     logline("catalogue: sources=%d enabled=%d kept=%d search=%d installed=%d rows=%d updates=%d",
             srcs.n, enabled, kept, (int)sc, (int)ic, apps.n, apps.updates);
@@ -1099,7 +1186,7 @@ static const pm_offer *offer_of(const pm_app *a)
     if (strcmp(det_name, a->name)) {
         memset(&det, 0, sizeof det);
         snprintf(det_name, sizeof det_name, "%s", a->name);
-        if (apkg_client_source_details(root, a->name, &json, NULL) != APKG_OK || pm_details_parse(json, &det) != 0)
+        if (apkg_client_source_details(where_is(a), a->name, &json, NULL) != APKG_OK || pm_details_parse(json, &det) != 0)
             logline("details of %s: not read", a->name);
         apkg_client_text_free(json);
     }
@@ -1134,7 +1221,7 @@ static void needs_read_for(const pm_app *a, int page)
             apkg_client_text_free(json);
         }
     } else if (a->installed && page) {
-        if (apkg_client_installed_needs(root, a->name, &json, NULL) == APKG_OK) pm_needs_parse(json, &needs_now);
+        if (apkg_client_installed_needs(where_is(a), a->name, &json, NULL) == APKG_OK) pm_needs_parse(json, &needs_now);
         apkg_client_text_free(json);
     }
 }
@@ -1145,7 +1232,7 @@ static void start_read_for(pm_app *a)
 {
     char *line = NULL;
     if (!a->installed || a->start == PM_START_UNKNOWN) return;
-    if (apkg_client_startable(root, a->name, &line, NULL) == APKG_OK) pm_start_apply(&apps, line);
+    if (apkg_client_startable(where_is(a), a->name, &line, NULL) == APKG_OK) pm_start_apply(&apps, a->place, line);
     apkg_client_text_free(line);
 }
 
@@ -1154,7 +1241,9 @@ static void start_read_for(pm_app *a)
 static void attention_of(const pm_app *a, char *out, size_t n)
 {
     out[0] = 0;
-    if (needs_now.missing && (!a->installed || a->action == PM_ACT_UPDATE))
+    if (!strcmp(a->state, "away"))
+        snprintf(out, n, "\33bNot available now:\33n it is installed in %s, and that volume is not there.", where_is(a));
+    else if (needs_now.missing && (!a->installed || a->action == PM_ACT_UPDATE))
         snprintf(out, n, "\33bCannot be %s:\33n this system does not have %s.", a->installed ? "updated" : "installed", needs_now.missing_text);
     else if (a->installed && a->start == PM_START_BROKEN)
         snprintf(out, n, "\33bCannot be started:\33n %s.", a->why[0] ? a->why : "its description cannot be used");
@@ -1221,6 +1310,10 @@ static void show_detail(void)
     /* The source is said where the list has a column for it. */
     snprintf(head, sizeof head, "%s \267 %s%s%s%s%s", ver, a->installed ? "installed" : "not installed",
              size[0] ? " \267 download " : "", size, row_sources && a->source[0] ? " \267 from " : "", row_sources ? a->source : "");
+    if (a->installed && a->place) {
+        size_t k = strlen(head);
+        snprintf(head + k, sizeof head - k, " \267 in %s", where_is(a));
+    }
     snprintf(phead, sizeof phead, "%s \267 %s%s%s\n%s", ver, a->installed ? "installed" : "not installed",
              size[0] ? " \267 download " : "", size, attention[0] ? attention : pm_state_text(a->state));
     snprintf(under, sizeof under, "%s%s%s", attention, attention[0] && a->summary[0] ? "\n" : "", a->summary);
@@ -1244,6 +1337,7 @@ static void show_detail(void)
     else if (a->action == PM_ACT_RESTART) tb_add(&b, "; installed: %s, update available from a newer AROS ISO", a->installed_version);
     else if (a->installed) tb_add(&b, "; installed");
     tb_add(&b, "\n");
+    if (a->installed || a->place) tb_add(&b, "\33bLocation:\33n %s\n", where_is(a));
     if (size[0]) tb_add(&b, "\33bDownload:\33n %s\n", size);
     if (o && o->license[0]) tb_add(&b, "\33bLicence:\33n %s\n", o->license);
     else if (r && exact && r->license[0]) tb_add(&b, "\33bLicence:\33n %s\n", r->license);
@@ -1306,7 +1400,7 @@ static void show_detail(void)
         lk_add_plain(LK_DETAIL, needs_now.system);
         lk_add_plain(LK_DETAIL, "\n\n");
     }
-    if (a->installed && apkg_client_info(root, a->name, NULL, &info, NULL) == APKG_OK && info)
+    if (a->installed && apkg_client_info(where_is(a), a->name, NULL, &info, NULL) == APKG_OK && info)
         lk_add_report(LK_DETAIL, info);
     else if (a->installed)
         lk_add_plain(LK_DETAIL, "Could not read the details of the installed package.");
@@ -1330,11 +1424,21 @@ static void show_detail(void)
 }
 
 /* Open folder: the drawer the engine records for the package. */
+static const pm_app *app_named(const char *name);
 static void open_folder(const char *name)
 {
     char *folder = NULL, line[PKG_MAXPATH + 200];
     apkg_error *e = NULL;
-    apkg_status code = apkg_client_folder(root, name, &folder, &e);
+    apkg_status code;
+    if (legacy_root()) {
+        char why[300];
+        if (pm_view_legacy_folder(root, name, line, sizeof line, why, sizeof why) != 0)
+            snprintf(line, sizeof line, "could not open the folder: %s", why);
+        logline("open folder %s: %s", name, line);
+        status(line);
+        return;
+    }
+    code = apkg_client_folder(where_is(app_named(name)), name, &folder, &e);
     if (code == APKG_OK) {
         struct Library *WorkbenchBase = OpenLibrary((CONST_STRPTR)"workbench.library", 0);
         BOOL opened = FALSE;
@@ -1419,12 +1523,27 @@ static void finish(rx_job *j, rx_jobstate st, const char *error, const char *mes
 /* What the worker is to do it on: a package or source name, and for a new
    source or the update of arospkg its address and channel id; for the
    screenshots of an application, its version. */
-typedef struct { const char *id, *endpoint, *channel, *version; } job_args;
-static const pm_app *app_named(const char *name);
+typedef struct { const char *id, *endpoint, *channel, *version, *place; } job_args;
 static int was_installed;         /* the job's package, when it began */
+
+/* On a drawer of arospkg 0.8 that was not imported: what needs no import. */
+static pkg_status legacy_job(void *arg, pkg_err *e)
+{
+    job *j = arg;
+    char *report = NULL;
+    int rc = j->kind == JOB_RUN ? pm_view_legacy_run(j->root, j->id, e->summary, sizeof e->summary)
+           : j->kind == JOB_VERIFY ? pm_view_legacy_verify(j->root, j->id, &report, e->summary, sizeof e->summary)
+                                   : pm_view_legacy_refresh(j->root, e->summary, sizeof e->summary);
+    if (report && (j->done->common_record = AllocVec(strlen(report) + 1, MEMF_PUBLIC))) strcpy(j->done->common_record, report);
+    free(report);
+    j->done->common_status = rc == 0 ? APKG_OK : j->kind == JOB_COMMON_SOURCES_REFRESH ? APKG_NETWORK : APKG_IO;
+    return rc == 0 ? PKG_OK : (e->status = PKG_E_IO);
+}
 
 static int start(job_kind kind, const job_args *ja)
 {
+    const pm_app *of = ja && ja->id && (kind == JOB_REMOVE || kind == JOB_ROLLBACK || kind == JOB_UPGRADE || kind == JOB_RUN || kind == JOB_VERIFY
+                                         || kind == JOB_COMMON_SOURCE_INSTALL) ? app_named(ja->id) : NULL;
     if (in_flight) return -1;
     memset(&cur, 0, sizeof cur);
     {
@@ -1435,6 +1554,21 @@ static int start(job_kind kind, const job_args *ja)
     if (ja && ja->id && strlen(ja->id) >= sizeof cur.id) return -1;
     snprintf(cur.id, sizeof cur.id, "%s", ja && ja->id ? ja->id : "");
     snprintf(cur.root, sizeof cur.root, "%s", root);
+    if (of && of->installed && of->place) {
+        /* It is changed, started and checked where it is. */
+        snprintf(cur.common_main, sizeof cur.common_main, "%s", root);
+        snprintf(cur.root, sizeof cur.root, "%s", where_is(of));
+    } else if (of && !of->installed && kind == JOB_COMMON_SOURCE_INSTALL) {
+        /* A new one: the drawer named for it, or by the user's rules. */
+        char to[PKG_MAXPATH] = "", why[200];
+        if (ja->place && ja->place[0]) snprintf(to, sizeof to, "%s", ja->place);
+        else if (apkg_client_place_for(root, of->name, of->category, to, sizeof to, why, sizeof why, NULL) != APKG_OK) return -1;
+        if (strcmp(to, root)) {
+            snprintf(cur.common_main, sizeof cur.common_main, "%s", root);
+            snprintf(cur.root, sizeof cur.root, "%s", to);
+            cur.common_place = 1;
+        }
+    }
     snprintf(cur.current, sizeof cur.current, "%s", PM_VERSION);
     cur.reply = port;
     switch (kind) {
@@ -1470,7 +1604,7 @@ static int start(job_kind kind, const job_args *ja)
         snprintf(cur.common_package, sizeof cur.common_package, "%s", ja->endpoint);
         snprintf(cur.common_pool, sizeof cur.common_pool, "%s", ja->channel);
         break;
-    case JOB_COMMON_UPGRADE_ALL: cur.common_names = upall_names; break;
+    case JOB_COMMON_UPGRADE_ALL: cur.common_names = upall_names; cur.common_roots = upall_roots; break;
     case JOB_CHECK_RELEASE: case JOB_SU_LOCATE: case JOB_SU_STAGE:
         cur.su = &sujob;
         snprintf(sujob.program, sizeof sujob.program, "%s", self_program);
@@ -1486,6 +1620,7 @@ static int start(job_kind kind, const job_args *ja)
         break;
     default: break;
     }
+    if (legacy_root() && (kind == JOB_RUN || kind == JOB_VERIFY || kind == JOB_COMMON_SOURCES_REFRESH)) cur.run = legacy_job;
     cur.kind = kind;
     if (apkg_cancel_create(&cur.common_cancel) != APKG_OK) return -1;
     last_phase[0] = 0; last_can_cancel = 0;
@@ -1554,13 +1689,15 @@ static int upgrade_all_gate(rx_job *j)
                         (IPTR)system_update_words());
         return 1;
     }
-    free(upall_names);
-    if (!(upall_names = malloc(cap))) { finish(j, RXJ_FAILED, "NOMEM", "Not enough memory."); return 1; }
+    free(upall_names); free(upall_roots);
+    upall_roots = calloc((size_t)apps.updates, sizeof *upall_roots);
+    if (!(upall_names = malloc(cap)) || !upall_roots) { finish(j, RXJ_FAILED, "NOMEM", "Not enough memory."); return 1; }
     upall_names[0] = 0;
     upall_count = 0;
     for (i = 0; i < apps.n; i++)
         if (apps.v[i].action == PM_ACT_UPDATE) {
             nk += (size_t)snprintf(upall_names + nk, cap - nk, "%s\n", apps.v[i].name);
+            upall_roots[upall_count] = where_is(&apps.v[i]);
             upall_count++;
         }
     return 0;
@@ -1574,7 +1711,10 @@ static int script_gate(rx_job *j, job_kind kind)
     const char *code = NULL;
     char why[400];
     if (!a) return 0;
-    if (kind == JOB_COMMON_SOURCE_INSTALL && a->installed) {
+    if (!strcmp(a->state, "away")) {
+        code = "NOTALLOWED";
+        snprintf(why, sizeof why, "%s is installed in %.200s, which is not available now.", pm_app_title(a), where_is(a));
+    } else if (kind == JOB_COMMON_SOURCE_INSTALL && a->installed) {
         code = "EXISTS";
         snprintf(why, sizeof why, "%s is already installed (version %s).", pm_app_title(a), a->installed_version);
     } else if (kind != JOB_COMMON_SOURCE_INSTALL && !a->installed) {
@@ -1605,6 +1745,21 @@ static int script_unattended(void)
     return changed == 1 && own == 1;
 }
 
+/* A change to applications that arospkg 0.8 manages: a script is told, the
+ * user in the window is asked. Neither imports by itself. */
+static int takeover_offer(int ask);
+static int legacy_gate(rx_job *j, job_kind kind)
+{
+    const char *why = "The applications here are managed by arospkg 0.8. To change them, import them first: Settings > Set up AROS Packages.";
+    if (!legacy_root()) return 0;
+    if (kind != JOB_COMMON_SOURCE_INSTALL && kind != JOB_REMOVE && kind != JOB_UPGRADE && kind != JOB_ROLLBACK && kind != JOB_COMMON_UPGRADE_ALL
+        && kind != JOB_COMMON_SOURCE_ADD && kind != JOB_COMMON_SOURCE_REMOVE) return 0;
+    finish(j, RXJ_FAILED, "NOTALLOWED", why);
+    status(why);
+    if (strcmp(j->origin, "arexx")) takeover_offer(1);
+    return 1;
+}
+
 /* Every operation starts here, from a button or from a script. */
 static rx_job *begin_args(job_kind kind, const job_args *ja, const char *origin)
 {
@@ -1619,6 +1774,7 @@ static rx_job *begin_args(job_kind kind, const job_args *ja, const char *origin)
     j->state = RXJ_RUNNING;
     active = j;
     logline("job %ld %s %s from %s", j->id, j->op, j->package[0] ? j->package : "-", origin);
+    if (legacy_gate(j, kind)) return j;
     if (kind == JOB_COMMON_UPGRADE_ALL && upgrade_all_gate(j)) return j;
     if (!strcmp(origin, "arexx") && script_gate(j, kind)) return j;
     if (start(kind, ja) != 0) finish(j, RXJ_FAILED, "CANNOTSTART", "Could not start the operation.");
@@ -1698,6 +1854,8 @@ static void confirm_build(void)
     else if (cur.kind == JOB_COMMON_SELF_UPDATE) snprintf(title, sizeof title, "Update apkg");
     else if (cur.kind == JOB_COMMON_INSTALL)
         snprintf(title, sizeof title, "%s %s", cur.common_action == APKG_CLIENT_REMOVE ? "Remove" : "Roll back", title_of(cur.id));
+    else if (a && !a->installed && cur.common_main[0])
+        snprintf(title, sizeof title, "Install %.80s in %.180s", title_of(cur.id), cur.root);
     else snprintf(title, sizeof title, "%s %s", a && a->installed ? "Update" : "Install", title_of(cur.id));
     memset(&c, 0, sizeof c);
     c.installed_version = installed_version_of;
@@ -1922,11 +2080,16 @@ static void su_done(job_kind kind, int code, const char *why)
 static int takeover_offer(int ask)
 {
     if (busy_now() || !pm_takeover_due(root, apps_state)) return 0;
+    /* Said "Not now" before, here or in a Shell: no question at the start. */
+    if (ask == 2 && apkg_client_import_postponed(root)) return 1;
     if (ask && MUI_Request(app, win, 0, (STRPTR)"Import applications", (STRPTR)"_Import|_Not now",
                            (STRPTR)"Import applications from arospkg 0.8?\n\n"
                                    "Applications, settings and icons will remain in\n%s.\n\n"
-                                   "After import, arospkg 0.8 can no longer manage\nthese applications.", (IPTR)root) != 1)
+                                   "After import, arospkg 0.8 can no longer manage\nthese applications.", (IPTR)root) != 1) {
+        apkg_client_import_postpone(root, 1, NULL);
+        status("Nothing was imported. To do it later, choose Settings > Set up AROS Packages.");
         return 1;
+    }
     begin(JOB_TAKEOVER, NULL, "start");
     return 1;
 }
@@ -2380,10 +2543,148 @@ static void setup_start(void)
     begin_args(JOB_COMMON_SETUP, &ja, "window");
 }
 
+/* ---------------------------------------------------- install locations */
+
+/* A drawer from the user; "" when they cancel. */
+static void ask_drawer(const char *title, const char *first, char *out, size_t n)
+{
+    struct FileRequester *fr = MUI_AllocAslRequestTags(ASL_FileRequest, ASLFR_TitleText, (IPTR)title, ASLFR_DrawersOnly, TRUE,
+                                                       ASLFR_RejectIcons, TRUE, ASLFR_InitialDrawer, (IPTR)first, TAG_DONE);
+    struct Window *w = NULL;
+    out[0] = 0;
+    if (!fr) return;
+    GetAttr(MUIA_Window_Window, win, (IPTR *)&w);
+    SetAttrs(app, MUIA_Application_Sleep, TRUE, TAG_DONE);
+    if (MUI_AslRequestTags(fr, ASLFR_Window, (IPTR)w, TAG_DONE) && fr->fr_Drawer && fr->fr_Drawer[0])
+        snprintf(out, n, "%s", (const char *)fr->fr_Drawer);
+    SetAttrs(app, MUIA_Application_Sleep, FALSE, TAG_DONE);
+    MUI_FreeAslRequest(fr);
+}
+
+/* 1 when the user can install there, with the drawer as apkg names it. */
+static int drawer_fits(const char *drawer, char *path, size_t n)
+{
+    int there = 0;
+    apkg_error *e = NULL;
+    char line[600];
+    apkg_status code = apkg_client_place_check(root, drawer, path, n, &there, &e);
+    if (code) {
+        err_line("Applications cannot be installed there", e, code, line, sizeof line);
+        MUI_Request(app, win, 0, (STRPTR)"Install location", (STRPTR)"OK", (STRPTR)"%s", (IPTR)line);
+    }
+    apkg_error_free(e);
+    return code == APKG_OK;
+}
+
+static int rule_set(const char *kind, const char *name, const char *place)
+{
+    apkg_error *e = NULL;
+    char line[600];
+    apkg_status code = apkg_client_place_rule(kind, name, place, &e);
+    if (code) {
+        err_line("The choice could not be saved", e, code, line, sizeof line);
+        MUI_Request(app, win, 0, (STRPTR)"Install location", (STRPTR)"OK", (STRPTR)"%s", (IPTR)line);
+    }
+    logline("place rule %s %s -> %s: %d", kind, name ? name : "-", place ? place : "(taken back)", (int)code);
+    apkg_error_free(e);
+    return code == APKG_OK;
+}
+
+static void install_to(const pm_app *a, const char *place)
+{
+    job_args ja;
+    memset(&ja, 0, sizeof ja);
+    ja.id = a->name; ja.place = place;
+    begin_args(JOB_COMMON_SOURCE_INSTALL, &ja, "window");
+}
+
+/* Package > Install in...: where it would go and why, another drawer, and for
+   what that drawer is to be used from now on. */
+static void install_in(void)
+{
+    static char id[256], name[200], category[64];
+    char to[PKG_MAXPATH], why[200], drawer[PKG_MAXPATH], path[PKG_MAXPATH], buttons[300];
+    pm_app *a = selected();
+    LONG said;
+    if (!a || busy_now()) return;
+    if (!can.install) {
+        status(a->installed ? "It is installed already. An installed application stays where it is." : "It cannot be installed now.");
+        return;
+    }
+    /* The package manager itself stays in the main drawer. */
+    if (legacy_root() || !strcmp(a->name, "apkg") || !strcmp(a->name, "arospkg")) {
+        begin(JOB_COMMON_SOURCE_INSTALL, a->name, "window");
+        return;
+    }
+    snprintf(id, sizeof id, "%s", a->name);
+    snprintf(name, sizeof name, "%.190s", pm_app_title(a));
+    snprintf(category, sizeof category, "%s", a->category);
+    if (apkg_client_place_for(root, id, category, to, sizeof to, why, sizeof why, NULL) != APKG_OK) return;
+    said = MUI_Request(app, win, 0, (STRPTR)"Install location", (STRPTR)"_Install|_Another drawer...|_Cancel",
+                       (STRPTR)"%s will be installed in\n\33b%s\33n\n(%s).", (IPTR)name, (IPTR)to, (IPTR)why);
+    if (said == 1) { install_to(a, to); return; }
+    if (said != 2) return;
+    ask_drawer("Install in this drawer", to, drawer, sizeof drawer);
+    if (!drawer[0] || !drawer_fits(drawer, path, sizeof path)) return;
+    snprintf(buttons, sizeof buttons, "Only _this time|_Always for %.40s|%s%.40s%sFor _all applications|_Cancel", name,
+             category[0] ? "For the _category " : "", category, category[0] ? "|" : "");
+    said = MUI_Request(app, win, 0, (STRPTR)"Install location", (STRPTR)buttons,
+                       (STRPTR)"Install %s in\n\33b%s\33n\n\nUse this drawer:\n\n"
+                               "Applications that are installed already stay where they are.", (IPTR)name, (IPTR)path);
+    if (!said) return;
+    if (said > 2 && !category[0]) said++;
+    if (said == 2 && !rule_set("app", id, path)) return;
+    if (said == 3 && !rule_set("category", category, path)) return;
+    if (said == 4 && !rule_set("default", NULL, path)) return;
+    a = selected();
+    if (a && !strcmp(a->name, id)) install_to(a, path);
+}
+
+/* Settings > Install locations...: what is in use and what the user chose. */
+static void places_settings(void)
+{
+    static char text[3000];
+    char *rules = NULL, *p, drawer[PKG_MAXPATH], path[PKG_MAXPATH];
+    size_t k;
+    int i, chosen = 0, usual = 0;
+    LONG said;
+    if (busy_now()) return;
+    k = (size_t)snprintf(text, sizeof text, "\33bApplications are in\33n\n%s\n", root);
+    for (i = 0; i < places.n && k < sizeof text; i++)
+        k += (size_t)snprintf(text + k, sizeof text - k, "%.300s: %.200s%s\n", places.v[i].path, places.v[i].names[0] ? places.v[i].names : "none now",
+                              places.v[i].here ? "" : " (not available now)");
+    if (k < sizeof text) k += (size_t)snprintf(text + k, sizeof text - k, "\n\33bNew ones go to\33n\n");
+    if (apkg_client_place_rules(&rules, NULL) == APKG_OK && rules)
+        for (p = rules; *p && k < sizeof text; p += strcspn(p, "\n"), p += *p == '\n') {
+            char kind[12] = "", what[204] = "", to[300] = "";
+            if (sscanf(p, "%11[^\t\n]\t%203[^\t\n]\t%299[^\n]", kind, what, to) != 3) continue;
+            if (!strcmp(kind, "default")) { usual = 1; snprintf(path, sizeof path, "%s", to); continue; }
+            chosen++;
+            k += (size_t)snprintf(text + k, sizeof text - k, "%s%s: %s\n", strcmp(kind, "app") ? "category " : "", what, to);
+        }
+    apkg_client_text_free(rules);
+    if (k < sizeof text)
+        snprintf(text + k, sizeof text - k, "%s%s\n\nTo choose for one application or category, select an application\n"
+                 "and use Package > Install in...%s", chosen || places.n ? "all others: " : "", usual ? path : root,
+                 chosen ? "\nTo take such a choice back, type apkg place --help in a Shell." : "");
+    said = MUI_Request(app, win, 0, (STRPTR)"Install locations", (STRPTR)(usual ? "_OK|_Drawer for all others...|_Usual drawer again"
+                                                                                : "_OK|_Drawer for all others..."), (STRPTR)"%s", (IPTR)text);
+    if (said == 2) {
+        ask_drawer("New applications go to", usual ? path : root, drawer, sizeof drawer);
+        if (drawer[0] && drawer_fits(drawer, path, sizeof path) && rule_set("default", NULL, path)) {
+            snprintf(text, sizeof text, "New applications are installed in %s.", path);
+            status(text);
+        }
+    } else if (said == 0 && usual && rule_set("default", NULL, NULL)) {
+        snprintf(text, sizeof text, "New applications are installed in %s.", root);
+        status(text);
+    }
+}
+
 /* At the start, in a drawer that is not ready to use: what to do now. */
 static void first_run_offer(void)
 {
-    if (from_08 && takeover_offer(0)) return;
+    if (from_08 && !apkg_client_import_postponed(root) && takeover_offer(0)) return;
     if (!busy_now() && !strcmp(apps_state, "ready") && !srcs.n && pm_source_due(root)) {
         /* Agreed to with the takeover: nothing to ask again. */
         job_args ja;
@@ -2393,7 +2694,7 @@ static void first_run_offer(void)
         return;
     }
     if (auto_yes || no_auto || busy_now()) return;
-    if (takeover_offer(1)) return;
+    if (takeover_offer(2)) return;
     if (!strcmp(apps_state, "absent")) { setup_start(); return; }
     if (!strcmp(apps_state, "ready") && !srcs.n) {
         LONG r = MUI_Request(app, win, 0, (STRPTR)"Software Sources", (STRPTR)"Add _AROS Packages|Add _another source...|_Cancel",
@@ -2525,7 +2826,7 @@ static int on_message(pm_msg *m)
         snprintf(shown, sizeof shown, "%s", title_of(name));
         /* As the Shell says it, and what to do about it. */
         if (!ok && code != APKG_CANCELLED)
-            restart = pm_explain(code, m->err.summary, m->err.subject, root, why, sizeof why, todo, sizeof todo);
+            restart = pm_explain(code, m->err.summary, m->err.subject, cur.root, why, sizeof why, todo, sizeof todo);
         else common_err_text(why, sizeof why, &m->err, code);
         in_flight = 0; common_waiting = 0;
         progress_dirty = 0;
@@ -2621,7 +2922,7 @@ static int on_message(pm_msg *m)
             else snprintf(line, sizeof line, "Could not set up apkg: %s", why);
         } else if (kind == JOB_COMMON_SOURCES_REFRESH) {
             /* What it brought is said once the new record is read, below. */
-            if (ok) snprintf(line, sizeof line, "Refreshed %s", *name ? name : "the Software Sources");
+            if (ok) snprintf(line, sizeof line, "Refreshed %s%s%s", *name ? name : "the Software Sources", m->note[0] ? "; " : "", m->note);
             else snprintf(line, sizeof line, "Could not refresh: %s", why);
             pm_trouble_note(&trouble, m->common_record);
             logline("refresh report: %s", m->common_record ? m->common_record : "-");
@@ -2662,6 +2963,8 @@ static int on_message(pm_msg *m)
                              : cur.common_action == APKG_CLIENT_REMOVE ? "Removed" : "Rolled back";
             if (ok && kind == JOB_COMMON_SOURCE_INSTALL && m->common_outcome == APKG_UNCHANGED)
                 snprintf(line, sizeof line, "%s is already up to date.", shown);
+            else if (ok && kind == JOB_COMMON_SOURCE_INSTALL && !was_installed && cur.common_main[0])
+                snprintf(line, sizeof line, "Installed %s in %s.", shown, cur.root);
             else if (ok) snprintf(line, sizeof line, "%s %s.", past, shown);
             else if (code == APKG_CANCELLED) snprintf(line, sizeof line, "Cancelled. Nothing was changed.");
             else snprintf(line, sizeof line, "Could not %s %s: %s", verb, shown, why);
@@ -2677,7 +2980,7 @@ static int on_message(pm_msg *m)
             restart = PM_RESTART_RECOVER;
             {
                 char again[PKG_MAXPATH + 64];
-                pm_recover_command(root, again, sizeof again);
+                pm_recover_command(cur.root, again, sizeof again);
                 snprintf(todo, sizeof todo, "In a Shell, run: %s\nIf it reports that a file is in use, restart AROS "
                          "first.", again);
             }
@@ -2890,7 +3193,7 @@ static void rx_list(rexx_msg *m, const rx_req *r)
 
 /* INFO beside the fields of arospkg 0.8 (pm_view.h): what a system with
    several sources adds. `offer` is what the engine makes of the offer. */
-static const char app_fields[] = "name source publisher offer action installed";
+static const char app_fields[] = "name source publisher offer action installed location";
 
 static int app_field(const pm_app *a, const char *f, char *out, size_t n)
 {
@@ -2900,6 +3203,7 @@ static int app_field(const pm_app *a, const char *f, char *out, size_t n)
     else if (!strcmp(f, "offer")) snprintf(out, n, "%s", a->state);
     else if (!strcmp(f, "action")) snprintf(out, n, "%s", pm_action_label(a->action));
     else if (!strcmp(f, "installed")) snprintf(out, n, "%s", a->installed ? "yes" : "no");
+    else if (!strcmp(f, "location")) snprintf(out, n, "%s", a->installed || a->place ? where_is(a) : "");
     else return -1;
     return 0;
 }
@@ -2926,7 +3230,7 @@ static void rx_info(rexx_msg *m, const rx_req *r)
     const pm_app *a;
     char *text = NULL;
     size_t k;
-    int rc = pm_view_info(root, r->package, r->field, rxout, sizeof rxout);
+    int rc = (view_fresh(), pm_view_info(root, r->package, r->field, rxout, sizeof rxout));
     if (rc > 0) { rx_fail(m, rc, "%s", rxout); return; }
     if (rc == 0 && r->field[0]) { rx_ok(m, rxout); return; }
     rx_rows();
@@ -2935,7 +3239,7 @@ static void rx_info(rexx_msg *m, const rx_req *r)
         apkg_status code = APKG_INVALID;
         if (!a) { rx_fail(m, RX_RC_ERROR, "NOTFOUND %s is neither in the catalogue nor installed", r->package); return; }
         if (app_field(a, r->field, rxout, sizeof rxout) == 0) { rx_ok(m, rxout); return; }
-        if (a->installed) code = pm_common_rexx_info(root, r->package, r->field, &text);
+        if (a->installed) code = pm_common_rexx_info(where_is(a), r->package, r->field, &text);
         if (code == APKG_OK) rx_ok(m, text);
         else if (code == APKG_INVALID)
             rx_fail(m, RX_RC_FAIL, "BADARGS unknown field \"%s\"; fields: %s %s", r->field, pm_view_fields(), app_fields);
@@ -2955,7 +3259,7 @@ static void rx_info(rexx_msg *m, const rx_req *r)
             f += len;
             while (*f == ' ') f++;
         }
-        if (a->installed && pm_common_rexx_info(root, r->package, NULL, &text) == APKG_OK && text) info_more(text, k);
+        if (a->installed && pm_common_rexx_info(where_is(a), r->package, NULL, &text) == APKG_OK && text) info_more(text, k);
         apkg_client_text_free(text);
     }
     rx_ok(m, rxout);
@@ -2963,7 +3267,7 @@ static void rx_info(rexx_msg *m, const rx_req *r)
 
 static void rx_requirements(rexx_msg *m, const rx_req *r)
 {
-    int rc = pm_view_requirements(root, r->package, rxout, sizeof rxout);
+    int rc = (view_fresh(), pm_view_requirements(root, r->package, rxout, sizeof rxout));
     if (rc) rx_fail(m, rc, "%s", rxout);
     else rx_ok(m, rxout);
 }
@@ -3012,6 +3316,7 @@ static void rx_outdated(rexx_msg *m, const rx_req *r)
     if (r->show && !busy_now()) { filters_clear(ST_UPDATES); rows_kept = apps.n > 0 && rows_current(); refill("", NULL, "arexx outdated show"); rows_kept = 0; window_front(); }
     else if (r->field[0]) rx_rows();
     if (!r->field[0]) {
+        view_fresh();
         rc = pm_view_outdated(root, rxout, sizeof rxout);
         if (rc) rx_fail(m, rc, "%s", rxout); else rx_ok(m, rxout);
         return;
@@ -3055,7 +3360,13 @@ static void rx_start(rexx_msg *m, const rx_req *r)
     }
     snprintf(rxout, sizeof rxout, "%ld", next_job);
     if (!rexx_prepare(m, rxout)) { rx_fail(m, RX_RC_ERROR, "NOMEM no memory for the answer; nothing was started"); return; }
-    j = begin(kind, r->package[0] ? r->package : NULL, "arexx");
+    {
+        job_args ja;
+        memset(&ja, 0, sizeof ja);
+        ja.id = r->package[0] ? r->package : NULL;
+        ja.place = r->to;
+        j = begin_args(kind, &ja, "arexx");
+    }
     if (!j || (j->state == RXJ_FAILED && !strcmp(j->error, "CANNOTSTART"))) { rx_fail(m, RX_RC_ERROR, "CANNOTSTART could not start the worker"); return; }
     rx_ok(m, rxout);
 }
@@ -3254,6 +3565,7 @@ static int real_main(int argc, char **argv)
             { NM_ITEM,  (STRPTR)"Details...",     (STRPTR)"D", 0, 0, (APTR)ID_DETAILS },
             { NM_ITEM,  NM_BARLABEL,              NULL, 0, 0, NULL },
             { NM_ITEM,  (STRPTR)"Install",        (STRPTR)"I", 0, 0, (APTR)ID_INSTALL },
+            { NM_ITEM,  (STRPTR)"Install in...",  NULL, 0, 0, (APTR)ID_INSTALL_IN },
             { NM_ITEM,  (STRPTR)"Update",         NULL, 0, 0, (APTR)ID_UPGRADE },
             { NM_ITEM,  (STRPTR)"Run",            (STRPTR)"R", 0, 0, (APTR)ID_RUN },
             { NM_ITEM,  (STRPTR)"Roll back",      NULL, 0, 0, (APTR)ID_ROLLBACK },
@@ -3263,6 +3575,7 @@ static int real_main(int argc, char **argv)
             { NM_ITEM,  (STRPTR)"Remove",         NULL, 0, 0, (APTR)ID_REMOVE },
             { NM_TITLE, (STRPTR)"Settings",       NULL, 0, 0, NULL },
             { NM_ITEM,  (STRPTR)"Preferences...", (STRPTR)"P", 0, 0, (APTR)ID_PREFS },
+            { NM_ITEM,  (STRPTR)"Install locations...", NULL, 0, 0, (APTR)ID_PLACES },
             { NM_ITEM,  (STRPTR)"System Updates...", NULL, 0, 0, (APTR)ID_SYSUPDATES },
             { NM_ITEM,  NM_BARLABEL,              NULL, 0, 0, NULL },
             { NM_ITEM,  (STRPTR)"Set up AROS Packages...", NULL, 0, 0, (APTR)ID_SETUP },
@@ -3739,6 +4052,8 @@ static int real_main(int argc, char **argv)
         case ID_UPDATE:  if (!busy_now()) begin(JOB_COMMON_SOURCES_REFRESH, NULL, "window"); break;
         case ID_UPGRADEALL: if (!busy_now()) begin(JOB_COMMON_UPGRADE_ALL, NULL, "window"); break;
         case ID_INSTALL: { pm_app *a = selected(); if (a && can.install) begin(JOB_COMMON_SOURCE_INSTALL, a->name, "window"); } break;
+        case ID_INSTALL_IN: install_in(); break;
+        case ID_PLACES: places_settings(); break;
         case ID_UPGRADE: { pm_app *a = selected(); if (a && can.upgrade) begin(JOB_UPGRADE, a->name, "window"); } break;
         case ID_REMOVE:  { pm_app *a = selected(); if (a && can.remove) begin(JOB_REMOVE, a->name, "window"); } break;
         case ID_OPEN:    { pm_app *a = selected(); if (a && can.open) open_folder(a->name); } break;
@@ -3819,6 +4134,8 @@ static int real_main(int argc, char **argv)
     FreeVec(last_verify.text);
     apkg_cancel_free(cur.common_cancel);
     free(upall_names);
+    free(upall_roots);
+    pm_places_free(&places);
     free(confirm_readable);
     pm_present_free(&pres);
     pm_apps_free(&apps);

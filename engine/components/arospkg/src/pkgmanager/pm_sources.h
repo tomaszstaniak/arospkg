@@ -98,6 +98,7 @@ typedef struct {
     char summary[200];
     char category[64];
     int  installed;
+    int  place;                     /* where it is: 0 the main drawer, N the N-th place (pm_places) */
     char installed_version[96];
     unsigned long long installed_revision;   /* 0: not stated */
     char requires[600];             /* the offered build's system requirements, as JSON; "" none */
@@ -134,13 +135,33 @@ typedef struct {
    cannot be read (out is then empty) or memory runs out. */
 int  pm_apps_build(const char *search_json, const char *installed_lines, pm_apps *out);
 void pm_apps_free(pm_apps *);
+
+/* The drawers besides the main one that hold applications (apkg_client.h,
+   "Places"), from the text of apkg_client_places. */
+typedef struct {
+    char *path, *names;             /* names: separated by spaces */
+    int   here;                     /* 0: its volume is not there now */
+} pm_place;
+typedef struct { int n; pm_place *v; } pm_places;
+int  pm_places_parse(const char *text, pm_places *);   /* 0, or -1 for no memory */
+void pm_places_free(pm_places *);
+/* The main drawer or the place an application is in. */
+const char *pm_places_path(const pm_places *, int place, const char *main);
+/* What is in one place, onto the rows of the main drawer: the arguments of
+   pm_apps_build, read for that place. A name that is in the main drawer too
+   keeps its row there, unless only the one in the place has an update.
+   0, or -1 as there; the rows are then as they were. */
+int  pm_apps_place(pm_apps *, int place, const char *search_json, const char *installed_lines);
+/* A place that is not there: its applications get the state "away", so that
+   none is offered as if it were not installed. */
+int  pm_apps_away(pm_apps *, int place, const char *names);
 pm_action pm_action_for(const char *state, int installed);
 const char *pm_action_label(pm_action);
 /* The name to show: the title, or the id when there is none. */
 const char *pm_app_title(const pm_app *);
 /* The lines of apkg_client_startable, NAME TAB STATE TAB TITLE TAB PROGRAM
    TAB REASON, onto the installed rows. A title already set stays. */
-void pm_start_apply(pm_apps *, const char *lines);
+void pm_start_apply(pm_apps *, int place, const char *lines);
 /* Order the rows by the name shown, case-insensitively, then by id. Titles
    come after pm_apps_build, so the window sorts once it has set them. */
 void pm_apps_sort(pm_apps *);

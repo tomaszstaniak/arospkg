@@ -35,6 +35,7 @@ typedef struct {
     char   package[RX_PACKAGE_MAX];
     char   field[24];           /* INFO, JOB, WAIT: one field instead of all */
     char   match[128];          /* LIST MATCH */
+    char   to[256];             /* INSTALL TO: the drawer for this installation */
     int    installed;           /* LIST INSTALLED */
     int    show;                /* OUTDATED SHOW */
     long   job;                 /* JOB, WAIT, CANCEL; 0 = the latest job */

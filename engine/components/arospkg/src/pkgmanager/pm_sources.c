@@ -280,6 +280,7 @@ const char *pm_state_text(const char *state)
     if (!strcmp(state, "system"))
         return "System package. To update it, boot from a newer AROS ISO "
                "and run S:apkg-update-system.";
+    if (!strcmp(state, "away")) return "Installed on a volume that is not available now.";
     if (!strcmp(state, "unavailable")) return "No source offers a build for this system.";
     return "";
 }
@@ -323,14 +324,15 @@ void pm_apps_sort(pm_apps *a)
     if (a->n > 1) qsort(a->v, (size_t)a->n, sizeof *a->v, by_name);
 }
 
-void pm_start_apply(pm_apps *apps, const char *lines)
+void pm_start_apply(pm_apps *apps, int place, const char *lines)
 {
     const char *p;
     for (p = lines ? lines : ""; *p;) {
         size_t len = strcspn(p, "\n");
         char name[256], state[16] = "", title[64] = "";
         int at;
-        if (len && !column(p, len, 0, name, sizeof name) && (at = find_name(apps, name)) >= 0 && apps->v[at].installed) {
+        if (len && !column(p, len, 0, name, sizeof name) && (at = find_name(apps, name)) >= 0 && apps->v[at].installed
+            && apps->v[at].place == place) {
             pm_app *a = &apps->v[at];
             column(p, len, 1, state, sizeof state);
             column(p, len, 2, title, sizeof title);
@@ -465,6 +467,113 @@ void pm_apps_free(pm_apps *a)
 {
     free(a->v);
     memset(a, 0, sizeof *a);
+}
+
+/* ----------------------------------------------------------------- places */
+
+int pm_places_parse(const char *text, pm_places *out)
+{
+    const char *p;
+    memset(out, 0, sizeof *out);
+    for (p = text ? text : ""; *p;) {
+        size_t len = strcspn(p, "\n"), path = strcspn(p, "\t\n");
+        if (path && path + 6 <= len && (!strncmp(p + path, "\there\t", 6) || !strncmp(p + path, "\taway\t", 6))) {
+            pm_place *more = realloc(out->v, ((size_t)out->n + 1) * sizeof *more), *at;
+            if (!more) { pm_places_free(out); return -1; }
+            out->v = more;
+            at = &out->v[out->n++];
+            memset(at, 0, sizeof *at);
+            at->here = p[path + 1] == 'h';
+            at->path = malloc(path + 1);
+            at->names = malloc(len - path - 6 + 1);
+            if (!at->path || !at->names) { pm_places_free(out); return -1; }
+            snprintf(at->path, path + 1, "%.*s", (int)path, p);
+            snprintf(at->names, len - path - 6 + 1, "%.*s", (int)(len - path - 6), p + path + 6);
+        }
+        p += len;
+        if (*p) p++;
+    }
+    return 0;
+}
+
+void pm_places_free(pm_places *a)
+{
+    int i;
+    for (i = 0; i < a->n; i++) { free(a->v[i].path); free(a->v[i].names); }
+    free(a->v);
+    memset(a, 0, sizeof *a);
+}
+
+const char *pm_places_path(const pm_places *a, int place, const char *main)
+{
+    return place > 0 && place <= a->n ? a->v[place - 1].path : main;
+}
+
+static pm_app *row_more(pm_apps *a)
+{
+    pm_app *more = realloc(a->v, ((size_t)a->n + 1) * sizeof *more);
+    if (!more) return NULL;
+    a->v = more;
+    memset(&a->v[a->n], 0, sizeof *a->v);
+    return &a->v[a->n++];
+}
+
+static void count_again(pm_apps *a)
+{
+    int i;
+    a->updates = a->restarts = 0;
+    for (i = 0; i < a->n; i++) {
+        if (a->v[i].action == PM_ACT_UPDATE) a->updates++;
+        if (a->v[i].action == PM_ACT_RESTART) a->restarts++;
+    }
+    pm_apps_sort(a);
+}
+
+int pm_apps_place(pm_apps *apps, int place, const char *json, const char *installed)
+{
+    pm_apps in;
+    int i, rc = 0;
+    if (pm_apps_build(json, installed, &in) != 0) return -1;
+    for (i = 0; !rc && i < in.n; i++) {
+        int at = find_name(apps, in.v[i].name);
+        pm_app *to = at >= 0 ? &apps->v[at] : NULL;
+        if (!in.v[i].installed) continue;
+        if (to && to->installed && !(in.v[i].action == PM_ACT_UPDATE && to->action != PM_ACT_UPDATE)) continue;
+        if (!to && !(to = row_more(apps))) { rc = -1; break; }
+        *to = in.v[i];
+        to->place = place;
+    }
+    pm_apps_free(&in);
+    count_again(apps);
+    return rc;
+}
+
+int pm_apps_away(pm_apps *apps, int place, const char *names)
+{
+    const char *p = names ? names : "";
+    int rc = 0;
+    while (*p) {
+        size_t len = strcspn(p, " ");
+        char name[256];
+        if (len && len < sizeof name) {
+            int at;
+            pm_app *a;
+            snprintf(name, sizeof name, "%.*s", (int)len, p);
+            at = find_name(apps, name);
+            a = at >= 0 ? &apps->v[at] : row_more(apps);
+            if (!a) { rc = -1; break; }
+            if (!a->installed) {
+                snprintf(a->name, sizeof a->name, "%s", name);
+                snprintf(a->state, sizeof a->state, "away");
+                a->action = PM_ACT_NONE;
+                a->place = place;
+            }
+        }
+        p += len;
+        while (*p == ' ') p++;
+    }
+    count_again(apps);
+    return rc;
 }
 
 /* ---------------------------------------------------------------- details */

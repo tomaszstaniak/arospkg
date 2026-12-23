@@ -2,6 +2,7 @@
 # Copyright (c) 2026 Tomasz Staniak
 """PkgManager's ARexx INFO, REQUIREMENTS and OUTDATED: the fields and values
 of arospkg 0.8 for installed packages and for those that are only offered."""
+import json
 import subprocess
 import unittest
 from pathlib import Path
@@ -66,6 +67,27 @@ class Answers(unittest.TestCase):
         self.assertEqual((lines['catalogue'], lines['installed'], lines['newer'], lines['ready'], lines['packages']),
                          ('ok', '3', '1', '1', 'newer'))
         self.assertRegex(lines['updated'], r'^\d{4}-\d\d-\d\d \d\d:\d\d$')
+
+    def test_a_drawer_of_08_that_was_not_imported(self):
+        installed = [line.split('\t')[:2] for line in self.ask('legacy-installed').splitlines()]
+        self.assertEqual([x[0] for x in installed], ['arospkg', 'local', 'newer', 'same'])
+        self.ask('legacy-search', code=20)          # no catalogue yet
+        index = [dict(id='newer', version='2.0', arch='x86_64', abi='v11', summary='A new one', category='util', size=10,
+                      archive='newer.zip', sha256='0' * 64),
+                 dict(id='fresh', version='1.0', arch='x86_64', abi='v11', summary='Fresh', category='util', size=10,
+                      archive='fresh.zip', sha256='0' * 64)]
+        (self.root / 'db').mkdir(exist_ok=True)
+        (self.root / 'db/index.json').write_text(json.dumps(dict(schema=1, packages=index)))
+        rows = {x['name']: x for x in json.loads(self.ask('legacy-search'))['results']}
+        self.assertEqual({x['source'] for x in rows.values()}, {'arospkg-0.8'})
+        self.assertEqual((rows['newer']['state'], rows['newer']['summary'], rows['fresh']['state']), ('upgrade', 'A new one', 'install'))
+        self.assertIn('\nok ', self.ask('legacy-verify', 'newer'))
+        self.assertIn('not installed', self.ask('legacy-verify', 'nosuch', code=10))
+        # Read only: arospkg 0.8 still has it.
+        self.assertFalse((self.root / '.apkg').exists())
+        b = self.base
+        b.ok(b.take())
+        self.ask('legacy-installed', code=20)
 
     def test_without_a_catalogue(self):
         self.base.ok(self.base.take())

@@ -442,6 +442,7 @@ apkg_status apkg_client_source_enable(const char *root, const char *name,
     size_t count = 0;
     ak_sources_local local = {0};
     int found = 0;
+    char channel[sizeof rows->id] = "";
     apkg_status code;
     if (e)
         *e = NULL;
@@ -451,7 +452,10 @@ apkg_status apkg_client_source_enable(const char *root, const char *name,
     if (!code)
         code = ak_sources_rows(s->raw, &rows, &count, 0);
     for (size_t i = 0; !code && i < count; i++)
-        found |= !strcmp(rows[i].name, name);
+        if (!strcmp(rows[i].name, name)) {
+            found = 1;
+            strcpy(channel, rows[i].id);
+        }
     if (!code && !found)
         code = ak_fail(e, APKG_NOT_FOUND, "no source of this name is listed", name);
     if (!code)
@@ -467,6 +471,8 @@ apkg_status apkg_client_source_enable(const char *root, const char *name,
     free(rows);
     apkg_snapshot_free(s);
     apkg_close(c);
+    if (!code)
+        ak_places_source(root, name, channel, enabled);
     return code;
 }
 static void list_into(apkg_ctx *c, const ak_source *rows, size_t count,

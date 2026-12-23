@@ -220,7 +220,7 @@ static void test_rows(void)
         "nobody\tready\t\t\t\n";
     assert(pm_apps_build(json, installed, &a) == 0 && a.n == 6);
     for (i = 0; i < a.n; i++) if (!strcmp(a.v[i].name, "aros-base")) strcpy(a.v[i].state, "system");
-    pm_start_apply(&a, start);
+    pm_start_apply(&a, 0, start);
     for (i = 0; i < a.n; i++) {
         const pm_app *r = &a.v[i];
         if (!strcmp(r->name, "igame")) {
@@ -265,6 +265,40 @@ static void test_rows(void)
     pm_app_version(&a.v[1], v, sizeof v);
     assert(!strcmp(v, "2") && !strcmp(a.v[1].version, "2") && a.v[1].revision == 12 && !a.v[1].requires[0]);
     pm_apps_free(&a);
+}
+
+/* Applications in other drawers, on the rows of the main one. */
+static void test_places(void)
+{
+    static const char *json = "{\"results\":["
+        "{\"name\":\"word\",\"version\":\"2.0\",\"source\":\"main\",\"state\":\"%s\"},"
+        "{\"name\":\"spell\",\"version\":\"2.0\",\"source\":\"main\",\"state\":\"%s\"},"
+        "{\"name\":\"grid\",\"version\":\"1.0\",\"source\":\"main\",\"state\":\"install\"}]}";
+    char text[700];
+    pm_places p;
+    pm_apps a;
+    int i;
+    assert(pm_places_parse("Work:Office\there\tspell word\nZip:Shelf\taway\tgrid lost\nWork:Empty\there\t\n", &p) == 0 && p.n == 3);
+    assert(p.v[0].here && !p.v[1].here && !strcmp(p.v[1].names, "grid lost") && !p.v[2].names[0]);
+    assert(!strcmp(pm_places_path(&p, 0, "SYS:Packages"), "SYS:Packages") && !strcmp(pm_places_path(&p, 2, "SYS:Packages"), "Zip:Shelf"));
+    /* spell is in both drawers; only the one in the place is behind. */
+    snprintf(text, sizeof text, json, "install", "current");
+    assert(pm_apps_build(text, "spell\t2.0\t\t\n", &a) == 0 && a.n == 3 && !a.updates);
+    snprintf(text, sizeof text, json, "upgrade", "upgrade");
+    assert(pm_apps_place(&a, 1, text, "word\t1.0\t\t\nspell\t1.0\t\t\n") == 0 && a.n == 3 && a.updates == 2);
+    assert(pm_apps_away(&a, 2, p.v[1].names) == 0 && a.n == 4 && a.updates == 2);
+    for (i = 0; i < a.n; i++) {
+        const pm_app *r = &a.v[i];
+        if (!strcmp(r->name, "word")) assert(r->installed && r->place == 1 && r->action == PM_ACT_UPDATE && !strcmp(r->installed_version, "1.0"));
+        else if (!strcmp(r->name, "spell")) assert(r->place == 1 && !strcmp(r->installed_version, "1.0"));
+        else assert(!r->installed && r->place == 2 && r->action == PM_ACT_NONE && !strcmp(r->state, "away") && pm_state_text(r->state)[0]);
+    }
+    /* What is said about a drawer is for what is there. */
+    pm_start_apply(&a, 0, "word\tready\tWord\tx\t\n");
+    for (i = 0; i < a.n; i++) assert(a.v[i].start != PM_START_READY);
+    pm_start_apply(&a, 1, "word\tready\tWord\tx\t\n");
+    pm_apps_free(&a);
+    pm_places_free(&p);
 }
 
 static void test_needs(void)
@@ -369,6 +403,7 @@ int main(void)
     test_catalogue();
     test_restart_and_details();
     test_rows();
+    test_places();
     test_needs();
     test_last_refresh();
     puts("pm_sources: OK");

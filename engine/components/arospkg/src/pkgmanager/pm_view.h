@@ -14,6 +14,9 @@
 int pm_view_info(const char *root, const char *id, const char *field, char *out, size_t n);
 int pm_view_requirements(const char *root, const char *id, char *out, size_t n);
 int pm_view_outdated(const char *root, char *out, size_t n);
+/* The three keep what they read for the next question; forget it when the
+   drawer may have changed. */
+void pm_view_forget(void);
 /* INFO's fields, and 1 when `name` (of `len` bytes) is one of them. */
 const char *pm_view_fields(void);
 int pm_view_has_field(const char *name, size_t len);
@@ -22,4 +25,16 @@ const char *pm_view_error_code(int status, const char *message, int run);
 /* A verification report in one line, as 0.8 gave it: "N as installed, N
    changed locally, N missing, N not the package's". 0 when it has counts. */
 int pm_view_verified(const char *report, char *out, size_t n);
+/* A drawer that arospkg 0.8 still manages, after "Not now": what is in it and
+   in its catalogue, as the answer of a search and as installed lines
+   (pm_apps_build), read as the Shell reads it. malloc'd; NULL: not such a
+   drawer, or it cannot be read. */
+char *pm_view_legacy_search(const char *root);
+char *pm_view_legacy_installed(const char *root);
+/* What still works there without importing. verify: the report, malloc'd, as
+   the engine words one. Return 0, or -1 with the reason in `why`. */
+int pm_view_legacy_run(const char *root, const char *id, char *why, size_t n);
+int pm_view_legacy_verify(const char *root, const char *id, char **report, char *why, size_t n);
+int pm_view_legacy_folder(const char *root, const char *id, char *folder, size_t size, char *why, size_t n);
+int pm_view_legacy_refresh(const char *root, char *why, size_t n);
 #endif

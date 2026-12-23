@@ -379,6 +379,52 @@ int main(int argc, char **argv) {
         assert(allocations == 0);
         return 0;
     }
+    if (atoi(argv[3]) == 59) {
+        /* MAIN NAME 59 PLACE CHOICE: an installation in another place. */
+        assert(argc == 6);
+        strcpy(j.common_main, argv[1]); strcpy(j.id, argv[2]); strcpy(j.root, argv[4]);
+        j.common_place = 1;
+        j.kind = JOB_COMMON_SOURCE_INSTALL;
+        j.done = &final; running = &j; choice = atoi(argv[5]);
+        pm_common_install(&j, &error);
+        printf("status %d outcome %d previews %d root %s\n%s\n", final.common_status, final.common_outcome, previews, j.root, error.summary);
+        FreeVec(final.common_record);
+        assert(allocations == 0);
+        return 0;
+    }
+    if (atoi(argv[3]) == 60) {
+        /* MAIN NAME=ROOT,NAME=ROOT 60: Update all, each where it is. */
+        static char list[2048], names[1024];
+        static const char *roots[16];
+        char *p, *at;
+        int n = 0;
+        assert(argc == 4 && strlen(argv[2]) < sizeof list);
+        strcpy(list, argv[2]); strcpy(j.root, argv[1]);
+        for (p = strtok(list, ","); p; p = strtok(NULL, ",")) {
+            assert(n < 16 && (at = strchr(p, '=')));
+            *at = 0;
+            strcat(names, p); strcat(names, "\n");
+            roots[n++] = at + 1;
+        }
+        j.kind = JOB_COMMON_UPGRADE_ALL; j.common_names = names; j.common_roots = roots;
+        j.done = &final; running = &j; choice = 1;
+        pm_common_install(&j, &error);
+        printf("status %d previews %d n %d done %d failed %d\nreport %s\n", final.common_status, previews, final.all_n, final.all_done,
+               final.all_failed, final.all_report);
+        FreeVec(final.common_record);
+        assert(allocations == 0);
+        return 0;
+    }
+    if (atoi(argv[3]) == 61) {
+        /* MAIN - 61: Refresh, with the places. */
+        strcpy(j.root, argv[1]); j.kind = JOB_COMMON_SOURCES_REFRESH;
+        j.done = &final; running = &j;
+        pm_common_install(&j, &error);
+        printf("status %d note %s\n", final.common_status, final.note);
+        FreeVec(final.common_record);
+        assert(allocations == 0);
+        return 0;
+    }
     if (atoi(argv[3]) == 41) {
         /* ROOT NAME 41: install by name from the root's source list. */
         assert(argc == 4 && strlen(argv[1]) < sizeof j.root &&

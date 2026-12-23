@@ -83,6 +83,10 @@ enum { UP_CURRENT, UP_UPDATED, UP_FAILED, UP_CHANGED, UP_NOT_REACHED };
 typedef struct {
     apkg_digest digest, selection;
     int planned;
+    const char *root;               /* where it is */
+    int lead;                       /* the first item of the same root, which keeps what follows */
+    apkg_digest state;              /* the root before the next item */
+    int started, advanced;
     pm_plan *shown;                 /* this item's plan as previewed */
     int outcome;                    /* UP_*, for the report */
     char why[120];
@@ -113,9 +117,7 @@ static void report_part(pm_msg *d, const upall_item *items, const char *names, i
     }
 }
 typedef struct {
-    upall_item *item;
-    apkg_digest baseline;
-    int started;
+    upall_item *item, *lead;
     apkg_status error;
     job *j;
     char *text;
@@ -140,12 +142,12 @@ static int keep_plan(void *user, const apkg_plan *plan, const char *text) {
     apkg_source_proposal proposal;
     t->error = apkg_client_source_proposal(plan, &proposal);
     if (t->error) return 0;
-    if (t->started && memcmp(t->baseline.bytes, proposal.before.bytes, 32)) {
+    if (t->lead->started && memcmp(t->lead->state.bytes, proposal.before.bytes, 32)) {
         t->error = APKG_STALE;
         return 0;
     }
-    t->baseline = proposal.before;
-    t->started = 1;
+    t->lead->state = proposal.before;
+    t->lead->started = 1;
     if (upall_add(t, PM_PLAN_SECTION_OPEN, t->j->common_current, PM_PLAN_SECTION_CLOSE "\n") ||
         upall_add(t, text, strlen(text) && text[strlen(text) - 1] == '\n' ? "" : "\n", "")) {
         t->error = APKG_NOMEM;
@@ -207,8 +209,7 @@ static apkg_status upgrade_all(job *j, const apkg_observer *observer,
     pm_msg *d = j->done;
     upall_text t = {0};
     upall_item *items;
-    apkg_digest expected;
-    int at, advanced = 0, carried_out = 0;
+    int at, k, carried_out = 0;
     t.j = j;
     for (p = names; *p; p++) if (*p == '\n') d->all_n++;
     if (p != names && p[-1] != '\n') d->all_n++;
@@ -216,6 +217,12 @@ static apkg_status upgrade_all(job *j, const apkg_observer *observer,
     if ((size_t)d->all_n > 0xffffffffu / sizeof *items) return APKG_LIMIT;
     items = AllocVec((size_t)d->all_n * sizeof *items, MEMF_ANY | MEMF_CLEAR);
     if (!items) return APKG_NOMEM;
+    /* Each place is a root of its own, with a state of its own. */
+    for (at = 0; at < d->all_n; at++) {
+        items[at].root = j->common_roots ? j->common_roots[at] : j->root;
+        for (k = 0; k < at && strcmp(items[k].root, items[at].root); k++) ;
+        items[at].lead = k;
+    }
     j->common_pass = 1;
     for (p = names, at = 0; !code && *p && !j->cancel; at++) {
         size_t n = strcspn(p, "\n");
@@ -226,7 +233,8 @@ static apkg_status upgrade_all(job *j, const apkg_observer *observer,
             memcpy(j->common_current, p, n); j->common_current[n] = 0;
             j->common_at = at + 1;
             t.item = &items[at];
-            one = apkg_client_source_install(j->root, j->common_current, 0, keep_plan, &t, observer, &result, &detail);
+            t.lead = &items[items[at].lead];
+            one = apkg_client_source_install(items[at].root, j->common_current, 0, keep_plan, &t, observer, &result, &detail);
             code = t.error;
             if (!code && !items[at].planned && one != APKG_OK && !(one == APKG_CANCELLED && j->cancel)) {
                 /* Refused before a plan: said in the list, as the Shell says it. */
@@ -258,7 +266,6 @@ static apkg_status upgrade_all(job *j, const apkg_observer *observer,
         if (!ask(j, NULL, t.text)) code = APKG_CANCELLED;
     }
     FreeVec(t.text);
-    expected = t.baseline;
     j->common_pass = 2;
     carried_out = !code;
     for (p = names, at = 0; !code && *p; at++) {
@@ -269,16 +276,19 @@ static apkg_status upgrade_all(job *j, const apkg_observer *observer,
             apkg_result *result = NULL;
             apkg_error *detail = NULL;
             upall_check check = {0};
+            upall_item *lead = &items[items[at].lead];
             apkg_status one;
             memcpy(j->common_current, p, n); j->common_current[n] = 0;
             j->common_at = at + 1;
             check.j = j; check.item = &items[at];
-            check.expected = expected; check.advanced = advanced;
-            one = apkg_client_source_install(j->root, j->common_current, 0, approve_shown, &check, observer, &result, &detail);
+            check.expected = lead->state; check.advanced = lead->advanced;
+            one = apkg_client_source_install(items[at].root, j->common_current, 0, approve_shown, &check, observer, &result, &detail);
             if (one == APKG_OK) {
                 if (result && apkg_result_get(result)->outcome == APKG_COMMITTED) {
-                    expected = check.after;
-                    advanced = 1;
+                    lead->state = check.after;
+                    lead->advanced = 1;
+                    if (strcmp(items[at].root, j->root))
+                        (void)apkg_client_place_note(j->root, items[at].root, NULL);
                 }
                 d->all_done++;
                 items[at].outcome = UP_UPDATED;
@@ -329,6 +339,45 @@ static apkg_status upgrade_all(job *j, const apkg_observer *observer,
     FreeVec(items);
     return code ? code : failure;
 }
+/* A refresh of the main drawer, for its places: what changed in its sources,
+ * and their catalogues. What fails there is said beside the main result. */
+static void refresh_places(job *j, const char *source, const apkg_observer *observer) {
+    char *places = NULL, *p;
+    if (apkg_client_places(j->root, &places, NULL)) return;
+    for (p = places; *p && !j->cancel; p += strcspn(p, "\n"), p += *p == '\n') {
+        char path[PKG_MAXPATH], *report = NULL;
+        apkg_error *detail = NULL;
+        size_t n = strcspn(p, "\t\n");
+        apkg_status code;
+        if (n >= sizeof path || strncmp(p + n, "\there\t", 6)) continue;
+        snprintf(path, sizeof path, "%.*s", (int)n, p);
+        code = apkg_client_place_sync(j->root, path, observer, &detail);
+        if (!code) code = apkg_client_refresh(path, source, 0, observer, &report, &detail);
+        if (code && code != APKG_CANCELLED && !j->done->note[0]) {
+            const apkg_error_view *v = detail ? apkg_error_get(detail) : NULL;
+            snprintf(j->done->note, sizeof j->done->note, "%.90s: %.*s", path, v && v->message.size ? (int)(v->message.size > 90 ? 90 : v->message.size) : 13,
+                     v && v->message.size ? v->message.data : "not refreshed");
+        }
+        apkg_client_text_free(report);
+        apkg_error_free(detail);
+    }
+    apkg_client_text_free(places);
+}
+/* The drawer an installation goes to, made a place of the main one. *made:
+ * it was none before, and is forgotten again when nothing gets installed. */
+static apkg_status place_ready(job *j, const apkg_observer *observer, int *made, apkg_error **detail) {
+    char path[PKG_MAXPATH];
+    int there = 0;
+    apkg_status code = apkg_client_place_check(j->common_main, j->root, path, sizeof path, &there, detail);
+    if (code) return code;
+    snprintf(j->root, sizeof j->root, "%s", path);
+    if (!strcmp(path, j->common_main)) {
+        j->common_main[0] = 0;
+        return APKG_OK;
+    }
+    *made = !there;
+    return apkg_client_place_prepare(j->common_main, path, observer, detail);
+}
 pkg_status pm_common_install(job *j, pkg_err *error) {
     apkg_result *result = NULL;
     apkg_error *detail = NULL;
@@ -336,6 +385,7 @@ pkg_status pm_common_install(job *j, pkg_err *error) {
     apkg_observer observer = {pm_job_progress, j, NULL};
     apkg_status status;
     pkg_status legacy;
+    int made = 0;
     int owns_cancel = j->common_cancel == NULL;
     cancel = j->common_cancel;
     if (owns_cancel && apkg_cancel_create(&cancel) != APKG_OK) {
@@ -400,6 +450,7 @@ pkg_status pm_common_install(job *j, pkg_err *error) {
             else if (!status) status = APKG_NOMEM;
         }
         apkg_client_text_free(report);
+        if (!status) refresh_places(j, *j->id ? j->id : NULL, &observer);
     } else if (j->kind == JOB_COMMON_UPGRADE_ALL) {
         status = upgrade_all(j, &observer, &result, &detail);
     } else if (j->kind == JOB_COMMON_SOURCE_ADD) {
@@ -437,8 +488,10 @@ pkg_status pm_common_install(job *j, pkg_err *error) {
                                           &result, &detail);
     } else if (j->kind == JOB_COMMON_SOURCE_INSTALL) {
         /* id: the package name, from the root's own source list. */
-        status = apkg_client_source_install(j->root, j->id, 0, ask, j,
-                                            &observer, &result, &detail);
+        status = j->common_main[0] && j->common_place ? place_ready(j, &observer, &made, &detail) : APKG_OK;
+        if (!status)
+            status = apkg_client_source_install(j->root, j->id, 0, ask, j,
+                                                &observer, &result, &detail);
     } else if (j->kind == JOB_COMMON_SELF_UPDATE || j->kind == JOB_CHECK_RELEASE) {
         /* common_package: endpoint, common_pool: channel id, common_action:
          * 1 checks only. The report becomes the window's record. */
@@ -496,6 +549,12 @@ pkg_status pm_common_install(job *j, pkg_err *error) {
                 : apkg_client_apply((apkg_client_action)j->common_action,
                                     j->root, j->common_package, j->common_pool,
                                     ask, j, &observer, &result, &detail);
+    if (j->common_main[0] && (j->kind == JOB_COMMON_SOURCE_INSTALL || j->kind == JOB_COMMON_INSTALL)) {
+        /* What is in the place now, for when its volume is away. */
+        if (status && made && !(result && apkg_result_get(result)->outcome == APKG_NEEDS_RECOVERY))
+            (void)apkg_client_place_forget(j->common_main, j->root, NULL);
+        else (void)apkg_client_place_note(j->common_main, j->root, NULL);
+    }
     if (status == APKG_CANCELLED && j->done->common_status == APKG_NOMEM)
         status = APKG_NOMEM;
     j->done->common_status = status;

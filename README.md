@@ -137,7 +137,9 @@ apkg place
 
 The first line is for this installation only. The next three are rules for a
 program, for a category and for all others; the more exact rule goes first. The
-last line shows them. A program that is installed stays where it is, also when
+last line shows them. In PkgManager, select the program and choose **Install in...**
+from the **Package** menu; **Install locations...** in **Settings** shows what is
+in use. A program that is installed stays where it is, also when
 it is updated. [More about places](engine/docs/fusion/places.md).
 
 ## Update applications

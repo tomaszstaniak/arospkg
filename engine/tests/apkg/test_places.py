@@ -6,12 +6,15 @@ import json
 import os
 import subprocess
 import unittest
+from pathlib import Path
 import test_client as clients
 from support import *
 from test_channel import CHANNEL
 from test_migrate_move import TARGET_V11
-from test_sources import cli
+from test_sources import cli, policy_two
 from test_takeover import Takeover
+
+WORKER = Path(__file__).resolve().parents[2] / 'build/test_pm_common'
 
 
 class Places(unittest.TestCase):
@@ -183,6 +186,56 @@ class Places(unittest.TestCase):
         # A drawer named with --root is what the command is about.
         self.ok(cli('--root', self.root, 'install', 'gridcraft'))
         self.assertTrue((self.root / 'gridcraft').exists())
+
+    def test_a_place_follows_the_main_drawer(self):
+        X = self.x / 'Text'
+        self.apkg('install', 'gridcraft', '--to', X)
+        states = lambda root: [(r[1], r[4]) for r in (l.split('\t') for l in cli('source-list', root).stdout.splitlines())
+                               if len(r) > 4]
+        self.assertEqual(states(X), [('main', 'enabled')])
+        self.ok(cli('source-disable', self.root, 'main'))
+        self.assertEqual(states(X), [('main', 'disabled')])
+        self.ok(cli('source-enable', self.root, 'main'))
+        self.assertEqual(states(X), [('main', 'enabled')])
+        # Whom the main drawer trusts now.
+        before = json.dumps(json.loads((X / '.apkg/state').read_text())['body']['policy'], sort_keys=True)
+        (self.d / 'policy3.json').write_bytes(policy_two(second_author=True))
+        self.confirmed('policy', self.root, self.d / 'policy3.json')
+        self.apkg('update')
+        trusted = lambda root: json.dumps(json.loads((root / '.apkg/state').read_text())['body']['policy'], sort_keys=True)
+        self.assertEqual(trusted(self.root), trusted(X))
+        self.assertNotEqual(trusted(X), before)
+        self.ok(cli('source-remove', self.root, 'main', '--yes'))
+        self.assertEqual(states(X), [])
+        self.assertEqual(self.names(), ['gridcraft', 'local', 'newer', 'same'])
+
+    def test_in_the_window(self):
+        """PkgManager's worker: an installation elsewhere, Refresh and Update
+        all over two drawers; what a user declines leaves no place behind."""
+        def worker(*args):
+            env = dict(os.environ, APKG_TEST_VOLUMES=str(self.d))
+            r = subprocess.run([str(WORKER), *map(str, args)], capture_output=True, text=True, timeout=120, env=env)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            return r.stdout
+        X = self.x / 'Office'
+        said = worker(self.root, 'wordcraft', 59, X, 0)
+        self.assertRegex(said, r'^status 16 outcome 0 previews 1 ')
+        self.assertFalse((X / 'wordcraft').exists())
+        self.assertNotIn(str(X), self.apkg('place'))
+        said = worker(self.root, 'wordcraft', 59, X, 1)
+        self.assertRegex(said, r'^status 0 outcome \d previews 1 ')
+        self.assertTrue((X / 'wordcraft').exists() and (X / 'spell').exists())
+        self.assertIn('wordcraft', self.names())
+        said = worker(self.root, 'gridcraft', 59, self.root / 'inside', 1)
+        self.assertIn('cannot lie in the drawer', said)
+        self.s.offer(self.s.main, 'wordcraft', '2.0', b'wordcraft 2.0', depends=['spell'])
+        self.s.offer(self.s.main, 'spell', '2.0', b'spell 2.0')
+        self.assertEqual(worker(self.root, '-', 61), 'status 0 note \n')
+        said = worker(self.root, f'newer={self.root},spell={X},wordcraft={X}', 60)
+        self.assertIn('status 0 previews 1 n 3 done 3 failed 0', said)
+        self.assertEqual((X / 'wordcraft/Drawer/program').read_bytes(), b'wordcraft 2.0')
+        self.assertEqual((X / 'spell/Drawer/program').read_bytes(), b'spell 2.0')
+        self.assertIn('spell wordcraft', (self.root / '.apkg-places').read_text())
 
     def test_what_is_no_place(self):
         before = {p: p.read_bytes() for p in self.root.rglob('*') if p.is_file()}

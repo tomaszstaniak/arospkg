@@ -126,6 +126,7 @@ pkg_status pm_takeover_job(void *arg, pkg_err *e)
     }
     apkg_error_free(err); err = NULL;
     /* The applications are managed from here on, whatever the network says. */
+    apkg_client_import_postpone(j->root, 0, NULL);
     code = apkg_client_packages_setup(j->root, NULL, NULL, NULL, agree, NULL, NULL, &r, &err);
     if (code != APKG_OK) error_words(err, (int)code, why, sizeof why);
     apkg_error_free(err);

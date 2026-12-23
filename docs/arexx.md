@@ -78,7 +78,7 @@ Names are not case-sensitive and must be written in full. Arguments follow Amiga
 | `REQUIREMENTS` | `<package>` | one line per requirement, probed now: `crt.library: satisfied (already open, version 5)`; empty when none | `NOTFOUND` |
 | `SHOW` | `<package>` | empty; the window comes to the front with the package selected | `NOTFOUND` |
 | `UPDATE` | | job number | `BUSY`, `CLOSING` |
-| `INSTALL` | `<package>` | job number; the user confirms the plan in the window when it changes other packages too | `NOTFOUND`, `BUSY`, `CLOSING`; the job fails with `EXISTS` when it is installed already |
+| `INSTALL` | `<package> [TO <drawer>]` | job number; without `TO` it goes to `SYS:Packages`, or where the user chose to install such programs; the user confirms the plan in the window when it changes other packages too | `NOTFOUND`, `BUSY`, `CLOSING`; the job fails with `EXISTS` when it is installed already |
 | `REMOVE` | `<package>` | job number; the user confirms the plan in the window when it changes other packages too | `NOTFOUND`, `BUSY`, `CLOSING`; the job fails with `REQUIRED` when another package needs it |
 | `UPGRADE` | `<package>` | job number; the user confirms the plan in the window | `NOTFOUND`, `BUSY`, `CLOSING` |
 | `ROLLBACK` | `<package>` | job number; the user confirms the plan in the window | `NOTFOUND`, `BUSY`, `CLOSING` |
@@ -94,7 +94,7 @@ Names are not case-sensitive and must be written in full. Arguments follow Amiga
 
 `INFO` fields: `id version revision state installedversion installedrevision summary category arch abi kind size requires canupgrade canrollback compatibility requirements`. `compatibility` is `native`, `incompatible` or `undetermined`: whether the package's declared CPU and ABI match this machine. It is a judgement from the catalogue, not a test that the program runs. `requirements` is what this machine's check of the package's requirements found just now: `satisfied`, `missing`, `undetermined`, `none` (it states none), or `not checked` (the package is not compatible). Both are the same verdicts `apkg show` prints. `INFO` describes a package built for another target too; `LIST` leaves such packages out. `state` is `installed` or `available`. `requires` lists the machine requirements as the catalogue names them. `canupgrade` and `canrollback` are `1` or `0`, answered as the window's buttons are.
 
-After these `INFO` has fields that come with several software sources: `name` (the id again), `source` (which source offers it), `publisher` (its key), `offer` (what the sources offer compared with what is installed: `install`, `upgrade`, `current`, `older`, `other-authority`, `conflict`, `unavailable` or `system`), `action` (the word on the window's button) and `installed` (`yes` or `no`). For an installed package the fields of `apkg info` follow, such as `license`, `repository` and `signature`.
+After these `INFO` has fields that come with several software sources: `name` (the id again), `source` (which source offers it), `publisher` (its key), `offer` (what the sources offer compared with what is installed: `install`, `upgrade`, `current`, `older`, `other-authority`, `conflict`, `unavailable` or `system`), `action` (the word on the window's button), `installed` (`yes` or `no`) and `location` (the drawer that holds the drawer of an installed package, `SYS:Packages` for most). `offer` is `away` for a package on a volume that is not there now: it cannot be changed until the volume is back. For an installed package the fields of `apkg info` follow, such as `license`, `repository` and `signature`.
 
 `OUTDATED` answers from the same reading of the catalogue and the installed packages as `apkg outdated` and the window's Updates list; it downloads nothing. `newer` counts updates found, `ready` those that can be started now, `blocked` those this machine cannot take. `canupgrade` in `INFO` is the window's Upgrade button: 1 only for an update that can be started now.
 
@@ -140,6 +140,8 @@ ask: PROCEDURE EXPOSE answer error
 PkgManager never sets a variable in the calling script. A version that set `RC2` that way crashed RexxMast after about thirty calls made from inside a `PROCEDURE`.
 
 ## Jobs
+
+After an update from arospkg 0.8 the applications have to be imported once before they can be changed. ARexx never does that: until the user imports them in the window or in a Shell, a job that would change something fails with `NOTALLOWED`. `LIST`, `INFO`, `RUN`, `VERIFY` and `UPDATE` work as before.
 
 `UPDATE`, `INSTALL`, `REMOVE`, `UPGRADE` and `ROLLBACK` start a job and answer at once with its number. **Accepting a job does not mean it succeeded.** A job started by pressing a button in the window gets a number too, so a script can follow it.
 

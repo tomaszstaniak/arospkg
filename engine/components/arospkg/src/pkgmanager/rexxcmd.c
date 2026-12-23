@@ -13,7 +13,7 @@
 #include <string.h>
 
 /* One argument of a template: name and kind, as ReadArgs spells them. */
-typedef enum { A_POS_PKG, A_POS_ID, A_KEY_FIELD, A_KEY_MATCH, A_SWITCH_INSTALLED, A_SWITCH_SHOW } argkind;
+typedef enum { A_POS_PKG, A_POS_ID, A_KEY_FIELD, A_KEY_MATCH, A_KEY_TO, A_SWITCH_INSTALLED, A_SWITCH_SHOW } argkind;
 
 typedef struct {
     rx_cmd      cmd;
@@ -31,7 +31,7 @@ static const cmddef cmds[] = {
     { RXC_REQUIREMENTS, "REQUIREMENTS", 1, { A_POS_PKG }, 1 },
     { RXC_SHOW,         "SHOW",         1, { A_POS_PKG }, 1 },
     { RXC_UPDATE,       "UPDATE",       0, { 0 }, 0 },
-    { RXC_INSTALL,      "INSTALL",      1, { A_POS_PKG }, 1 },
+    { RXC_INSTALL,      "INSTALL",      2, { A_POS_PKG, A_KEY_TO }, 1 },
     { RXC_REMOVE,       "REMOVE",       1, { A_POS_PKG }, 1 },
     { RXC_UPGRADE,      "UPGRADE",      1, { A_POS_PKG }, 1 },
     { RXC_ROLLBACK,     "ROLLBACK",     1, { A_POS_PKG }, 1 },
@@ -58,6 +58,7 @@ static const char *argname(argkind k)
     case A_POS_ID: return "ID";
     case A_KEY_FIELD: return "FIELD";
     case A_KEY_MATCH: return "MATCH";
+    case A_KEY_TO: return "TO";
     case A_SWITCH_INSTALLED: return "INSTALLED";
     case A_SWITCH_SHOW: return "SHOW";
     }
@@ -178,6 +179,7 @@ static int set_arg(rx_req *r, argkind k, const char *v, char *err, size_t errn)
     case A_POS_PKG:   return put(r->package, sizeof r->package, "PACKAGE", v, err, errn);
     case A_KEY_FIELD: return put(r->field, sizeof r->field, "FIELD", v, err, errn);
     case A_KEY_MATCH: return put(r->match, sizeof r->match, "MATCH", v, err, errn);
+    case A_KEY_TO:    return put(r->to, sizeof r->to, "TO", v, err, errn);
     case A_POS_ID: {
         char *end; long id;
         if (!*v || !isdigit((unsigned char)*v)) { snprintf(err, errn, "BADARGS ID must be a job number"); return -1; }

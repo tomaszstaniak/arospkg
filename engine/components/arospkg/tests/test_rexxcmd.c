@@ -55,6 +55,15 @@ int main(void)
     ok("SHOW soliton", RXC_SHOW, "soliton");
     ok("REQUIREMENTS soliton", RXC_REQUIREMENTS, "soliton");
     ok("INSTALL PACKAGE=soliton", RXC_INSTALL, "soliton");
+    {
+        rx_req r; char err[300];
+        CHECK(rx_parse("INSTALL soliton TO \"Work:My Games\"", &r, err, sizeof err) == 0 && !strcmp(r.to, "Work:My Games")
+              && !strcmp(r.package, "soliton"));
+        CHECK(rx_parse("install to=Work:Games soliton", &r, err, sizeof err) == 0 && !strcmp(r.to, "Work:Games"));
+        CHECK(rx_parse("INSTALL soliton", &r, err, sizeof err) == 0 && !r.to[0]);
+    }
+    bad("INSTALL soliton TO", "BADARGS");
+    bad("UPGRADE soliton TO Work:Games", "BADARGS");
     ok("INSTALL PACKAGE soliton", RXC_INSTALL, "soliton");
     ok("UPDATE", RXC_UPDATE, "");
     ok("QUIT", RXC_QUIT, "");
