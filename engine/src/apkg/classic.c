@@ -1199,7 +1199,8 @@ int apkg_classic_wanted(int argc, char **argv)
         if (argv[i][0] == '-') {
             if (!strcmp(argv[i], "--version") || !strcmp(argv[i], "--about") || !strncmp(argv[i], "--help", 6)
                 || !strcmp(argv[i], "-h"))
-                return !command && !(i + 1 < argc && !strcmp(argv[i + 1], "--details"));
+                return (!command || (is_command(command) && !strncmp(argv[i], "--help", 6))) &&
+                       !(i + 1 < argc && !strcmp(argv[i + 1], "--details"));
             if (!strcmp(argv[i], "--root")) root = 1;
             if (takes_word(argv[i])) i++;
         } else if (!command) command = argv[i];

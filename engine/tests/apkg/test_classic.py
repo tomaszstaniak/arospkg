@@ -107,6 +107,33 @@ class Classic(test_takeover.Takeover):
         self.assertIn('Upgraded newer 2.0', self.run_('upgrade', '--all'))
         self.assertEqual((self.root / 'same/program').read_bytes(), b'same 1.0')
 
+    def test_help_needs_no_drawer(self):
+        import subprocess, os
+        for words in (['--help'], ['install', '--help'], ['import', '--help'], ['place', '--help'],
+                      ['--root', self.d / 'none', 'list', '--help'], ['verify', '--help'], ['run', '--help']):
+            with self.subTest(words=words):
+                r = subprocess.run([str(test_takeover.clients.CLI), *map(str, words)], capture_output=True, text=True,
+                                   env=dict(os.environ, APKG_TEST_ROOT=str(self.d / 'none')))
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertIn('  apkg place ' if words[0] == 'place' else 'Usage: apkg', r.stdout)
+        self.assertFalse((self.d / 'none').exists())
+        self.assertIn('migrate move', cli('migrate', '--help').stdout)
+
+    def test_history_and_archives_do_not_grow_with_each_release(self):
+        self.ok(cli('source-add', self.root, 'main', self.s.main, CHANNEL, '--yes'))
+        counts = []
+        for v in range(1, 8):
+            self.s.offer(self.s.main, 'fresh', f'{v}.0', b'release %d' % v)
+            self.run_('update')
+            self.run_('install' if v == 1 else 'upgrade', 'fresh')
+            store = [p for p in self.d.rglob('*') if self.s.main not in p.parents]
+            counts.append((len([p for p in store if p.parent.name == 'archives']),
+                           len([p for p in store if p.parent.name == 'objects'])))
+        self.assertLessEqual(counts[-1][0], len(self.run_('list').split()))
+        self.assertEqual(counts[-1], counts[-3])
+        self.run_('rollback', 'fresh')
+        self.assertEqual((self.root / 'fresh/Drawer/program').read_bytes(), b'release 6')
+
     def test_a_download_that_is_not_what_was_signed(self):
         self.ok(cli('source-add', self.root, 'main', self.s.main, CHANNEL, '--yes'))
         self.s.offer(self.s.main, 'fresh', '1.0', b'fresh')

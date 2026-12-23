@@ -80,7 +80,7 @@ static int hex_name(const char *s, size_t n) {
             return 0;
     return 1;
 }
-/* 1 object, 2 archive, 3 unfinished transfer, 0 not a name the engine gives. */
+/* 1 object, 2 archive, 3 unfinished transfer or one kept for a report, 0 not a name the engine gives. */
 static int store_name(const char *name) {
     size_t n = strlen(name);
     if (n == 64 && hex_name(name, 64))
@@ -88,6 +88,8 @@ static int store_name(const char *name) {
     if (n == 68 && hex_name(name, 64) && !strcmp(name + 64, ".pkg"))
         return 2;
     if (n == 42 && !strncmp(name, ".incoming.", 10) && hex_name(name + 10, 32))
+        return 3;
+    if (n == 73 && hex_name(name, 64) && !strcmp(name + 64, ".rejected"))
         return 3;
     return 0;
 }
@@ -152,12 +154,74 @@ static apkg_status keep_text(void *user, const char *text) {
     ak_json_free(&j);
     return code;
 }
+/* The archives beyond the newest `most`. Their bytes are in the objects of
+ * what is installed, so nothing but another download depends on them. */
+typedef struct {
+    char name[69];
+    long long when;
+} dated;
+static int newest_first(const void *a, const void *b) {
+    const dated *x = a, *y = b;
+    return x->when != y->when ? (x->when < y->when) - (x->when > y->when) : strcmp(x->name, y->name);
+}
+static apkg_status old_archives(apkg_ctx *c, size_t most, uint64_t *files, uint64_t *bytes) {
+    char dir[AK_PATH], path[AK_PATH];
+    dated *all = NULL;
+    size_t count = 0, capacity = 0;
+    struct stat st;
+    struct dirent *entry;
+    apkg_status code = APKG_OK;
+    if (ak_store_path(c, "archives", dir))
+        return ak_layout_errno_status(APKG_LIMIT);
+    if (lstat(dir, &st))
+        return errno == ENOENT ? APKG_OK : APKG_IO;
+    if (!S_ISDIR(st.st_mode) || pkg_fs_path_is_link(dir) != 0)
+        return APKG_UNSUPPORTED;
+    DIR *d = opendir(dir);
+    if (!d)
+        return APKG_IO;
+    while (!code && (entry = readdir(d))) {
+        if (store_name(entry->d_name) != 2)
+            continue;
+        if (count == capacity) {
+            dated *grown = realloc(all, (capacity = capacity ? capacity * 2 : 64) * sizeof *all);
+            if (!grown) {
+                code = APKG_NOMEM;
+                break;
+            }
+            all = grown;
+        }
+        strcpy(all[count].name, entry->d_name);
+        all[count++].when = 0;
+    }
+    closedir(d);
+    if (!code && count > most) {
+        for (size_t i = 0; i < count; i++)
+            if (!ak_path(path, dir, all[i].name) && !lstat(path, &st))
+                all[i].when = (long long)st.st_mtime;
+        qsort(all, count, sizeof *all, newest_first);
+        for (size_t i = most; i < count && !code; i++) {
+            if (ak_path(path, dir, all[i].name) || lstat(path, &st) || !S_ISREG(st.st_mode))
+                continue;
+            if (unlink(path))
+                code = APKG_IO;
+            else {
+                if (files)
+                    ++*files;
+                if (bytes)
+                    *bytes += (uint64_t)st.st_size;
+            }
+        }
+    }
+    free(all);
+    return code;
+}
 /* Names are collected before anything is removed: a DOS directory scan does
  * not survive deletions made under it. */
 static apkg_status prune_directory(apkg_ctx *c, const char *kind,
                                    const digests *keep, uint64_t *files,
                                    uint64_t *bytes) {
-    char dir[AK_PATH], path[AK_PATH], (*names)[69] = NULL;
+    char dir[AK_PATH], path[AK_PATH], (*names)[80] = NULL;
     size_t count = 0, capacity = 0;
     struct stat st;
     struct dirent *entry;
@@ -182,13 +246,13 @@ static apkg_status prune_directory(apkg_ctx *c, const char *kind,
         if (what) {
             if (count == capacity) {
                 size_t grown = capacity ? capacity * 2 : 256;
-                char (*next)[69] = calloc(grown, 69);
+                char (*next)[80] = calloc(grown, 80);
                 if (!next) {
                     code = APKG_NOMEM;
                     break;
                 }
                 if (count)
-                    memcpy(next, names, count * 69);
+                    memcpy(next, names, count * 80);
                 free(names);
                 names = next;
                 capacity = grown;
@@ -249,7 +313,9 @@ apkg_status ak_store_prune(apkg_ctx *c, int flags, uint64_t *files, uint64_t *by
         qsort(keep.names, keep.count, 65, digest_compare);
     if (!code)
         code = prune_directory(c, "objects", &keep, files, bytes);
-    if (!code && !(flags & AK_PRUNE_KEEP_ARCHIVES))
+    if (!code && (flags & AK_PRUNE_OLD_ARCHIVES))
+        code = old_archives(c, s->nrows > 2 ? s->nrows : 2, files, bytes);
+    else if (!code)
         code = prune_directory(c, "archives", &keep, files, bytes);
     free(keep.names);
     apkg_snapshot_free(s);

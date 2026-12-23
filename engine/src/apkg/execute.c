@@ -1083,7 +1083,7 @@ apkg_status apkg_store_prune_all(apkg_ctx *c, uint64_t *files, uint64_t *bytes,
 }
 void ak_retention(apkg_ctx *c, const apkg_plan *p) {
     if (p->changes && !p->system)
-        (void)prune(c, AK_PRUNE_KEEP_ARCHIVES, NULL, NULL, NULL);
+        (void)prune(c, AK_PRUNE_OLD_ARCHIVES, NULL, NULL, NULL);
 }
 /* root-export ROOT HOME STATE (export.c) under the root's mutation lock, so
  * that the state, the sources and the objects are of one generation. */

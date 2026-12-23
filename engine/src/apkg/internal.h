@@ -354,7 +354,9 @@ apkg_status ak_store_check(const char *store, const char *root);
 /* What a prune removes besides what nothing needs. */
 enum {
     AK_PRUNE_HISTORY = 1, /* the return points too: no rollback after it */
-    AK_PRUNE_KEEP_ARCHIVES = 2
+    /* After a change: the newest archives stay, one for each package, so that
+     * what was removed or refused comes back without a download. */
+    AK_PRUNE_OLD_ARCHIVES = 2
 };
 apkg_status ak_store_prune(apkg_ctx *, int flags, uint64_t *, uint64_t *);
 /* `text` is an installed entry or a whole root state whose files stay. */

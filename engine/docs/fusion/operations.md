@@ -46,7 +46,9 @@ After an import from arospkg 0.8 the version 0.8 kept is a way back too, as long
 as its archive is still in `cache/previous` and matches its record.
 
 After each committed change history keeps one way back for each application and
-the latest transaction complete. `apkg prune ROOT` removes archives and objects
+the latest transaction complete. Of the fetched archives the newest stay, as
+many as there are packages: a removed program then comes back without a
+download, and the store does not grow with each release. `apkg prune ROOT` removes archives and objects
 nothing needs and keeps the ways back; `apkg prune ROOT --all` removes them too.
 System packages have their own way back ([system packages](system-packages.md)).
 
