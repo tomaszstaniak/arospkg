@@ -642,6 +642,69 @@ static apkg_status current_ref(const char *directory, char digest[65]) {
     free(raw);
     return code;
 }
+#define SNAPSHOTS_KEPT 4
+static struct {
+    char *endpoint, digest[65];
+    unsigned char *bytes[2];
+    size_t size[2];
+} kept[SNAPSHOTS_KEPT];
+static unsigned kept_next;
+static void kept_free(unsigned i) {
+    free(kept[i].endpoint);
+    free(kept[i].bytes[0]);
+    free(kept[i].bytes[1]);
+    memset(&kept[i], 0, sizeof kept[i]);
+}
+void ak_snapshots_forget(void) {
+    for (unsigned i = 0; i < SNAPSHOTS_KEPT; i++)
+        kept_free(i);
+}
+static int kept_find(const char *endpoint, const char *digest) {
+    for (int i = 0; i < SNAPSHOTS_KEPT; i++)
+        if (kept[i].endpoint && !strcmp(kept[i].digest, digest) &&
+            !strcmp(kept[i].endpoint, endpoint))
+            return i;
+    return -1;
+}
+/* Only what apkg_channel_read accepted is kept, so a damaged download is
+ * asked for again. Without memory for it nothing is kept. */
+static void snapshot_keep(const char *endpoint, const char *digest,
+                          const unsigned char *document, size_t dn,
+                          const unsigned char *signature, size_t sn) {
+    if (kept_find(endpoint, digest) >= 0)
+        return;
+    unsigned i = kept_next++ % SNAPSHOTS_KEPT;
+    kept_free(i);
+    kept[i].endpoint = ak_copy(endpoint, strlen(endpoint));
+    kept[i].bytes[0] = (unsigned char *)ak_copy((const char *)document, dn);
+    kept[i].bytes[1] = (unsigned char *)ak_copy((const char *)signature, sn);
+    if (!kept[i].endpoint || !kept[i].bytes[0] || !kept[i].bytes[1]) {
+        kept_free(i);
+        return;
+    }
+    kept[i].size[0] = dn;
+    kept[i].size[1] = sn;
+    memcpy(kept[i].digest, digest, 65);
+}
+apkg_status ak_snapshot_get(const char *endpoint, const char *digest, int signature,
+                            uint64_t maximum, unsigned char **bytes, size_t *size,
+                            ak_import_progress *progress) {
+    char member[128], url[AK_PATH];
+    int i = kept_find(endpoint, digest);
+    signature = !!signature;
+    if (i >= 0 && kept[i].size[signature] <= maximum) {
+        *bytes = (unsigned char *)ak_copy((const char *)kept[i].bytes[signature],
+                                          kept[i].size[signature]);
+        if (!*bytes)
+            return APKG_NOMEM;
+        *size = kept[i].size[signature];
+        return APKG_OK;
+    }
+    snprintf(member, sizeof member, "snapshots/%s/channel%s.json", digest,
+             signature ? ".signature" : "");
+    apkg_status code = ak_http_path(endpoint, member, url);
+    return code ? code : ak_http_get(url, maximum, -1, bytes, size, progress);
+}
 static apkg_status source_current(const apkg_channel *channel,
                                   const apkg_observer *observer) {
     if (!channel->endpoint)
@@ -696,7 +759,7 @@ apkg_status apkg_channel_open_http(apkg_ctx *ctx, apkg_text endpoint,
                                    const apkg_id *identity, uint64_t floor,
                                    const apkg_observer *observer,
                                    apkg_channel **out, apkg_error **error) {
-    char base[AK_PATH], url[AK_PATH], member[128], digest[65], actual[65];
+    char base[AK_PATH], url[AK_PATH], digest[65], actual[65];
     unsigned char *reference = NULL, *document = NULL, *signature = NULL;
     size_t rn = 0, dn = 0, sn = 0;
     apkg_channel *channel = NULL;
@@ -737,19 +800,11 @@ apkg_status apkg_channel_open_http(apkg_ctx *ctx, apkg_text endpoint,
         goto done;
     }
     memcpy(digest, reference, 65);
-    snprintf(member, sizeof member, "snapshots/%s/channel.json", digest);
-    code = ak_http_path(base, member, url);
+    code = ak_snapshot_get(base, digest, 0, ctx->object_max, &document, &dn,
+                           &progress);
     if (code)
         goto done;
-    code = ak_http_get(url, ctx->object_max, -1, &document, &dn, &progress);
-    if (code)
-        goto done;
-    snprintf(member, sizeof member, "snapshots/%s/channel.signature.json",
-             digest);
-    code = ak_http_path(base, member, url);
-    if (code)
-        goto done;
-    code = ak_http_get(url, 16384, -1, &signature, &sn, &progress);
+    code = ak_snapshot_get(base, digest, 1, 16384, &signature, &sn, &progress);
     if (code)
         goto done;
     apkg_bytes d = {document, dn}, s = {signature, sn};
@@ -761,6 +816,7 @@ apkg_status apkg_channel_open_http(apkg_ctx *ctx, apkg_text endpoint,
         code = APKG_INTEGRITY;
         goto done;
     }
+    snapshot_keep(base, digest, document, dn, signature, sn);
     channel->endpoint = ak_copy(base, strlen(base));
     if (!channel->endpoint) {
         code = APKG_NOMEM;
@@ -977,21 +1033,17 @@ apkg_status ak_origin_check(apkg_ctx *ctx, const ak_json *j, int row,
     if (code)
         goto done;
     char member[128], path[AK_PATH];
-    snprintf(member, sizeof member, "snapshots/%s/channel.json", text);
     if (bound.remote) {
         ak_import_progress progress = {0};
         progress.observer = &silent;
         progress.total = (uint64_t)ctx->object_max + 16384;
-        code = ak_http_path(endpoint, member, path);
+        code = ak_snapshot_get(endpoint, text, 0, ctx->object_max, &document,
+                               &dn, &progress);
         if (!code)
-            code = ak_http_get(path, ctx->object_max, -1, &document, &dn, &progress);
-        snprintf(member, sizeof member, "snapshots/%s/channel.signature.json",
-                 text);
-        if (!code)
-            code = ak_http_path(endpoint, member, path);
-        if (!code)
-            code = ak_http_get(path, 16384, -1, &signature, &sn, &progress);
+            code = ak_snapshot_get(endpoint, text, 1, 16384, &signature, &sn,
+                                   &progress);
     } else {
+        snprintf(member, sizeof member, "snapshots/%s/channel.json", text);
         if (ak_path(path, endpoint, member) ||
             ak_read(path, &document, &dn, ctx->object_max))
             code = errno == ENOMEM ? APKG_NOMEM : APKG_IO;
@@ -1011,6 +1063,10 @@ apkg_status ak_origin_check(apkg_ctx *ctx, const ak_json *j, int row,
     if (memcmp(digest.bytes, bound.view.snapshot_digest.bytes, 32)) {
         code = APKG_STALE;
         goto done;
+    }
+    if (bound.remote) {
+        ak_tohex(digest.bytes, 32, text);
+        snapshot_keep(endpoint, text, document, dn, signature, sn);
     }
     int parsed = ak_json_parse(state->policy, strlen(state->policy), &policy);
     if (parsed) {

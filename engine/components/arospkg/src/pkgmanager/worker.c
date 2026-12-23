@@ -196,6 +196,7 @@ static void worker_main(void)
        instead of using one whose task has ended (every transfer after the
        first stalled). */
     pkg_net_task_end();
+    pkg_snapshots_forget();     /* by this task too: it made them */
 #endif
     m = j->done;
     m->kind = PM_DONE;

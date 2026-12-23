@@ -151,6 +151,14 @@ apkg_status ak_http_get_open(const char *, uint64_t, int, ak_import_progress *);
 /* Why the last transfer failed, in the words of the client: "cannot connect
  * to example.org:443". Empty when it is not known. */
 const char *ak_http_why(void);
+/* One snapshot document (channel.json or its signature) of an HTTP channel.
+ * One operation asks for the same snapshot at every step, and a snapshot never
+ * changes: its name is its digest. Those read and verified in this operation
+ * are kept until ak_snapshots_forget. */
+apkg_status ak_snapshot_get(const char *endpoint, const char *digest, int signature,
+                            uint64_t maximum, unsigned char **bytes, size_t *size,
+                            ak_import_progress *progress);
+void ak_snapshots_forget(void);
 apkg_status ak_http_get(const char *, uint64_t, int, unsigned char **, size_t *,
                         ak_import_progress *);
 apkg_status ak_channel_metadata(apkg_ctx *, const apkg_channel *, uint64_t,

@@ -442,10 +442,8 @@ static apkg_status channel_document(apkg_ctx *ctx, const char *endpoint,
         snprintf(member, sizeof member, "snapshots/%s/channel.json",
                  (char *)reference);
         if (ak_http_url(endpoint)) {
-            code = ak_http_path(endpoint, member, path);
-            if (!code)
-                code = ak_http_get(path, ctx->object_max, -1, document, size,
-                                   &progress);
+            code = ak_snapshot_get(endpoint, (char *)reference, 0,
+                                   ctx->object_max, document, size, &progress);
         } else if (ak_path(path, endpoint, member))
             code = APKG_LIMIT;
         else if (ak_read(path, document, size, ctx->object_max))

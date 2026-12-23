@@ -19,6 +19,7 @@ static job *active_job;
 static pthread_t main_thread;
 /* The worker ends its own network use, in its own thread, before it says
    it is done: on AROS a socket base belongs to the task that opened it. */
+void pkg_snapshots_forget(void) {}
 void pkg_net_task_end(void) {
     assert(!pthread_equal(pthread_self(), main_thread));
     assert(posts == 0);

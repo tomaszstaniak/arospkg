@@ -321,6 +321,9 @@ static pkg_status away(pkg_ctx *c, const char *id, pkg_err *e) {
             return gone_; \
         c = at(c, id); \
     } while (0)
+/* The catalogue snapshots this operation kept in memory. PkgManager's worker
+ * calls it at its end; the Shell command ends with its process. */
+void pkg_snapshots_forget(void) { ak_snapshots_forget(); }
 void pkg_close(pkg_ctx *c) {
     if (!c)
         return;

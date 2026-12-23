@@ -1251,6 +1251,9 @@ apkg_status apkg_execute(apkg_ctx *c, const apkg_plan *p, apkg_approval *a,
         code = APKG_STALE;
         goto done;
     }
+    /* The sources are asked again, never taken from what planning kept: a
+     * snapshot replaced since then is refused before any change. */
+    ak_snapshots_forget();
     /* The machine still answers every requirement as it did at planning. */
     code = ak_plan_system_check(p);
     if (code)

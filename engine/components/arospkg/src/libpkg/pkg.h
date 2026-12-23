@@ -216,6 +216,8 @@ void       pkg_test_break_recovery(int after_n_files);
 
 pkg_status pkg_open (const char *root, pkg_mode, pkg_ctx **, pkg_err *);
 void       pkg_close(pkg_ctx *);
+/* Ends what one operation kept of the catalogues it read. */
+void     pkg_snapshots_forget(void);
 
 /* Recovery runs inside pkg_open(PKG_OPEN_WRITE), before tmp/ is cleaned.
  * Reports how many transactions it resolved and how many it could not. */
