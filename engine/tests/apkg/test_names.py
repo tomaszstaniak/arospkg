@@ -4,6 +4,7 @@
 import json
 import os
 import re
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -133,5 +134,43 @@ class Lifecycle(unittest.TestCase):
    for names,refused in [(['Żółw','żółw'],False),(['Année','ANNée'],True),(['a\u0085b'],True),(['x\u009bm'],True),(['e\u0301','é'],False)]:
     with self.subTest(names=names):
      path.write_bytes(descriptor(files=rows({n.encode():b'x' for n in names})));self.assertEqual(cli('sign-object',key,'descriptor',path).returncode,2 if refused else 0)
+
+class RawBytes(unittest.TestCase):
+ def test_non_utf8_names_are_signed_listed_and_kept_as_bytes(self):
+  for part,encoding in (('latin-1','latin-1'),('latin-2','iso8859-2')):
+   files=samples(part);listed=rows(files);self.assertTrue(any(isinstance(r['path'],dict) for r in listed))
+   with self.subTest(part=part),tempfile.TemporaryDirectory() as d:
+    key=Path(d)/'key';cli('keygen',key);path=Path(d)/'descriptor.json';path.write_bytes(descriptor(files=listed))
+    signed=cli('sign-object',key,'descriptor',path);self.assertEqual(signed.returncode,0,said(signed));(Path(d)/'s').write_text(signed.stdout.rstrip('\n'))
+    self.assertEqual(cli('verify-object','descriptor',path,Path(d)/'s').returncode,0)
+ def test_one_path_has_one_form(self):
+  with tempfile.TemporaryDirectory() as d:
+   key=Path(d)/'key';cli('keygen',key);path=Path(d)/'descriptor.json';entry=rows({b'x':b'x'})[0]
+   def hexed(b,**more):return dict(encoding='hex',value=b.hex(),**more)
+   for value,ok in [(hexed('é'.encode('latin-1')),True),(hexed('é'.encode()),False),(hexed(b'plain'),False),(hexed(b'\xe9\x9b'),False),(hexed(b'\xe9:x'),False),(hexed(b'../\xe9'),False),
+                    (hexed(b'\xe9',note='x'),False),(dict(encoding='latin-1',value='e9'),False),(dict(encoding='hex',value='E9'),False),(dict(encoding='hex',value='e'),False),(dict(encoding='hex',value='e900'),False),(dict(encoding='hex',value=''),False),(dict(value='e9'),False)]:
+    with self.subTest(value=value):
+     path.write_bytes(descriptor(files=[dict(entry,path=value)]));self.assertEqual(cli('sign-object',key,'descriptor',path).returncode,0 if ok else 2)
+   both=rows({'É'.encode('latin-1'):b'x','é'.encode('latin-1'):b'x'});path.write_bytes(descriptor(files=both));refused=cli('sign-object',key,'descriptor',path)
+   self.assertEqual(refused.returncode,2);self.assertIn('\\xc9 and \\xe9: the names differ only in upper and lower case',said(refused))
+   apart=rows({'é'.encode('latin-1'):b'x','é'.encode():b'x'});path.write_bytes(descriptor(files=apart));self.assertEqual(cli('sign-object',key,'descriptor',path).returncode,0)
+ @unittest.skipUnless(sys.platform=='darwin','only a volume that refuses such names')
+ def test_a_host_that_cannot_hold_the_bytes_refuses_before_the_plan(self):
+  import test_client as clients
+  with tempfile.TemporaryDirectory() as d:
+   root,_=clients.Clients().setup_root_package(d,'root');pkg=archive(Path(d)/'p.pkg',descriptor(files=rows(samples('latin-1'))));before=sorted(Path(d).rglob('*'))
+   result=cli('install',root,pkg);self.assertEqual(result.returncode,2,said(result));self.assertIn('Catalogs/Espa\\xf1ol: macOS keeps names in UTF-8 only',said(result));self.assertEqual(sorted(Path(d).rglob('*')),before)
+ @unittest.skipIf(sys.platform=='darwin','needs a volume that keeps any bytes')
+ def test_the_whole_life_of_a_package_with_raw_names(self):
+  import test_client as clients
+  for part in ('latin-1','latin-2'):
+   files=samples(part)
+   with self.subTest(part=part),tempfile.TemporaryDirectory() as d:
+    root,_=clients.Clients().setup_root_package(d,'root');demo=root/'demo';commit=Lifecycle.commit;newer={**files,b'n\xf6w':b'x'}
+    commit(self,'install',root,archive(Path(d)/'1.pkg',versioned(rows(files),'1.0')));self.assertEqual(on_disk(demo),files)
+    Path(os.fsdecode(os.fsencode(demo)+b'/m\xefne')).write_bytes(b'personal');victim=sorted(files)[-1];Path(os.fsdecode(os.fsencode(demo)+b'/'+victim)).write_bytes(b'damage')
+    self.assertIn('unknown m\\xefne',cli('verify',root,'demo').stdout);commit(self,'repair',root,'demo');self.assertEqual(on_disk(demo),{**files,b'm\xefne':b'personal'})
+    commit(self,'upgrade',root,archive(Path(d)/'2.pkg',versioned(rows(newer),'2.0')));self.assertEqual(on_disk(demo),{**newer,b'm\xefne':b'personal'})
+    commit(self,'rollback-last',root,'demo');commit(self,'remove',root,'demo');self.assertEqual(on_disk(demo),{b'm\xefne':b'personal'})
 
 if __name__=='__main__':unittest.main()

@@ -22,7 +22,8 @@ int ak_valid_name(const char *s) {
 /* A relative path as bytes: AROS's file systems keep names as bytes, and
  * nothing here converts, normalises or guesses a character set. Refused are
  * what separates or leaves a drawer (empty parts, "." and "..", ':'), '"'
- * and '\\', and control characters, which in UTF-8 include U+0080-U+009F. */
+ * and '\\', and control characters: below 0x20, 0x7f, and
+ * 0x80-0x9f, as a character of UTF-8 text or as a byte of any other name. */
 int ak_valid_path(const char *s) {
     size_t i, components = 1, n = strlen(s);
     if (!n || n >= AK_PATH || s[0] == '/' || s[n - 1] == '/')
@@ -37,7 +38,9 @@ int ak_valid_path(const char *s) {
             ((unsigned char)s[i] == 0xc2 && (unsigned char)s[i + 1] < 0xa0))
             return 0;
     if (!ak_text_path_valid(s, n))
-        return 0;
+        for (i = 0; i < n; i++)
+            if ((unsigned char)s[i] >= 0x80 && (unsigned char)s[i] < 0xa0)
+                return 0;
     for (i = 0; i < n;) {
         size_t a = i;
         while (i < n && s[i] != '/')
