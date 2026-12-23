@@ -244,7 +244,12 @@ apkg_status apkg_bundle_run(const char *folder, const char *target,
         return APKG_IO;
     }
     BPTR previous = CurrentDir(cwd);
+    /* The program may ask for a disk, whatever apkg does (main.c). */
+    struct Process *me = (struct Process *)FindTask(NULL);
+    APTR quiet = me->pr_WindowPtr;
+    me->pr_WindowPtr = NULL;
     LONG exit_code = RunCommand(segment, stack, (STRPTR) "", 0);
+    me->pr_WindowPtr = quiet;
     CurrentDir(previous);
     UnLoadSeg(segment);
     UnLock(cwd);

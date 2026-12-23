@@ -310,6 +310,9 @@ int job_start(job *j)
                           NP_Output,      (IPTR)nil_out,
                           NP_CloseInput,  TRUE,
                           NP_CloseOutput, TRUE,
+                          /* No "Please insert volume": the job fails and
+                             says so. */
+                          NP_WindowPtr,   (IPTR)-1,
                           TAG_DONE);
     if (!p) {
         if (nil_in)  Close(nil_in);

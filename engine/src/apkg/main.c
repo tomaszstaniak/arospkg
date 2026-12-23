@@ -1497,6 +1497,7 @@ done:
 
 #ifdef __AROS__
 #include <exec/memory.h>
+#include <dos/dosextens.h>
 #include <exec/tasks.h>
 #include <proto/exec.h>
 /* The Shell gives a command a small stack unless someone typed Stack, and an
@@ -1508,18 +1509,29 @@ struct entry_args {
     int argc;
     char **argv;
 };
+/* A volume that is not there is an answer, not a question: without this DOS
+ * opens "Please insert volume" and a script waits for good. The process is the
+ * Shell's, so it gets its own setting back. */
+static int apkg_quietly(int argc, char **argv) {
+    struct Process *me = (struct Process *)FindTask(NULL);
+    APTR asks = me->pr_WindowPtr;
+    me->pr_WindowPtr = (APTR)-1;
+    int rc = apkg_main(argc, argv);
+    me->pr_WindowPtr = asks;
+    return rc;
+}
 static int apkg_start(int argc, char **argv) {
     int rc;
     /* apkg --system ...: this very program, whatever is installed. The
      * system's own update steps always run the program they were given. */
     if (argc > 1 && !strcmp(argv[1], "--system")) {
         argv[1] = argv[0];
-        return apkg_main(argc - 1, argv + 1);
+        return apkg_quietly(argc - 1, argv + 1);
     }
     if (!(argc > 1 && !strncmp(argv[1], "system-", 7)) &&
         apkg_client_hand_over("SYS:Packages", "apkg", APKG_RELEASE, &rc))
         return rc;
-    return apkg_main(argc, argv);
+    return apkg_quietly(argc, argv);
 }
 static IPTR on_own_stack(struct entry_args *a) {
     return (IPTR)apkg_start(a->argc, a->argv);

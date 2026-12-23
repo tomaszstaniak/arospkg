@@ -4187,5 +4187,13 @@ static int real_main(int argc, char **argv)
 
 int main(int argc, char **argv)
 {
-    return pkg_run_with_stack(real_main, argc, argv);
+    /* An install place on a volume that is away is shown as such; DOS does not
+       ask for the disk. From a Shell the process is the Shell's. */
+    struct Process *me = (struct Process *)FindTask(NULL);
+    APTR asks = me->pr_WindowPtr;
+    int rc;
+    me->pr_WindowPtr = (APTR)-1;
+    rc = pkg_run_with_stack(real_main, argc, argv);
+    me->pr_WindowPtr = asks;
+    return rc;
 }

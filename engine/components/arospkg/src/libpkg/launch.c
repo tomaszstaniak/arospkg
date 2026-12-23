@@ -479,6 +479,8 @@ pkg_status pkg_run(pkg_ctx *c, const char *what, const char *const *args, int na
             tags[k].ti_Tag = SYS_Output; tags[k++].ti_Data = (IPTR)BNULL;
             tags[k].ti_Tag = SYS_Asynch; tags[k++].ti_Data = TRUE;
         }
+        /* It may ask for a disk; apkg itself does not. */
+        tags[k].ti_Tag = NP_WindowPtr; tags[k++].ti_Data = 0;
         tags[k].ti_Tag = TAG_DONE;
         /* The new process inherits the caller's current directory, so the
            caller moves there for the duration of the call. */

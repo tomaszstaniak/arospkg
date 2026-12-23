@@ -148,6 +148,7 @@ static void open_url(int area, const char *url)
     /* No current or home drawer: a browser OpenURL starts from here
        inherits them, and would keep PkgManager's drawer in use. */
     p = CreateNewProcTags(NP_Entry,       (IPTR)open_proc,
+                          NP_WindowPtr,   0,
                           NP_Name,        (IPTR)"PkgManager link",
                           NP_StackSize,   32768,
                           NP_CurrentDir,  (IPTR)BNULL,
