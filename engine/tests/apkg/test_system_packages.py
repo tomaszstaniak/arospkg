@@ -688,6 +688,21 @@ class SystemPackages(unittest.TestCase):
             self.assertEqual(newer(root, '1.1')[0], 1)
             lib.apkg_close(c)
 
+    def test_a_newer_apkg_in_a_drawer_of_its_archive(self):
+        find = lib.apkg_client_newer_program
+        find.argtypes = [C.c_char_p, C.c_char_p, C.c_char_p, C.c_char_p, C.c_size_t]
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / 'Packages'
+            c = init(root)
+            files = [dict(path='apkg', type='directory'), payload('apkg/apkg', 'program')]
+            data = json.loads(descriptor(name='apkg', files=files))
+            data['body']['version'] = '1.2'
+            install_bundle(self, c, json.dumps(data, sort_keys=True, separators=(',', ':')).encode())
+            out = C.create_string_buffer(1024)
+            self.assertEqual(find(str(root).encode(), b'apkg', b'1.1', out, 1024), 1)
+            self.assertEqual(out.value.decode(), str(root / 'apkg/apkg/apkg'))
+            lib.apkg_close(c)
+
     def test_owners_where_no_root_is_managed(self):
         """An ordinary AROS, and a drawer arospkg 0.8 still manages."""
         with tempfile.TemporaryDirectory() as d:

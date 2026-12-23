@@ -69,6 +69,10 @@ void view_reload(pkg_ctx *);
 const char *view_target(const pkg_ctx *);
 /* An engine status as pkg_err, with what to do about it in the Shell. */
 pkg_status view_error(pkg_err *, apkg_status, apkg_error *, const char *subject, const char *root);
+/* Set before pkg_open for a command that asks only about what is installed.
+ * The catalogue is then not read: checking its signatures is most of the
+ * time such a command would take. */
+extern int view_installed_only;
 /* Which source offers the build shown, "" when none does. */
 const char *view_source(const pkg_ctx *, const char *id);
 /* Who signed the installed copy: "verified" and the publisher, or how it

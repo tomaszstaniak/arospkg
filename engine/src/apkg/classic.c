@@ -1620,6 +1620,8 @@ static int one(int argc, char **argv)
             !strcmp(cmd, "run") ||
             dry) mode = PKG_OPEN_READ;   /* a dry run never recovers */
         else if (!strcmp(cmd, "doctor")) mode = retry ? PKG_OPEN_DOCTOR : PKG_OPEN_READ;
+        view_installed_only = !index && ((!strcmp(cmd, "list") && !json) || !strcmp(cmd, "verify") || !strcmp(cmd, "doctor") ||
+                                         !strcmp(cmd, "open") || !strcmp(cmd, "run"));
         st = pkg_open(root, mode, &c, &e);
         if (st == PKG_OK && view_unreadable(c) && strcmp(cmd, "doctor")) {
             char todo[PKG_MAXPATH + 40];

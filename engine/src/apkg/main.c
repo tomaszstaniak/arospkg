@@ -344,7 +344,7 @@ static int apkg_main(int argc, char **argv) {
     size_t size = 0;
     char *text = NULL;
     const char *confirmation = NULL;
-    int initialize_yes = 0;
+    int initialize_yes = 0, unknown = 0;
     if (argc > 1 && !strcmp(argv[1], "system-discard")) {
         char owner[33];
         if (argc != 5 || strcmp(argv[4], "--yes")) {
@@ -516,8 +516,10 @@ static int apkg_main(int argc, char **argv) {
         return 5;
     }
     if (argc < 3) {
-        fprintf(stderr, "apkg: unknown command '%s', or the drawer it works on is missing; see apkg --help-all\n", argv[1]);
-        return APKG_INVALID;
+        /* The words and the return code of arospkg 0.8. */
+        printf("apkg: unknown command '%s', or the drawer it works on is missing; see apkg --help-all\n", argv[1]);
+        fflush(stdout);
+        return 5;
     }
     if (!strcmp(argv[1], "channel-install")) {
         if (argc < 7 || argc > 11 || strlen(argv[4]) != 32 ||
@@ -1403,6 +1405,7 @@ static int apkg_main(int argc, char **argv) {
         goto done;
     }
     if (strcmp(argv[1], "init") || (argc != 5 && argc != 6 && argc != 7)) {
+        unknown = strcmp(argv[1], "init") != 0;
         code = APKG_INVALID;
         goto done;
     }
@@ -1460,7 +1463,10 @@ static int apkg_main(int argc, char **argv) {
     if (!code)
         code = apkg_execute(c, p, a, NULL, &r, &e);
 done:
-    report(code, r, e);
+    if (unknown)
+        printf("apkg: unknown command '%s', or a drawer it works on is missing; see apkg --help-all\n", argv[1]);
+    else
+        report(code, r, e);
     apkg_client_text_free(text);
     free(policy);
     apkg_error_free(e);
@@ -1469,7 +1475,7 @@ done:
     apkg_plan_free(p);
     apkg_snapshot_free(s);
     apkg_close(c);
-    return (int)code;
+    return unknown ? 5 : (int)code;
 }
 
 #ifdef __AROS__

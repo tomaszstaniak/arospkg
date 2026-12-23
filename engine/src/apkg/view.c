@@ -142,8 +142,12 @@ pkg_status view_error(pkg_err *e, apkg_status code, apkg_error *err, const char 
 
 /* ---- the root --------------------------------------------------------------- */
 
+int view_installed_only;
+
 static apkg_status load(view *v, unsigned want, apkg_error **e) {
     ak_day_free(&v->day);
+    if (view_installed_only)
+        want &= ~AK_DAY_INDEX;
     apkg_status code = ak_day_read(v->c.root, want, &v->day, e);
     if (!code) {
         take_target(v->day.target);

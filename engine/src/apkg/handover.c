@@ -23,7 +23,7 @@ int apkg_client_newer_program(const char *root, const char *leaf, const char *ve
     if (!root || !leaf || !version || !out || !size)
         return 0;
     /* No package of that name, the usual case, costs one look. */
-    if (ak_path(drawer, root, "apkg") || ak_path(path, drawer, leaf) || ak_exists(path) != 1)
+    if (ak_path(drawer, root, "apkg") || ak_exists(drawer) != 1)
         return 0;
     options.contract_version = APKG_CONTRACT_VERSION;
     options.struct_size = sizeof options;
@@ -43,12 +43,18 @@ int apkg_client_newer_program(const char *root, const char *leaf, const char *ve
         int list = ak_member(&files, 0, "files");
         if (list < 0)
             list = ak_member(&files, ak_member(&files, 0, "body"), "files");
-        for (size_t k = list < 0 ? 0 : (size_t)list + 1; list >= 0 && k < files.tokens[list].next; k = files.tokens[k].next)
-            if (!ak_string(&files, ak_member(&files, (int)k, "path"), rel, sizeof rel) && !strcmp(rel, leaf)) {
-                if (ak_string(&files, ak_member(&files, (int)k, "sha256"), want, sizeof want))
-                    *want = 0;
-                break;
-            }
+        for (size_t k = list < 0 ? 0 : (size_t)list + 1; list >= 0 && k < files.tokens[list].next; k = files.tokens[k].next) {
+            /* An archive may hold one drawer with everything in it. */
+            const char *name;
+            if (ak_string(&files, ak_member(&files, (int)k, "path"), rel, sizeof rel))
+                continue;
+            name = strrchr(rel, '/');
+            if (strcmp(name ? name + 1 : rel, leaf) || ak_equal(&files, ak_member(&files, (int)k, "type"), "directory"))
+                continue;
+            if (ak_string(&files, ak_member(&files, (int)k, "sha256"), want, sizeof want) || ak_path(path, drawer, rel))
+                *want = 0;
+            break;
+        }
         ak_json_free(&files);
         break;
     }
