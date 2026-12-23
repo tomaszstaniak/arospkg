@@ -5,15 +5,12 @@
 #include "pkg_fs.h"
 #include <inttypes.h>
 #include <string.h>
-#ifdef __AROS__
-#include <strings.h>
-#endif
 
 /* 0 when the first N characters are the same name; the names of AROS ignore
  * case. */
 static int ak_same_name(const char *a, const char *b, size_t n) {
 #ifdef __AROS__
-    return strncasecmp(a, b, n);
+    return ak_fold_ncompare(a, b, n);
 #else
     return strncmp(a, b, n);
 #endif

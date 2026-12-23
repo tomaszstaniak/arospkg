@@ -240,7 +240,7 @@ static apkg_status system_top_taken(const char *record, const char *name) {
              f = j.tokens[f].next) {
             if (ak_string(&j, ak_member(&j, (int)f, "path"), path, sizeof path))
                 code = APKG_INVALID;
-            else if (!strchr(path, '/') && !strcasecmp(path, name))
+            else if (!strchr(path, '/') && !ak_fold_compare(path, name))
                 code = APKG_CONFLICT;
         }
     ak_json_free(&j);
@@ -356,6 +356,9 @@ apkg_status apkg_plan_install(apkg_ctx *c, const apkg_snapshot *s,
     }
     if (ak_path(dest, c->root, p->name) || ak_exists(dest) != 0)
         return APKG_CONFLICT;
+    r = ak_volume_names(c, &p->json, payload_files, e);
+    if (r)
+        return r;
     {
         size_t i;
         for (i = 0; i < s->nrows; i++)

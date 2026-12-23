@@ -333,7 +333,7 @@ static apkg_status refuse(mg *m, apkg_status code, const char *why,
     }
     return code;
 }
-static int fold(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
+static int fold(int c) { return ak_fold(c); }
 static int fold_compare(const char *a, const char *b) {
     for (;; a++, b++) {
         int x = fold((unsigned char)*a), y = fold((unsigned char)*b);

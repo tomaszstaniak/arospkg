@@ -632,6 +632,10 @@ int ak_day_valid(apkg_text);
 int ak_valid_name(const char *);
 int ak_valid_path(const char *);
 /* names.c: the entry a check refused, and why; for messages only. */
+int ak_fold(int);
+int ak_fold_compare(const char *, const char *);
+int ak_fold_ncompare(const char *, const char *, size_t);
+const char *ak_fat_problem(const char *);
 void ak_path_shown(const char *, char *, size_t);
 void ak_path_say(char *, size_t, const char *, const char *);
 const char *ak_path_problem(const char *);
@@ -645,6 +649,7 @@ struct pkg_ameta_entry;
 void ak_ameta_fail(apkg_error **, apkg_status, const char *, const struct pkg_ameta *,
                    const struct pkg_ameta_entry *, const char *);
 int ak_channel_problem(const ak_json *, char *, size_t);
+apkg_status ak_volume_names(const apkg_ctx *, const ak_json *, int, apkg_error **);
 apkg_status ak_tree_fail(apkg_error **, apkg_status, const char *, const char *);
 #ifdef APKG_TESTING
 void *ak_test_malloc(size_t);

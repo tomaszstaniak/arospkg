@@ -187,7 +187,7 @@ static void same_names(char **original, size_t n, const char *folded, char *out,
     for (size_t i = 0; i < n; i++) {
         size_t x = 0;
         while (original[i][x] &&
-               tolower((unsigned char)original[i][x]) == (unsigned char)folded[x])
+               ak_fold((unsigned char)original[i][x]) == (unsigned char)folded[x])
             x++;
         if (original[i][x] || folded[x])
             continue;
@@ -234,7 +234,7 @@ static int path_set(const ak_json *j, int arr, char *out, size_t size) {
             goto done;
         }
         for (x = 0; folded[k][x]; x++)
-            folded[k][x] = (char)tolower((unsigned char)folded[k][x]);
+            folded[k][x] = (char)ak_fold((unsigned char)folded[k][x]);
         directory[k] = (unsigned char)ak_equal(j, ak_member(j, (int)i, "type"),
                                                "directory");
         k++;

@@ -20,6 +20,42 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+/* The case of names as AROS sees it: utility.library's ToLower, which its
+ * file systems follow, pairs A-Z with a-z and 0xC0-0xDE with 0xE0-0xFE (not
+ * 0xD7, the multiplication sign), whatever character set the user reads
+ * names in. Two names that are equal here are one name on the volume. In
+ * UTF-8 only a lead byte can be in those ranges, so no two valid UTF-8 names
+ * meet through it that differ in more than ASCII case. */
+int ak_fold(int c) {
+    return (c >= 'A' && c <= 'Z') || (c >= 0xc0 && c <= 0xde && c != 0xd7)
+               ? c + 32
+               : c;
+}
+int ak_fold_ncompare(const char *a, const char *b, size_t n) {
+    for (; n; a++, b++, n--) {
+        int x = ak_fold((unsigned char)*a), y = ak_fold((unsigned char)*b);
+        if (x != y || !x)
+            return x - y;
+    }
+    return 0;
+}
+int ak_fold_compare(const char *a, const char *b) {
+    return ak_fold_ncompare(a, b, (size_t)-1);
+}
+/* Why AROS's FAT cannot keep the last part of `path` as it is, or NULL. Its
+ * handler drops spaces at the start and spaces and dots at the end without
+ * a word, and refuses the other characters. */
+const char *ak_fat_problem(const char *path) {
+    const char *slash = strrchr(path, '/'), *name = slash ? slash + 1 : path;
+    size_t n = strlen(name);
+    if (*name == ' ')
+        return "a FAT volume drops the space at the start of the name";
+    if (n && (name[n - 1] == ' ' || name[n - 1] == '.'))
+        return "a FAT volume drops the space or dot at the end of the name";
+    if (strpbrk(name, "*<>?|"))
+        return "a FAT volume cannot hold * < > ? or | in a name";
+    return NULL;
+}
 /* Text for people. On AROS a name is bytes in the user's 8-bit character
  * set, where 0x80-0x9f are control codes (0x9b starts a console sequence);
  * elsewhere a terminal takes UTF-8. */
@@ -246,6 +282,35 @@ int ak_descriptor_problem(const ak_json *j, char *out, size_t size) {
         found = ak_path_set_problem(j, list, out, size);
     free(path);
     return found;
+}
+/* Whether the volume of the root can keep every name of `list` as it is: on
+ * one without object numbers, AROS's FAT, not every name can be written, and
+ * a name that comes back different would be found only after the files are
+ * there. Refused before anything is planned. */
+apkg_status ak_volume_names(const apkg_ctx *c, const ak_json *j, int list,
+                            apkg_error **e) {
+    char *path;
+    apkg_status code = APKG_OK;
+    if (!c->binding.by_path || list < 0)
+        return APKG_OK;
+    if (!(path = malloc(3 * (size_t)AK_PATH)))
+        return APKG_NOMEM;
+    for (size_t i = (size_t)list + 1; i < j->tokens[list].next && !code;
+         i = j->tokens[i].next) {
+        const char *why;
+        if (ak_string(j, ak_member(j, (int)i, "path"), path, AK_PATH))
+            code = APKG_INVALID;
+        else if ((why = ak_fat_problem(path))) {
+            code = APKG_UNSUPPORTED;
+            if (e && !*e) {
+                ak_path_say(path + AK_PATH, 2 * (size_t)AK_PATH, path, why);
+                ak_fail(e, code, "this volume cannot keep a file name of the package",
+                        path + AK_PATH);
+            }
+        }
+    }
+    free(path);
+    return code;
 }
 /* ak_fail, with the entry a tree inventory of `base` stumbled over. */
 apkg_status ak_tree_fail(apkg_error **e, apkg_status code, const char *what,

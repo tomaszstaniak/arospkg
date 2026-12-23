@@ -203,8 +203,7 @@ static apkg_status table_add(table *t, const char *path, int token,
         return APKG_NOMEM;
     }
     for (size_t i = 0; i < n; i++)
-        if (r->fold[i] >= 'A' && r->fold[i] <= 'Z')
-            r->fold[i] = (char)(r->fold[i] + 32);
+        r->fold[i] = (char)ak_fold((unsigned char)r->fold[i]);
     r->token = token;
     r->directory = directory;
     t->count++;
@@ -262,8 +261,7 @@ static const row *table_find_path(const table *t, const char *path,
                                   char *scratch) {
     size_t i;
     for (i = 0; path[i]; i++)
-        scratch[i] = path[i] >= 'A' && path[i] <= 'Z' ? (char)(path[i] + 32)
-                                                      : path[i];
+        scratch[i] = (char)ak_fold((unsigned char)path[i]);
     scratch[i] = 0;
     return table_find(t, scratch);
 }
@@ -686,7 +684,7 @@ static apkg_status coexist(ak_installed next, int entry, apkg_error **e) {
                 code = APKG_INVALID;
                 break;
             }
-            if (!strcasecmp(name, top)) {
+            if (!ak_fold_compare(name, top)) {
                 code = refuse(e, APKG_CONFLICT,
                               "a system package path and a package folder "
                               "share this name",
@@ -896,6 +894,9 @@ apkg_status ak_place_plan(apkg_ctx *c, ak_installed old, ak_installed next,
                 break;
             }
         }
+        code = ak_volume_names(c, nj, entry_files(nj, (int)i), e);
+        if (code)
+            break;
         free(placement.data);
         memset(&placement, 0, sizeof placement);
         placement.max = max;
@@ -1637,7 +1638,7 @@ static apkg_status remove_file(apply *a, const ak_json *oj, const table *was,
 }
 static int clear_listed(const strings *list, const char *path) {
     for (size_t i = 0; i < list->count; i++)
-        if (!strcasecmp(list->paths[i], path))
+        if (!ak_fold_compare(list->paths[i], path))
             return 1;
     return 0;
 }

@@ -5,6 +5,7 @@ import json
 import os
 import tempfile
 import unittest
+import unittest.mock
 from support import *
 from test_client import cli
 from test_payload import archive, desc
@@ -53,5 +54,23 @@ class Diagnostics(unittest.TestCase):
      data=path.read_bytes();pkg=archive(Path(d)/'p.pkg',data);root=Path(d)/'root'
      if not root.exists():lib.apkg_close(init(root))
      refused=cli('install',root,pkg);self.assertEqual(refused.returncode,2);self.assertIn(expected,said(refused));self.assertFalse((root/'demo').exists());pkg.unlink()
+
+class Volumes(unittest.TestCase):
+ def test_case_follows_aros(self):
+  lib.ak_fold.argtypes=[C.c_int];lib.ak_fold_compare.argtypes=[C.c_char_p,C.c_char_p]
+  for a,b,same in [('FRANÇAIS','français',True),('Ñu','ñu',True),('Ø','ø',True),('×','÷',False),('ß','ÿ',False),('A','a',True),('a','b',False)]:
+   with self.subTest(a=a):self.assertEqual(lib.ak_fold_compare(a.encode('latin-1'),b.encode('latin-1'))==0,same)
+  # As UTF-8 the two are different names on an AROS volume.
+  self.assertNotEqual(lib.ak_fold_compare('Ç'.encode(),'ç'.encode()),0)
+ def test_a_name_fat_would_change_is_refused_before_the_plan(self):
+  import test_client as clients
+  entry=json.loads(descriptor())['body']['files'][0]
+  with tempfile.TemporaryDirectory() as d,unittest.mock.patch.dict(os.environ,APKG_TEST_NO_OBJECT_NUMBERS='1'):
+   root,_=clients.Clients().setup_root_package(d,'root')
+   for name,why in [(' lead','the space at the start'),('end.','space or dot at the end'),('end ','space or dot at the end'),('what?','cannot hold * < > ?')]:
+    with self.subTest(name=name):
+     before=sorted(Path(d).rglob('*'));pkg=archive(Path(d)/'p.pkg',descriptor(files=[dict(entry,path=name)]))
+     result=cli('install',root,pkg);pkg.unlink();self.assertEqual(result.returncode,2,said(result));self.assertIn(name+': a FAT volume',said(result));self.assertIn(why,said(result))
+     self.assertEqual(sorted(Path(d).rglob('*')),before)
 
 if __name__=='__main__':unittest.main()

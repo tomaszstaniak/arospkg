@@ -88,8 +88,8 @@ static int rows_below(const ak_tree_row *rows, size_t n, const char *path) {
     return at < n && !strncmp(rows[at].path, prefix, len + 1);
 }
 static int row_case_compare(const void *a, const void *b) {
-    return strcasecmp(((const ak_tree_row *)a)->path,
-                      ((const ak_tree_row *)b)->path);
+    return ak_fold_compare(((const ak_tree_row *)a)->path,
+                           ((const ak_tree_row *)b)->path);
 }
 static int same_file(const ak_json *a, int x, const ak_json *b, int y) {
     char type[20], hash[65], mode[24];
@@ -287,7 +287,7 @@ static apkg_status desired(const char *observed, const ak_json *old,
     if (k > 1)
         qsort(folded, k, sizeof *folded, row_case_compare);
     for (size_t x = 1; x < k; x++)
-        if (!strcasecmp(folded[x].path, folded[x - 1].path)) {
+        if (!ak_fold_compare(folded[x].path, folded[x - 1].path)) {
             code = APKG_CONFLICT;
             goto done;
         }
@@ -733,6 +733,8 @@ apkg_status ak_plan_state(apkg_ctx *c, const apkg_snapshot *s,
             }
         } else if (nw) {
             code = ak_package_payload_check(c, nw);
+            if (!code)
+                code = ak_volume_names(c, &nw->json, files(&nw->json), e);
             if (code) {
                 apkg_package_free(old);
                 goto done;
