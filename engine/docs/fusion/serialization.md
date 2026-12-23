@@ -51,7 +51,9 @@ with 0xE0-0xFE except 0xD7 (utility.library's `ToLower`).
 
 A client refuses, before it plans a change, a path the volume cannot hold as
 it is, and names it: on AROS's FAT a space at the start, a space or dot at the
-end, or one of `* < > ? |` in a component; on macOS bytes that are not UTF-8.
+end, or one of `* < > ? |` in a component; on AROS's SFS a component longer
+than 100 bytes, which SFS cuts without an error, on another AROS volume one
+longer than 107; on macOS bytes that are not UTF-8.
 
 Clients up to 1.0.0-r3 accept printable ASCII paths only. They refuse a
 descriptor with any other path, and refuse a whole channel that lists one.

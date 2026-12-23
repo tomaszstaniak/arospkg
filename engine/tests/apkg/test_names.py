@@ -76,6 +76,14 @@ class Volumes(unittest.TestCase):
      before=sorted(Path(d).rglob('*'));pkg=archive(Path(d)/'p.pkg',descriptor(files=[dict(entry,path=name)]))
      result=cli('install',root,pkg);pkg.unlink();self.assertEqual(result.returncode,2,said(result));self.assertIn(name+': a FAT volume',said(result));self.assertIn(why,said(result))
      self.assertEqual(sorted(Path(d).rglob('*')),before)
+ def test_a_name_longer_than_the_volume_keeps_is_refused_before_the_plan(self):
+  import test_client as clients
+  entry=json.loads(descriptor())['body']['files'][0]
+  with tempfile.TemporaryDirectory() as d,unittest.mock.patch.dict(os.environ,APKG_TEST_NAME_MAX='100'):
+   root,_=clients.Clients().setup_root_package(d,'root');before=sorted(Path(d).rglob('*'))
+   pkg=archive(Path(d)/'p.pkg',descriptor(files=[dict(entry,path='n'*101)]));result=cli('install',root,pkg);pkg.unlink()
+   self.assertEqual(result.returncode,2,said(result));self.assertIn('n'*101+': the name is longer than the volume keeps',said(result));self.assertEqual(sorted(Path(d).rglob('*')),before)
+   pkg=archive(Path(d)/'p.pkg',descriptor(files=[dict(entry,path='n'*100)]));result=cli('install',root,pkg);self.assertEqual(result.returncode,16,said(result))
 
 SAMPLES=ROOT/'tests/fixtures/names/names.tar'
 def samples(part):

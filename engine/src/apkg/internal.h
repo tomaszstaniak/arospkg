@@ -279,6 +279,7 @@ int ak_identity_known(const ak_identity *);
  * compared with signed records by type and contents only. */
 #define AK_PLAIN_MODE 0755
 int ak_plain_volume(const char *path);
+size_t ak_name_max(const char *path);
 int ak_tree_find(const ak_json *, const char *);
 /* System requirements (system.c). */
 int ak_system_valid(const ak_json *, int);

@@ -320,7 +320,14 @@ int ak_descriptor_problem(const ak_json *j, char *out, size_t size) {
  * one without object numbers, AROS's FAT, not every name can be written, and
  * a name that comes back different would be found only after the files are
  * there. Refused before anything is planned. */
-static const char *volume_problem(const apkg_ctx *c, const char *path) {
+static const char *volume_problem(const apkg_ctx *c, const char *path,
+                                  size_t most) {
+    for (const char *s = path; *s; s += *s == '/') {
+        size_t n = strcspn(s, "/");
+        if (n > most)
+            return "the name is longer than the volume keeps";
+        s += n;
+    }
 #ifdef __APPLE__
     if (!ak_text_path_valid(path, strlen(path)))
         return "macOS keeps names in UTF-8 only";
@@ -330,17 +337,19 @@ static const char *volume_problem(const apkg_ctx *c, const char *path) {
 apkg_status ak_volume_names(const apkg_ctx *c, const ak_json *j, int list,
                             apkg_error **e) {
     char *path;
+    size_t most;
     apkg_status code = APKG_OK;
     if (list < 0)
         return APKG_OK;
     if (!(path = malloc(3 * (size_t)AK_PATH)))
         return APKG_NOMEM;
+    most = ak_name_max(c->root);
     for (size_t i = (size_t)list + 1; i < j->tokens[list].next && !code;
          i = j->tokens[i].next) {
         const char *why;
         if (ak_path_string(j, ak_member(j, (int)i, "path"), path, AK_PATH))
             code = APKG_INVALID;
-        else if ((why = volume_problem(c, path))) {
+        else if ((why = volume_problem(c, path, most))) {
             code = APKG_UNSUPPORTED;
             if (e && !*e) {
                 ak_path_say(path + AK_PATH, 2 * (size_t)AK_PATH, path, why);
