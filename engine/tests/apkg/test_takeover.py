@@ -113,6 +113,21 @@ class Takeover(unittest.TestCase):
         self.ok(cli('remove', self.root, 'newer', '--yes'))
         self.assertEqual(sorted(p.name for p in d.iterdir()), ['.hidden', 'scores'])
 
+    def test_a_program_named_like_its_drawer_stays_where_it_is(self):
+        """Folio/Folio: the usual form. Its data beside it must stay beside it."""
+        self.s.offer(self.s.main, 'twin', '2.0', b'twin 2.0')
+        legacy(self.root, 'twin', '1.0', {'Drawer': b'the program', 'program': b'twin 1.0'})
+        (self.root / 'twin/Data').mkdir()
+        (self.root / 'twin/Data/key').write_bytes(b'identity')
+        with self.updated() as (url, _):
+            self.ok(cli('source-add', self.root, 'main', f'{url}/{TARGET_V11}', CHANNEL, '--yes'))
+            self.ok(cli('source-refresh', self.root))
+            self.ok(cli('source-install', self.root, 'twin', '--yes'))
+        self.assertEqual((self.root / 'twin/program').read_bytes(), b'twin 2.0')
+        self.assertEqual((self.root / 'twin/Data/key').read_bytes(), b'identity')
+        self.assertFalse((self.root / 'twin/Drawer').is_dir())
+        self.assertEqual(self.installed()['twin']['placement'], {'drawer': 'Drawer'})
+
     def test_removal_leaves_only_what_is_the_users(self):
         icon = self.root / 'local.info'
         icon.write_bytes(b'icon')

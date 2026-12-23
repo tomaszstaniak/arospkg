@@ -56,13 +56,20 @@ int ak_drawer_only(const ak_json *descriptor, char out[AK_PATH]) {
     size_t n = strlen(out);
     return !*icon || (!strncmp(icon, out, n) && !strcmp(icon + n, ".info"));
 }
-static int in_list(const ak_json *j, const char *path) {
+/* Files in a drawer of that name. A file called like it is a program: a
+ * drawer Synchr with the program Synchr in it is the usual form. */
+static int has_drawer(const ak_json *j, const char *name) {
     int list = files_of(j);
+    size_t n = strlen(name);
+    char path[AK_PATH];
     if (list < 0)
         return 0;
     for (size_t i = (size_t)list + 1; i < j->tokens[list].next;
          i = j->tokens[i].next)
-        if (ak_equal(j, ak_member(j, (int)i, "path"), path))
+        if (!ak_string(j, ak_member(j, (int)i, "path"), path, sizeof path) &&
+            !strncmp(path, name, n) &&
+            (path[n] == '/' ||
+             (!path[n] && ak_equal(j, ak_member(j, (int)i, "type"), "directory"))))
             return 1;
     return 0;
 }
@@ -76,7 +83,7 @@ int ak_drawer_kept(const apkg_package *old, const apkg_package *nw,
         (!old->drawer && !ak_package_unsigned(old)) ||
         !ak_drawer_only(&nw->json, out))
         return 0;
-    if (!old->drawer && in_list(&old->json, out))
+    if (!old->drawer && has_drawer(&old->json, out))
         *out = 0;
     return *out != 0;
 }
