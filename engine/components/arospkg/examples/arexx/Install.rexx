@@ -4,8 +4,9 @@
  *
  * INSTALL only starts the job and answers with its number; accepting the
  * job is not the install succeeding. WAIT answers when the job has ended,
- * with its outcome. Runs unattended: an install asks no questions. Returns
- * 0 when the package was installed, 10 otherwise. */
+ * with its outcome. Runs unattended unless the install brings other packages
+ * along: the user then accepts the plan in the window. Returns 0 when the
+ * package was installed, 10 otherwise. */
 PARSE ARG package .
 OPTIONS RESULTS
 IF package = '' THEN DO; SAY 'usage: rx Install.rexx <package>'; EXIT 10; END

@@ -7,7 +7,8 @@
  * seconds have passed -- but only while JOB says the job can still be
  * cancelled (cancancel 1: while downloading, before anything is installed).
  * Once files are being put in place it cannot be, and the install finishes.
- * Runs unattended. */
+ * Runs unattended unless the install brings other packages along: the user
+ * then accepts the plan in the window. */
 PARSE ARG package limit .
 OPTIONS RESULTS
 IF package = '' THEN DO; SAY 'usage: rx InstallWatch.rexx <package> [cancel-after-seconds]'; EXIT 10; END
