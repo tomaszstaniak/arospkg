@@ -11,8 +11,6 @@
 #include <exec/tasks.h>
 #include <exec/memory.h>
 
-#define PKG_STACK_WANT (256 * 1024)
-
 static IPTR trampoline(IPTR fn, IPTR argc, IPTR argv)
 {
     return (IPTR)((pkg_main_fn)fn)((int)argc, (char **)argv);

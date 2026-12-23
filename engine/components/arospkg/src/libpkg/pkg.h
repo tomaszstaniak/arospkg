@@ -802,6 +802,10 @@ const char *pkg_strstatus(pkg_status);
 /* Run `fn` as the program's main on a stack of at least 256 KB: a Shell's
  * default 40960 bytes is not enough for a TLS download. See bigstack.c. */
 typedef int (*pkg_main_fn)(int argc, char **argv);
+/* What the engine's deepest path needs, with room: an install with a rebuilt
+   archive and a download overran 256 KiB in PkgManager's worker on a Pi. The
+   same as apkg's own. */
+#define PKG_STACK_WANT (1024 * 1024)
 int pkg_run_with_stack(pkg_main_fn fn, int argc, char **argv);
 
 #endif

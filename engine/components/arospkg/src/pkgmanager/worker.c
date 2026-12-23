@@ -298,7 +298,7 @@ int job_start(job *j)
     nil_out = Open((CONST_STRPTR)"NIL:", MODE_NEWFILE);
     p = CreateNewProcTags(NP_Entry,       (IPTR)worker_main,
                           NP_Name,        (IPTR)WORKER_NAME,
-                          NP_StackSize,   262144,
+                          NP_StackSize,   PKG_STACK_WANT,
                           /* The window's own priority. At -1 the worker
                              only ran when the window and every script
                              talking to it were waiting: a script polling
