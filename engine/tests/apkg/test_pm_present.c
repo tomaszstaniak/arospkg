@@ -45,6 +45,7 @@ static const char *installed_app_1(void *u, const char *name)
     (void)u;
     return !strcmp(name, "app") ? "1.0" : !strcmp(name, "provider") ? "1.2" : NULL;
 }
+static const char *installed_apkg_1(void *u, const char *name) { (void)u; return strcmp(name, "apkg") ? NULL : "1.1.1"; }
 static const char *installed_none(void *u, const char *name) { (void)u; (void)name; return NULL; }
 static const char *channel_names(void *u, const char *id)
 {
@@ -96,6 +97,17 @@ static void plans(void)
     CHECK(!strstr(out, "Disk:") && !strstr(out, "What changes"));   /* one change: said once */
     CHECK(!strstr(out, "provider"));                 /* unchanged: not listed */
     CHECK(strstr(out, "Close the programs being updated first") != NULL);
+    CHECK(!strstr(out, "PkgManager can stay open"));
+    /* The manager's own package: the window that asks cannot be closed. */
+    {
+        pm_plan_pkg *a = pm_plan_find(&q, "app");
+        if (a) strcpy(a->name, "apkg");
+        c.installed_version = installed_apkg_1;
+        pm_plan_format(&q, &c, out, sizeof out);
+        CHECK(!strstr(out, "Close the programs"));
+        CHECK(strstr(out, "PkgManager can stay open. The change takes effect when you start it again.") != NULL);
+        c.installed_version = installed_app_1;
+    }
     free(t);
 
     t = fixture("plan-remove.txt");

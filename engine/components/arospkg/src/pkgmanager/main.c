@@ -2798,6 +2798,36 @@ static void wrap_text(const char *text, int width, char *out, size_t n)
     out[k] = 0;
 }
 
+/* Whether this window runs from the package "apkg". Asked at the start: an
+   update puts another drawer in the place of the one it was started from. */
+static int from_package;
+static int runs_from_package(void)
+{
+    char drawer[PKG_MAXPATH];
+    BPTR at, mine;
+    int same = 0;
+    if (!GetProgramDir()) return 0;
+    snprintf(drawer, sizeof drawer, "%s", root);
+    AddPart((STRPTR)drawer, (STRPTR)"apkg", sizeof drawer);
+    if (!(at = Lock((CONST_STRPTR)drawer, SHARED_LOCK))) return 0;
+    /* PROGDIR: is that drawer, or the one its archive has in it. */
+    same = SameLock(at, GetProgramDir()) == LOCK_SAME;
+    if (!same && (mine = ParentDir(GetProgramDir()))) { same = SameLock(at, mine) == LOCK_SAME; UnLock(mine); }
+    UnLock(at);
+    return same;
+}
+
+/* The version of it that is installed now, when it is not this one. The
+   program in memory stays what it was. */
+static const char *another_self(void)
+{
+    int i;
+    for (i = 0; from_package && i < apps.n; i++)
+        if (!strcmp(apps.v[i].name, "apkg") && apps.v[i].installed && strcmp(apps.v[i].installed_version, PM_VERSION))
+            return apps.v[i].installed_version;
+    return NULL;
+}
+
 static int on_message(pm_msg *m)
 {
     if (!in_flight || m->seq != cur.seq) {
@@ -3091,6 +3121,11 @@ static int on_message(pm_msg *m)
                 if (page == 1 && (!a || strcmp(a->name, name))) page_close();
             }
         }
+        if (ok && (m->common_outcome == APKG_COMMITTED || m->all_done) && another_self()) {
+            size_t k = strlen(line);
+            snprintf(line + k, sizeof line - k, " Start PkgManager again to use %s.", another_self());
+            restart = PM_RESTART_PROGRAM;
+        }
         status(line);
         /* What went wrong and what to do, or what a restart has to do with
            it, in a requester when the user started it here. */
@@ -3101,8 +3136,8 @@ static int on_message(pm_msg *m)
                               : restart == PM_RESTART_CLOSE ? "A file is in use" : "PkgManager";
             if (restart == PM_RESTART_PROGRAM)
                 MUI_Request(app, win, 0, (STRPTR)title, (STRPTR)"OK",
-                            (STRPTR)"The new version of apkg is installed.\n"
-                                    "Quit PkgManager and start it again to use it.", NULL);
+                            (STRPTR)"apkg and PkgManager were changed.\n"
+                                    "Quit PkgManager and start it again to use the installed version.", NULL);
             else
                 {
                     /* An address in it is longer than the screen is wide. */
@@ -3576,6 +3611,7 @@ static int real_main(int argc, char **argv)
         self.updates = start_updates;
         self.say = logline;
         su_announce_start(self.drawer, self.nonce, sizeof self.nonce);
+        from_package = runs_from_package();
     }
     display_hook.h_Entry = (HOOKFUNC)(APTR)AROS_ASMSYMNAME(display_func);
     src_display_hook.h_Entry = (HOOKFUNC)(APTR)AROS_ASMSYMNAME(src_display_func);

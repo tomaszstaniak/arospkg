@@ -352,7 +352,7 @@ static void only_line(buf *b, const pm_plan_pkg *k, const pm_plan_ctx *c)
 size_t pm_plan_format(const pm_plan *p, const pm_plan_ctx *c, char *out, size_t n)
 {
     buf b;
-    int i, changes = 0, updates = 0, unsigned_ = 0, unverified = 0, refused = 0;
+    int i, changes = 0, updates = 0, itself = 0, unsigned_ = 0, unverified = 0, refused = 0;
     const pm_plan_pkg *only = NULL;
     unsigned long long wr = 0, rm = 0;
     char size[32], publishers[300] = "";
@@ -367,7 +367,11 @@ size_t pm_plan_format(const pm_plan *p, const pm_plan_ctx *c, char *out, size_t 
         only = changes++ ? NULL : k;
         wr += k->system ? k->system_bytes : k->write_bytes;
         rm += k->remove_bytes;
-        if (k->selected && iv_of(c, k->name)) updates++;
+        if (k->selected && iv_of(c, k->name)) {
+            /* The manager's own package: nobody can close the window that
+               asks, and nobody has to. */
+            if (strcmp(k->name, "apkg")) updates++; else itself = 1;
+        }
         if (k->selected && !k->system && !k->verified) { if (k->unsigned_) unsigned_++; else unverified++; }
         if (k->publisher[0] && !strstr(publishers, k->publisher) && strlen(publishers) + strlen(k->publisher) + 3 < sizeof publishers)
             snprintf(publishers + strlen(publishers), sizeof publishers - strlen(publishers), "%s%s",
@@ -420,7 +424,10 @@ size_t pm_plan_format(const pm_plan *p, const pm_plan_ctx *c, char *out, size_t 
         if (p->system)
             put(&b, "\n\33bNot possible while AROS is running from these files.\33n To update the system, boot "
                     "from a newer AROS ISO and run S:apkg-update-system.\n");
-        else if (updates) put(&b, "\nClose the programs being updated first.\n");
+        else {
+            if (updates) put(&b, "\nClose the programs being updated first.\n");
+            if (itself) put(&b, "\nPkgManager can stay open. The change takes effect when you start it again.\n");
+        }
     }
     return b.k;
 }
