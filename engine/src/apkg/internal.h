@@ -148,6 +148,9 @@ apkg_status ak_http_path(const char *, const char *, char[AK_PATH]);
 int ak_http_url_open(const char *);
 /* A typed URL to an open file descriptor, bounded by stalls, not duration. */
 apkg_status ak_http_get_open(const char *, uint64_t, int, ak_import_progress *);
+/* Why the last transfer failed, in the words of the client: "cannot connect
+ * to example.org:443". Empty when it is not known. */
+const char *ak_http_why(void);
 apkg_status ak_http_get(const char *, uint64_t, int, unsigned char **, size_t *,
                         ak_import_progress *);
 apkg_status ak_channel_metadata(apkg_ctx *, const apkg_channel *, uint64_t,

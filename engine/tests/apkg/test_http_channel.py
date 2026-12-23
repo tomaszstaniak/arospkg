@@ -144,3 +144,14 @@ class HttpChannels(unittest.TestCase):
    d=Path(d);package,endpoint,published=fixture(d);other=artifact(d,'other');other_data=other.read_bytes();other_sha=hashlib.sha256(other_data).hexdigest();(endpoint/'archives'/(other_sha+'.pkg')).write_bytes(other_data)
    original=json.loads((endpoint/'snapshots'/head(endpoint)/'channel.json').read_bytes());original['body']['entries'][0]['archive']=dict(sha256=other_sha,size=str(len(other_data)));data=json.dumps(original,sort_keys=True,separators=(',',':')).encode();digest=hashlib.sha256(data).hexdigest();folder=endpoint/'snapshots'/digest;folder.mkdir();(folder/'channel.json').write_bytes(data);(folder/'channel.signature.json').write_bytes(sign(data,CP,CS,'channel'));(endpoint/'current').write_text(digest+'\n')
    root=d/'root';before=state(root,policy=seed());code,c=open_ctx(root,1);code,ch=open_file(c,endpoint);self.assertEqual(code,0);self.assertEqual(fetch(c,ch)[0],10);self.assertFalse(list(store_dir(root,'archives').glob('*.pkg')));self.assertEqual((root/'.apkg/state').read_bytes(),before);lib.apkg_channel_free(ch);lib.apkg_close(c)
+class Reason(unittest.TestCase):
+ def test_a_failed_transfer_says_why(self):
+  import socket
+  lib.ak_http_get_open.argtypes=[C.c_char_p,C.c_uint64,C.c_int,C.c_void_p];lib.ak_http_get_open.restype=C.c_int;lib.ak_http_why.restype=C.c_char_p
+  with socket.socket() as taken:
+   taken.bind(('127.0.0.1',0));port=taken.getsockname()[1]   # bound, nobody listens
+   with tempfile.TemporaryFile() as out:
+    self.assertEqual(lib.ak_http_get_open(f'http://127.0.0.1:{port}/a.zip'.encode(),100,out.fileno(),None),18)
+  why=lib.ak_http_why().decode()
+  self.assertEqual(why,f'cannot connect to 127.0.0.1:{port}' if os.environ.get('APKG_TEST_LIBRARY') else '')
+

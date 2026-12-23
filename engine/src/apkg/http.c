@@ -124,14 +124,17 @@ static void ak_transfer_path(char out[AK_PATH]) {
 #endif
 }
 #endif
+static char ak_why[240];
+const char *ak_http_why(void) { return ak_why; }
 /* typed: a URL a person typed (apkg fetch), with no fixed duration; only a
  * stalled transfer ends. Channel reads keep their strict URL and time bound. */
 static apkg_status http_get(const char *url, uint64_t maximum, int output,
                             unsigned char **bytes, size_t *size,
                             ak_import_progress *progress, int typed) {
+    ak_why[0] = 0;
 #ifdef AK_HTTP_CLIENT
     /* The inherited client bounds connection and idle time itself. */
-    char path[AK_PATH], why[240];
+    char path[AK_PATH];
     apkg_status code = APKG_OK;
     unsigned char *memory = NULL;
     struct stat info;
@@ -155,8 +158,9 @@ static apkg_status http_get(const char *url, uint64_t maximum, int output,
     ak_transfer.progress = progress;
     ak_transfer.stopped = APKG_OK;
     pkg_net_on_body = ak_transfer_body;
-    why[0] = 0;
-    fetched = pkg_net_get(url, path, why, sizeof why);
+    fetched = pkg_net_get(url, path, ak_why, sizeof ak_why);
+    if (!fetched || ak_transfer.stopped)
+        ak_why[0] = 0;
     pkg_net_on_body = NULL;
     if (fetched) {
         code = ak_transfer.stopped ? ak_transfer.stopped

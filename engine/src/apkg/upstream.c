@@ -251,7 +251,7 @@ apkg_status ak_upstream_fetch(apkg_ctx *ctx, const char *endpoint, int remote,
     ak_json j = {0};
     char url[AK_PATH], format[8], source_sha[65], archive_sha[65],
         author[AK_PATH] = "", unpacked[AK_PATH] = "", path[AK_PATH],
-        detail[2 * AK_PATH] = "";
+        detail[2 * AK_PATH] = "", reason[320];
     uint64_t source_size = 0, archive_size = 0, total, have = 0;
     const char *why = "the author's archive could not be read";
     apkg_status code;
@@ -395,6 +395,10 @@ apkg_status ak_upstream_fetch(apkg_ctx *ctx, const char *endpoint, int remote,
             why = code == APKG_NOT_FOUND
                       ? "the author's archive is no longer at its address"
                       : "the author's archive could not be downloaded";
+            if (code != APKG_NOT_FOUND && *ak_http_why()) {
+                snprintf(reason, sizeof reason, "%s: %s", why, ak_http_why());
+                why = reason;
+            }
             if (code == APKG_NOT_FOUND)
                 code = APKG_NETWORK;
             goto done;
