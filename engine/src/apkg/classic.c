@@ -1178,6 +1178,7 @@ void apkg_classic_usage_all(void)
            "  requires <id>       Check system requirements for a package\n"
            "  unlock              Remove a stale lock of arospkg 0.8\n"
            "  doctor --retry      Retry pending recovery\n"
+           "  prune               Remove downloads and history nothing needs any more\n"
            "  --index <file>      Read a local catalogue file\n"
            "  --index-url <url>   With update, while arospkg 0.8 manages the drawer:\n"
            "                      the catalogue's address\n"

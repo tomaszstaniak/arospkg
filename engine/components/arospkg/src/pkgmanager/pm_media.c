@@ -45,6 +45,16 @@ static void media_file(const char *root, const char *id, const char *leaf, char 
     if (!b[0] || snprintf(out, n, "%s/media/%s/%s", b, id, leaf) >= (int)n) out[0] = 0;
 }
 
+/* Pictures a distribution, or the user, put beside the applications:
+ * ROOT/media/<id>/, as in arospkg 0.8 (tools/make-media.py). They are shown
+ * where the catalogue gave none, and never written or removed here. */
+static void given_file(const char *root, const char *id, const char *leaf, char *out, size_t n)
+{
+    size_t k = strlen(root);
+    const char *slash = k && root[k - 1] != ':' && root[k - 1] != '/' ? "/" : "";
+    if (snprintf(out, n, "%s%smedia/%s/%s", root, slash, id, leaf) >= (int)n) out[0] = 0;
+}
+
 static int png_file(const char *path, int max_w, int max_h)
 {
     unsigned char head[26];
@@ -87,6 +97,8 @@ int pm_media_icon_small(const char *root, const char *id, char *out, size_t n)
 {
     media_file(root, id, "icon-small.png", out, n);
     if (png_file(out, PM_ICON_SMALL_W, PM_ICON_SMALL_H)) return 1;
+    given_file(root, id, "icon-small.png", out, n);
+    if (png_file(out, PM_ICON_SMALL_W, PM_ICON_SMALL_H)) return 1;
     out[0] = 0;
     return 0;
 }
@@ -98,11 +110,13 @@ int pm_media_own_icon(const char *program, char *out, size_t n)
     return 0;
 }
 
-static void read_captions(const char *root, const char *id, char captions[PM_SHOTS][124])
+typedef void (*place_of)(const char *root, const char *id, const char *leaf, char *out, size_t n);
+
+static void read_captions(place_of at, const char *root, const char *id, char captions[PM_SHOTS][124])
 {
     char path[PKG_MAXPATH], *text, *p;
     int line = 0;
-    media_file(root, id, "captions.txt", path, sizeof path);
+    at(root, id, "captions.txt", path, sizeof path);
     if (u_size(path) <= 0 || u_size(path) > 4096 || !(text = u_read_all(path, NULL))) return;
     for (p = text; *p && line < PM_SHOTS; line++) {
         size_t n = strcspn(p, "\r\n"), k, c = n < 123 ? n : 123;
@@ -119,23 +133,28 @@ static void read_captions(const char *root, const char *id, char captions[PM_SHO
 void pm_media_get(const char *root, const char *id, const pm_prec *r, pm_media_files *m)
 {
     char path[PKG_MAXPATH], all[PM_SHOTS][124];
-    int i;
+    int i, given;
     memset(m, 0, sizeof *m);
-    memset(all, 0, sizeof all);
     if (!id || !id[0]) return;
     media_file(root, id, "icon.png", path, sizeof path);
+    if (!png_file(path, PM_ICON_W, PM_ICON_H)) given_file(root, id, "icon.png", path, sizeof path);
     if (png_file(path, PM_ICON_W, PM_ICON_H)) snprintf(m->icon, sizeof m->icon, "%s", path);
-    /* Captions by file number; the pictures that can be shown are kept in
+    /* The catalogue's screenshots, or else the given ones: never a mixture.
+       Captions by file number; the pictures that can be shown are kept in
        order, so a missing 2.png does not move the caption of 3. */
-    read_captions(root, id, all);
-    for (i = 0; i < PM_SHOTS; i++) {
-        char leaf[16];
-        snprintf(leaf, sizeof leaf, "%d.png", i + 1);
-        media_file(root, id, leaf, path, sizeof path);
-        if (!png_file(path, 640, 400)) continue;
-        snprintf(m->shot[m->nshots], sizeof m->shot[0], "%s", path);
-        memcpy(m->caption[m->nshots], all[i], sizeof m->caption[0]);
-        m->nshots++;
+    for (given = 0; given < 2 && !m->nshots; given++) {
+        place_of at = given ? given_file : media_file;
+        memset(all, 0, sizeof all);
+        read_captions(at, root, id, all);
+        for (i = 0; i < PM_SHOTS; i++) {
+            char leaf[16];
+            snprintf(leaf, sizeof leaf, "%d.png", i + 1);
+            at(root, id, leaf, path, sizeof path);
+            if (!png_file(path, 640, 400)) continue;
+            snprintf(m->shot[m->nshots], sizeof m->shot[0], "%s", path);
+            memcpy(m->caption[m->nshots], all[i], sizeof m->caption[0]);
+            m->nshots++;
+        }
     }
     if (r && r->nshots) {
         char want[SIG_MAX], *have = NULL;

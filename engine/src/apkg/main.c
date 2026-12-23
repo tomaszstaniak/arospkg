@@ -325,6 +325,16 @@ static int apkg_main(int argc, char **argv) {
     }
 #endif
     if (apkg_classic_wanted(argc, argv)) return apkg_classic_main(argc, argv);
+    if (argc == 2 && !strcmp(argv[1], "prune")) {
+        static char *here[] = {"apkg", "prune", "SYS:Packages", NULL};
+        argc = 3, argv = here;
+    } else if (argc == 3 && !strcmp(argv[1], "prune") && !strcmp(argv[2], "--help")) {
+        printf("Usage: apkg prune [ROOT] [--all]\n\n"
+               "Remove downloaded archives and history nothing needs any more, in ROOT or\n"
+               "SYS:Packages. The previous version of every application stays, so apkg rollback\n"
+               "still works. With --all (then ROOT must be given) those go too.\n");
+        return 0;
+    }
     if (argc > 3 && !strcmp(argv[1], "migrate") && !strcmp(argv[2], "register")) {
         /* migrate register ROOT [--json | --confirm DIGEST]: the packages of
          * a copied classic root become unsigned entries through the same

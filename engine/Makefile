@@ -416,10 +416,11 @@ test-system-staging: build/apkg build/libapkg-test.dylib
 	cd tests/apkg && APKG_TEST_REPLACE_ASIDE=1 python3 -m unittest -v test_system_staging
 
 .PHONY: test-apkg
-test-apkg: build/test_preparation_memory build/test_channel_memory build/libapkg-test.dylib build/apkg build/apkg-core build/test_pm_common build/test_pm_rexx build/test_pm_dispatch build/test_pm_sources build/test_pm_present build/test_pm_view build/libapkg.a check-common-symbols
+test-apkg: build/test_preparation_memory build/test_channel_memory build/libapkg-test.dylib build/apkg build/apkg-core build/test_pm_common build/test_pm_rexx build/test_pm_dispatch build/test_pm_sources build/test_pm_present build/test_pm_media build/test_pm_view build/libapkg.a check-common-symbols
 	./build/test_pm_rexx
 	./build/test_pm_sources
 	./build/test_pm_present
+	./build/test_pm_media
 	./build/test_pm_dispatch
 	python3 -m unittest discover -s tests/apkg -v
 
@@ -460,6 +461,11 @@ build/test_pm_present: tests/apkg/test_pm_present.c $(PM_PRESENT_SOURCES) compon
 	$(CC) -std=c99 -Wall -Wextra -Werror -O1 -Iinclude tests/apkg/test_pm_present.c $(PM_PRESENT_SOURCES) -o $@
 
 # PkgManager's ARexx answers from the same reading of the root as apkg show.
+PM_MEDIA_SOURCES = components/arospkg/src/pkgmanager/pm_media.c components/arospkg/src/pkgmanager/pm_present.c $(addprefix components/arospkg/src/libpkg/,json.c)
+build/test_pm_media: tests/apkg/test_pm_media.c $(PM_MEDIA_SOURCES) components/arospkg/src/pkgmanager/pm_media.h components/arospkg/src/pkgmanager/pm_present.h include/apkg_client.h
+	@mkdir -p build
+	$(CC) -std=gnu99 -Wall -Wextra -Werror -O1 -DAPKG_FUSION -DPKG_FS_LOCAL_ONLY -Iinclude -Itests/pm_stubs tests/apkg/test_pm_media.c $(PM_MEDIA_SOURCES) -o $@
+
 PM_VIEW_SOURCES = components/arospkg/src/pkgmanager/pm_view.c components/arospkg/src/pkgmanager/rexxcmd.c $(filter-out src/apkg/classic.c,$(APKG_CLI))
 build/test_pm_view: tests/apkg/test_pm_view.c $(PM_VIEW_SOURCES) components/arospkg/src/pkgmanager/pm_view.h components/arospkg/src/pkgmanager/rexxcmd.h src/apkg/view.h src/apkg/everyday.h $(APKG_ENGINE) $(APKG_SERVICES) $(APKG_UNPACK) include/apkg_client.h
 	@mkdir -p build
