@@ -500,6 +500,32 @@ apkg_status apkg_client_takeover(const char *root, const char *target,
  * when it was said. (src/apkg/everyday.c) */
 int apkg_client_import_postponed(const char *root);
 apkg_status apkg_client_import_postpone(const char *root, int on, apkg_error **);
+/* Places (src/apkg/places.c): drawers besides `main` that hold applications of
+ * the same user, each a root of its own with the policy and sources of main.
+ * An application stays where it was installed: only a new installation looks
+ * at the rules.
+ *
+ * place_rules: the user's rules, lines KIND NAME PATH; KIND app, category or
+ * default (NAME "-"). place_rule sets one, or takes it back with place NULL.
+ * place_for: where `name` goes by them: the rule for the application, for its
+ * category (the longest that fits), the user's default, main. `why` says it.
+ * places: lines PATH here|away NAMES of the places in use; NAMES, separated
+ * by spaces, are known while the volume is away too.
+ * place_check: the place as it is known here; refuses one that is away, lies
+ * in another, is a system or belongs to arospkg 0.8. *there: a place of main
+ * already. place_prepare makes it one. place_note records what is in it,
+ * after a change; place_sync gives it the sources main got since.
+ * place_forget takes it off the list and touches nothing in it. */
+apkg_status apkg_client_place_rules(char **text, apkg_error **);
+apkg_status apkg_client_place_rule(const char *kind, const char *name, const char *place, apkg_error **);
+apkg_status apkg_client_place_for(const char *main, const char *name, const char *category, char *place, size_t,
+                                  char *why, size_t, apkg_error **);
+apkg_status apkg_client_places(const char *main, char **text, apkg_error **);
+apkg_status apkg_client_place_check(const char *main, const char *place, char *path, size_t, int *there, apkg_error **);
+apkg_status apkg_client_place_prepare(const char *main, const char *place, const apkg_observer *, apkg_error **);
+apkg_status apkg_client_place_note(const char *main, const char *place, apkg_error **);
+apkg_status apkg_client_place_sync(const char *main, const char *place, const apkg_observer *, apkg_error **);
+apkg_status apkg_client_place_forget(const char *main, const char *place, apkg_error **);
 /* root_data: the drawer a client keeps its own data for a root in, with the
  * root's other data (docs/fusion/layout.md); `leaf` is "pkgmanager".
  * create makes it. APKG_NOT_FOUND for a root without a data drawer yet. */

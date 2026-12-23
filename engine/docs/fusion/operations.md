@@ -31,6 +31,25 @@ unorderable upgrades are refusals, never permission to discard information.
 | Upgrade | Require a newer ordered version or packaging revision from the same authority, preserving the target. Perform a three-way merge of signed old, signed new and observed content. Preserve edited/unknown files; remove pristine obsolete files. Refuse foreign collisions, case collisions and unsafe type changes. Keep the installation reason. |
 | Rollback | Require a committed local history matching the current package state, selected explicitly or by the bounded latest-transaction lookup below. Reverify retained package signatures under current trust. Restore the recorded before-image, including actual pre-repair bytes, while preserving subsequent personal edits. Retained trees must still match the archive. Increment generation rather than restoring an old generation number. No network fallback. |
 
+### One application, whatever others did since
+
+`apkg rollback NAME`, `apkg rollback-package ROOT NAME`, PkgManager's Roll back
+and ARexx `ROLLBACK name` return one application to the release it had before.
+Its way back is the latest retained transaction whose new state holds the
+release that is installed now and whose old state holds another one. The
+rollback is an ordinary plan with a new generation: only this application
+changes, edited and unknown files stay, and what was installed, updated or
+removed since stays as it is. It is refused when another installed package
+needs the newer version. Rolling back again returns to the newer release.
+
+After an import from arospkg 0.8 the version 0.8 kept is a way back too, as long
+as its archive is still in `cache/previous` and matches its record.
+
+After each committed change history keeps one way back for each application and
+the latest transaction complete. `apkg prune ROOT` removes archives and objects
+nothing needs and keeps the ways back; `apkg prune ROOT --all` removes them too.
+System packages have their own way back ([system packages](system-packages.md)).
+
 ### Latest package transaction
 
 `apkg rollback-last ROOT NAME` prepares a rollback of the unique applicable
@@ -42,9 +61,7 @@ name for that case. `apkg rollback ROOT HISTORY` retains explicit-path selection
 
 Rollback undoes the whole transaction, including dependency participants. Its
 confirmation states that scope and lists every package change before requesting
-the exact plan digest. PkgManager's installed Rollback shortcut and ARexx
-`ROLLBACK name` use the same named lookup and common held-plan approval. The
-generic operation also accepts `-`, including when the latest change removed
+the exact plan digest. The generic operation also accepts `-`, including when the latest change removed
 the package and no installed row remains.
 
 Selection uses the captured root identity, package generation, installed records,
@@ -208,7 +225,8 @@ apkg-core rollback ROOT RETAINED-HISTORY [--confirm DIGEST]
 apkg-core resolve ROOT SIGNED-FOLDER [--pool SIGNED-FOLDERS] [--takeover] [--confirm DIGEST]
 apkg-core channel-update ROOT ENDPOINT CHANNEL-ID NAME --policy FILE [--target TARGET] [--takeover] [--repair] [--yes | --confirm DIGEST]
 apkg-core channel-mirror ROOT ENDPOINT CHANNEL-ID NAME DIRECTORY
-apkg-core prune ROOT
+apkg-core rollback-package ROOT NAME [--confirm DIGEST]
+apkg-core prune ROOT [--all]
 apkg-core bundle-check FOLDER TARGET
 apkg-core run-bundle FOLDER TARGET
 ```

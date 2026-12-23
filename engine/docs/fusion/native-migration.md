@@ -57,6 +57,27 @@ Tests: `tests/apkg/test_migrate_move.py`, including a process killed at
 increasing moments until one run completes, and each state between the
 renames.
 
+## In place: import, and back
+
+`apkg import` (`apkg migrate takeover ROOT`, Import in PkgManager) makes the
+applications of a 0.8 root the engine's where they are. No program, setting or
+icon moves and nothing is downloaded; 0.8's own records are kept in
+`ROOT/.apkg-legacy`. Reading (`list`, `show`, `verify`, `--help`, a preview)
+imports nothing. A command that changes something asks first in a window or Shell
+someone uses, and a script's command imports. "No" is remembered for the Shell,
+ARexx and PkgManager alike (`apkg import --later`), and arospkg 0.8 goes on
+managing the drawer. An import that was agreed to and cut off is finished by the
+next command.
+
+`apkg migrate back ROOT` gives the records back to arospkg 0.8. It does not undo
+what was done to the applications since, so it first lists what was installed,
+updated, rolled back or removed after the import and what 0.8 will make of each,
+and returns 16 without changing anything. `--yes` goes back all the same. With
+no such change it goes back at once. When the engine's records cannot be read
+it says that the differences are not known and asks for `--yes`.
+
+Tests: `tests/apkg/test_takeover.py`, `tests/apkg/test_classic.py`.
+
 The [host adapter](legacy-copy.md) remains the rehearsal over signed
 artifacts. The native command needs no artifact, mapping or policy.
 

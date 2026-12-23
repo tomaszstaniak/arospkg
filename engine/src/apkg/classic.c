@@ -1090,6 +1090,7 @@ void apkg_classic_usage(void)
            "  run <id> [file]   Start an installed application (optionally with a file)\n"
            "  run --check <id>  Say whether and how it would start, without starting it\n"
            "  open <id>         Open an installed package's drawer on the desktop\n"
+           "  place             Show where applications are and go; change it (see place --help)\n"
            "  import            Take over the applications arospkg 0.8 installed\n"
            "  import --later    Leave them to arospkg 0.8 until you import them\n"
            "  self-update       Update apkg and its PkgManager to the latest stable release\n"
@@ -1101,6 +1102,8 @@ void apkg_classic_usage(void)
            "                              by arospkg 0.8 replaced it\n\n"
            "Options:\n"
            "  --root <dir>      Package directory (default: SYS:Packages)\n"
+           "  --to <dir>        With install: put it in this drawer, for example Work:Programs\n"
+           "  --remember        With install --to: and there again whenever it is installed\n"
            "  --plain           Disable formatting and progress output\n"
            "  --color=<mode>    Colour output: auto, always or never\n"
            "  --json            Output search, list, outdated and recent as JSON\n"
@@ -1160,7 +1163,7 @@ void apkg_classic_usage_all(void)
 static int takes_word(const char *w)
 {
     static const char *const with[] = { "--root", "--index", "--index-url", "--limit", "--days", "--since", "--abi",
-        "--expect", "--report", "--run-id", "--machine", "--cancel-at", "--target", NULL };
+        "--expect", "--report", "--run-id", "--machine", "--cancel-at", "--target", "--to", "--category", "--default", NULL };
     for (int i = 0; with[i]; i++) if (!strcmp(w, with[i])) return 1;
     return 0;
 }
@@ -1168,7 +1171,7 @@ static int is_command(const char *w)
 {
     static const char *const commands[] = { "list", "show", "info", "search", "install", "upgrade", "update", "outdated",
         "recent", "rollback", "remove", "verify", "doctor", "run", "open", "requires", "unlock", "import",
-        "assert-hash", NULL };
+        "assert-hash", "place", NULL };
     for (int i = 0; commands[i]; i++) if (!strcmp(w, commands[i])) return 1;
     return 0;
 }
@@ -1193,7 +1196,7 @@ int apkg_classic_wanted(int argc, char **argv)
     if (!command) return argc > 1;
     /* Only this syntax takes options before the command. */
     if (!is_command(command)) return root && argv[1][0] == '-';
-    if (root || !first || !strcmp(command, "assert-hash")) return 1;
+    if (root || !first || !strcmp(command, "assert-hash") || !strcmp(command, "place")) return 1;
     if (!strcmp(command, "run") && strpbrk(first, ":/")) {
         /* run DRAWER [ARGUMENTS] is the drawer of a program; run ROOT NAME
            names a drawer that apkg manages. */
@@ -1424,9 +1427,131 @@ static pkg_status refresh(pkg_ctx *c, const char *root, const char *url, int jso
     return PKG_OK;
 }
 
+/* ------------------------------------------------------------ places */
+
+static void place_usage(void)
+{
+    printf("Where applications are installed.\n\n"
+           "  apkg place                          Show the places in use and your rules\n"
+           "  apkg place <id> <dir>               Install this application there from now on\n"
+           "  apkg place --category <name> <dir>  And those of a category, for example office\n"
+           "  apkg place --default <dir>          And all others\n"
+           "  apkg place <id> --forget            Take the rule for an application back\n"
+           "  apkg place --category <name> --forget\n"
+           "  apkg place --forget                 Take the rule for all others back\n"
+           "  apkg place --leave <dir>            Stop managing a place that is gone for good;\n"
+           "                                      nothing in it is touched\n\n"
+           "  apkg install <id> --to <dir>        For this installation only\n\n"
+           "The first that applies is used: --to, the rule for the application, for its\n"
+           "category, for all others, and else SYS:Packages. A rule is for new\n"
+           "installations: what is installed stays where it is, also when it is upgraded.\n");
+}
+static int places_shown(const char *root, int json)
+{
+    char *places = NULL, *rules = NULL;
+    apkg_error *err = NULL;
+    apkg_status code = apkg_client_places(root, &places, &err);
+    if (!code) code = apkg_client_place_rules(&rules, &err);
+    if (code) { apkg_client_text_free(places); return import_failed(code, err, root); }
+    if (json) printf("{ \"main\": "), jstr(root), printf(", \"places\": [");
+    else printf("Places:\n  %s\n", root);
+    int n = 0;
+    for (char *p = places, *next; *p; p = next, n++) {
+        char *f[3] = { p, "", "" };
+        next = p + strcspn(p, "\n"); if (*next) *next++ = 0;
+        for (int k = 1; k < 3 && (p = strchr(p, '\t')); k++) { *p++ = 0; f[k] = p; }
+        int away = strcmp(f[1], "here");
+        if (json) {
+            printf("%s\n  { \"path\": ", n ? "," : ""); jstr(f[0]);
+            printf(", \"available\": %s, \"applications\": [", away ? "false" : "true");
+            for (char *w = f[2]; *w;) { size_t k = strcspn(w, " "); printf("%s\"%.*s\"", w == f[2] ? "" : ", ", (int)k, w); w += k; w += *w == ' '; }
+            printf("] }");
+        } else printf("  %s%s%s%s\n", f[0], away ? " (not available now)" : "", *f[2] ? ": " : "", f[2]);
+    }
+    if (json) printf("%s], \"rules\": [", n ? "\n" : "");
+    else printf("\nNew applications:\n");
+    n = 0;
+    int usual = 0;
+    for (char *p = rules, *next; *p; p = next, n++) {
+        char *f[3] = { p, "", "" };
+        next = p + strcspn(p, "\n"); if (*next) *next++ = 0;
+        for (int k = 1; k < 3 && (p = strchr(p, '\t')); k++) { *p++ = 0; f[k] = p; }
+        if (json) {
+            printf("%s\n  { \"for\": ", n ? "," : ""); jstr(f[0]);
+            printf(", \"name\": "); jstr(strcmp(f[0], "default") ? f[1] : "");
+            printf(", \"path\": "); jstr(f[2]); printf(" }");
+        } else if (!strcmp(f[0], "app")) printf("  %s goes to %s\n", f[1], f[2]);
+        else if (!strcmp(f[0], "category")) printf("  the category %s goes to %s\n", f[1], f[2]);
+        else { usual = 1; printf("  all others go to %s\n", f[2]); }
+    }
+    if (json) printf("%s] }\n", n ? "\n" : "");
+    else if (!usual) printf("  %s go to %s\n", n ? "all others" : "they all", root);
+    apkg_client_text_free(places); apkg_client_text_free(rules);
+    return 0;
+}
+/* A rule set or taken back, and what it means. */
+static int place_ruled(const char *kind, const char *name, const char *dir)
+{
+    apkg_error *err = NULL;
+    apkg_status code = apkg_client_place_rule(kind, name, dir, &err);
+    if (code) return import_failed(code, err, name ? name : "");
+    int app = !strcmp(kind, "app"), category = !strcmp(kind, "category");
+    if (dir) printf("From now on %s%s%s to %s. What is installed stays where it is.\n",
+                    app ? name : category ? "applications of the category " : "applications without a rule of their own go",
+                    app ? " is installed" : category ? name : "", category ? " go" : "", dir);
+    else printf("The rule for %s%s was taken back.\n", app ? name : category ? "the category " : "all others", category ? name : "");
+    return 0;
+}
+static int place_command(const char *root, const char *const *w, int n, const char *category, const char *usual,
+                         int forget, int leave, int json)
+{
+    apkg_error *err = NULL;
+    if (leave && n == 1 && !category && !usual && !forget) {
+        apkg_status code = apkg_client_place_forget(root, w[0], &err);
+        if (code) return import_failed(code, err, w[0]);
+        printf("%s is no longer a place of %s. Its files were not touched.\n", w[0], root);
+        return 0;
+    }
+    if (!leave && usual && !n && !category && !forget) return place_ruled("default", NULL, usual);
+    if (!leave && category && !usual && n == !forget) return place_ruled("category", category, forget ? NULL : w[0]);
+    if (!leave && !category && !usual && forget && n < 2) return place_ruled(n ? "app" : "default", n ? w[0] : NULL, NULL);
+    if (!leave && !category && !usual && !forget && n == 2) return place_ruled("app", w[0], w[1]);
+    if (!leave && !category && !usual && !forget && !n) return places_shown(root, json);
+    place_usage();
+    return 5;
+}
+/* The places get the sources the main drawer got, and their catalogues. */
+static void refresh_places(pkg_ctx *c, const char *root)
+{
+    const char *place;
+    for (size_t i = 0; (place = view_place(c, i)); i++) {
+        apkg_error *err = NULL;
+        char *report = NULL, line[PKG_MAXPATH + 200];
+        apkg_status code = apkg_client_place_sync(root, place, NULL, &err);
+        if (!code) code = apkg_client_refresh(place, NULL, 0, NULL, &report, &err);
+        if (code) {
+            const apkg_error_view *v = err ? apkg_error_get(err) : NULL;
+            snprintf(line, sizeof line, "%s: its catalogue was not refreshed: %.*s", place,
+                     v && v->message.size ? (int)v->message.size : 13, v && v->message.size ? v->message.data : "unknown error");
+            pr_text(line, 2);
+        }
+        apkg_client_text_free(report); apkg_error_free(err);
+    }
+}
+
+static const char *usual_root(void)
+{
+#ifndef __AROS__
+    const char *r = getenv("APKG_TEST_ROOT");   /* the test suite's SYS:Packages */
+    if (r && *r) return r;
+#endif
+    return "SYS:Packages";
+}
 static int one(int argc, char **argv)
 {
-    const char *root = "SYS:Packages";
+    const char *root = usual_root();
+    int named_root = 0, remember = 0, forget = 0, leave = 0;
+    const char *category = NULL, *usual = NULL;
     const char *index = NULL;
     pkg_stop stop = PKG_STOP_NONE;
     int i;
@@ -1459,7 +1584,13 @@ static int one(int argc, char **argv)
             rest[nrest++] = argv[i];
             continue;
         }
-        if (!strcmp(argv[i], "--root") && i + 1 < argc)        hint_root = root = argv[++i];
+        if (!strcmp(argv[i], "--root") && i + 1 < argc)        { hint_root = root = argv[++i]; named_root = 1; }
+        else if (!strcmp(argv[i], "--to") && i + 1 < argc)     view_to = argv[++i];
+        else if (!strcmp(argv[i], "--remember"))               remember = 1;
+        else if (!strcmp(argv[i], "--category") && i + 1 < argc) category = argv[++i];
+        else if (!strcmp(argv[i], "--default") && i + 1 < argc)  usual = argv[++i];
+        else if (!strcmp(argv[i], "--forget"))                 forget = 1;
+        else if (!strcmp(argv[i], "--leave"))                  leave = 1;
         else if (!strcmp(argv[i], "--index") && i + 1 < argc)  index = argv[++i];
         else if (!strcmp(argv[i], "--index-url") && i + 1 < argc) index_url = argv[++i];
         else if (!strcmp(argv[i], "--all-abi")) pkg_set_abi_show_all(1);
@@ -1508,7 +1639,10 @@ static int one(int argc, char **argv)
         else if (!strcmp(argv[i], "--about")) { printf("%s\n\n%s\n", VERSION, AROSPKG_ABOUT); return 0; }
         else if (!strcmp(argv[i], "--help-all")) { apkg_classic_usage_all(); apkg_classic_drawer_help(stdout); return 0; }
         else if (!strcmp(argv[i], "--help-testing")) { usage_testing(); return 0; }
-        else if (!strcmp(argv[i], "--help") || !strcmp(argv[i], "-h")) { apkg_classic_usage(); return 0; }
+        else if (!strcmp(argv[i], "--help") || !strcmp(argv[i], "-h")) {
+            if (cmd && !strcmp(cmd, "place")) place_usage(); else apkg_classic_usage();
+            return 0;
+        }
         else if (argv[i][0] == '-' && argv[i][1]) {
             printf("apkg: unknown option %s; see apkg --help\n", argv[i]);
             return 5;
@@ -1525,6 +1659,17 @@ static int one(int argc, char **argv)
     /* Once, before the first line this command prints. */
     pr_init(json, plain, color);
 
+    if (strcmp(cmd, "place") && (category || usual || forget || leave)) {
+        printf("apkg %s: --category, --default, --forget and --leave go with place; see apkg place --help\n", cmd);
+        return 5;
+    }
+    if (((view_to || remember) && strcmp(cmd, "install")) || (remember && !view_to)) {
+        printf("apkg %s: --to <dir> goes with install, and --remember with --to. Nothing was changed.\n", cmd);
+        return 5;
+    }
+    /* A drawer named with --root is where the user wants it. */
+    view_rules = !named_root;
+    if (!strcmp(cmd, "place")) return place_command(root, rest, nrest, category, usual, forget, leave, json);
     changing = !strcmp(cmd, "install") || !strcmp(cmd, "upgrade") || !strcmp(cmd, "remove") || !strcmp(cmd, "rollback");
     /* --all stands for every name, so it goes with no name and only where it
        means something. Checked before anything reads or changes the drawer. */
@@ -1689,6 +1834,7 @@ static int one(int argc, char **argv)
         cancel_noun = "Catalogue update";
         if (!json) pr_heading("Updating the package catalogue");
         st = refresh(c, root, index_url, json, &e);
+        if (st == PKG_OK) refresh_places(c, root);
         if (st == PKG_OK && !json) {
             pkg_entries es; int hidden = 0; pkg_err e2; char line[120];
             memset(&e2, 0, sizeof e2);
@@ -1799,6 +1945,11 @@ static int one(int argc, char **argv)
                     free(pl); pkg_close(c); return rc_dry;
                 }
                 if (!pl->ok) { pr_text(pl->why, 0); free(pl); pkg_close(c); return 10; }
+                {
+                    const char *why, *place = view_destination(c, &why);
+                    char l[PKG_MAXPATH + 200];
+                    if (place) { snprintf(l, sizeof l, "Into %s, %s.", place, why); pr_text(l, 0); }
+                }
                 if (pl->extra) print_plan(pl);
             }
             free(pl);
@@ -1861,6 +2012,11 @@ static int one(int argc, char **argv)
                 free(pl); pkg_close(c);
                 return st == PKG_OK ? 0 : 10;
             }
+            {
+                const char *why, *place = st == PKG_OK ? view_destination(c, &why) : NULL;
+                char l[PKG_MAXPATH + 200];
+                if (place) { snprintf(l, sizeof l, "Into %s, %s.", place, why); pr_text(l, 0); }
+            }
             if (st == PKG_OK && (pl->extra || pl->ops[0].kind == PKG_OP_MARK_EXPLICIT)) print_plan(pl);
             if (st == PKG_OK && pl->extra && !plan_confirmed()) { free(pl); pkg_close(c); return 5; }
             if (st == PKG_OK) {
@@ -1870,6 +2026,7 @@ static int one(int argc, char **argv)
                 if (pl->ops[0].kind != PKG_OP_MARK_EXPLICIT && !pl->extra) heading2("Installing", arg, v);
                 st = pkg_install_plan_run(c, index, pl, stop, &e);
                 pr_end_line();
+                if (st == PKG_OK && remember) (void)place_ruled("app", arg, view_to);
                 if (st == PKG_OK) {
                     for (i = 0; i < pl->nops; i++) {
                         const pkg_plan_op *o = &pl->ops[i];

@@ -73,6 +73,15 @@ pkg_status view_error(pkg_err *, apkg_status, apkg_error *, const char *subject,
  * The catalogue is then not read: checking its signatures is most of the
  * time such a command would take. */
 extern int view_installed_only;
+/* Set before a new installation is planned: the drawer the user named for it,
+ * or 1 for the user's rules (apkg_client_place_for). */
+extern const char *view_to;
+extern int view_rules;
+/* Where the plan made last installs, and what chose it; NULL: the main
+ * drawer, without a choice. */
+const char *view_destination(const pkg_ctx *, const char **why);
+/* The root of the i-th place that is here, NULL after the last. */
+const char *view_place(const pkg_ctx *, size_t i);
 /* Which source offers the build shown, "" when none does. */
 const char *view_source(const pkg_ctx *, const char *id);
 /* Who signed the installed copy: "verified" and the publisher, or how it
