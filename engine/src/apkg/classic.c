@@ -323,7 +323,14 @@ static int show_progress_lines = 0;  /* print the stages (rich or plain text) */
 static int stop_requested_late;      /* Ctrl-C arrived when it could no longer stop anything */
 static void cli_progress(void *u, const pkg_progress_ev *ev, int *cancel)
 {
+    static int looking = 0;
+    int silent;
     (void)u;
+    /* What an install needs is looked up in the source first. That is a
+       download without a size and a check of its own; the lines are for the
+       archive's. */
+    if (!strcmp(ev->phase, "download")) looking = !ev->total;
+    silent = looking && (!strcmp(ev->phase, "download") || !strcmp(ev->phase, "verify"));
     /* Ctrl-C asks the library to stop. It honours that only while nothing
        has been changed (the download, and right after verification); once a
        transaction exists the request is ignored and the operation finishes,
@@ -336,7 +343,7 @@ static void cli_progress(void *u, const pkg_progress_ev *ev, int *cancel)
     if (show_progress)
         printf("progress %s %s %lu/%lu cancel=%s\n", ev->id, ev->phase, ev->done, ev->total,
                ev->can_cancel ? "yes" : "no");
-    else if (show_progress_lines) pr_progress(ev->id, ev->phase, ev->done, ev->total);
+    else if (show_progress_lines && !silent) pr_progress(ev->id, ev->phase, ev->done, ev->total);
     /* Set regardless of can_cancel on purpose: the test is that the LIBRARY
        ignores it where it said it would, not that this caller is polite. */
     if (cancel_at && strcmp(ev->phase, cancel_at) == 0) *cancel = 1;

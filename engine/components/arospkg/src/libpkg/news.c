@@ -283,7 +283,9 @@ int news_compare(const char *old, size_t olen, const char *nw, size_t nlen,
                 mstr(a.json, a.t, a.ntok, a.r[k].el, "version", ov, sizeof ov);
                 plain(ov);
                 orev = js_long(a.json, a.t, js_member(a.json, a.t, a.ntok, a.r[k].el, "revision"), 0);
-                if (strcmp(ov, r.version) || orev != r.revision) {
+                /* The signed catalogue does not write a first revision, the
+                   index of 0.8 does (1.0 and 1.0-aros1): the same build. */
+                if (strcmp(ov, r.version) || (orev != r.revision && (orev > 1 || r.revision > 1))) {
                     snprintf(r.old_version, sizeof r.old_version, "%s", ov);
                     r.old_revision = orev;
                     if (push(out, &r)) goto oom;
