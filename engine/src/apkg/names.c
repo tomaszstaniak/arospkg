@@ -79,6 +79,36 @@ static int printable(const char *s) {
     return ak_text_path_valid(s, n);
 #endif
 }
+/* 0 for a name whose bytes beyond ASCII cannot be printed as they are. */
+int ak_path_printable(const char *path) {
+    for (const char *s = path; *s; s++)
+        if ((unsigned char)*s >= 0x80)
+            return printable(path);
+    return 1;
+}
+void ak_path_escape(const char *path, char *out, size_t size) {
+    size_t at = 0;
+    for (; *path && at + 5 <= size; path++) {
+        unsigned char c = (unsigned char)*path;
+        if (c < 32 || c > 126)
+            at += (size_t)snprintf(out + at, size - at, "\\x%02x", c);
+        else
+            out[at++] = (char)c;
+    }
+    out[at] = 0;
+}
+/* `path` in a line of text for people: as it is when that is safe to print,
+ * else with \xNN for the bytes that are not. */
+void ak_buf_shown(ak_buf *b, const char *path) {
+    if (printable(path)) {
+        ak_buf_add(b, "%s", path);
+        return;
+    }
+    for (; *path; path++) {
+        unsigned char c = (unsigned char)*path;
+        ak_buf_add(b, c < 32 || c > 126 ? "\\x%02x" : "%c", c);
+    }
+}
 /* NAME, or NAME [N\xe9ME] when it holds bytes outside printable ASCII. Cut
  * at the size of `out`, between bytes. */
 void ak_path_shown(const char *path, char *out, size_t size) {
@@ -258,7 +288,7 @@ int ak_descriptor_problem(const ak_json *j, char *out, size_t size) {
         for (size_t i = (size_t)list + 1; i < j->tokens[list].next && !found;
              i = j->tokens[i].next) {
             const char *why = NULL;
-            if (ak_string(j, ak_member(j, (int)i, "path"), path, AK_PATH)) {
+            if (ak_path_string(j, ak_member(j, (int)i, "path"), path, AK_PATH)) {
                 snprintf(out, size, "an entry of the file list has no readable path");
                 found = 1;
                 break;
@@ -298,7 +328,7 @@ apkg_status ak_volume_names(const apkg_ctx *c, const ak_json *j, int list,
     for (size_t i = (size_t)list + 1; i < j->tokens[list].next && !code;
          i = j->tokens[i].next) {
         const char *why;
-        if (ak_string(j, ak_member(j, (int)i, "path"), path, AK_PATH))
+        if (ak_path_string(j, ak_member(j, (int)i, "path"), path, AK_PATH))
             code = APKG_INVALID;
         else if ((why = ak_fat_problem(path))) {
             code = APKG_UNSUPPORTED;

@@ -39,7 +39,7 @@ static int cursor_load(cursor *c) {
     c->valid = 0;
     if (!c->j || c->at >= c->end)
         return 0;
-    if (ak_string(c->j,
+    if (ak_path_string(c->j,
                   c->strings ? (int)c->at
                              : ak_member(c->j, (int)c->at, "path"),
                   c->path, AK_PATH))
@@ -125,7 +125,7 @@ int ak_placement_valid(const ak_json *j, int token) {
         return 0;
     for (size_t i = (size_t)array + 1; i < j->tokens[array].next;
          i = j->tokens[i].next) {
-        if (ak_string(j, (int)i, path, sizeof path) || !ak_valid_path(path) ||
+        if (ak_path_string(j, (int)i, path, sizeof path) || !ak_valid_path(path) ||
             ak_system_path_reserved(path) ||
             (*previous && strcmp(previous, path) >= 0))
             return 0;
@@ -234,7 +234,7 @@ static apkg_status table_load(table *t, const ak_json *j, int array,
         code = APKG_NOMEM;
     for (size_t i = (size_t)array + 1; !code && i < j->tokens[array].next;
          i = j->tokens[i].next) {
-        if (ak_string(j, strings ? (int)i : ak_member(j, (int)i, "path"), path,
+        if (ak_path_string(j, strings ? (int)i : ak_member(j, (int)i, "path"), path,
                       AK_PATH))
             code = APKG_INVALID;
         else
@@ -285,7 +285,7 @@ static apkg_status foreign_load(table *t, ak_installed next, int self,
                  f = next.j->tokens[f].next) {
                 if (!pass)
                     n++;
-                else if (ak_string(next.j, ak_member(next.j, (int)f, "path"),
+                else if (ak_path_string(next.j, ak_member(next.j, (int)f, "path"),
                                    path, AK_PATH))
                     code = APKG_INVALID;
                 else
@@ -346,12 +346,14 @@ static apkg_status list_add(pathlist *list, const char *path) {
     return APKG_OK;
 }
 /* Ascending by exact path, as every reader of a record expects. Valid
- * payload paths hold no quote, backslash or control byte. */
+ * payload paths hold no quote, backslash or control character. */
 static void list_write(ak_buf *b, pathlist *list) {
     if (list->count > 1)
         qsort(list->paths, list->count, sizeof *list->paths, path_compare);
-    for (size_t i = 0; i < list->count; i++)
-        ak_buf_add(b, "%s\"%s\"", i ? "," : "", list->paths[i]);
+    for (size_t i = 0; i < list->count; i++) {
+        ak_buf_add(b, "%s", i ? "," : "");
+        ak_buf_path(b, list->paths[i]);
+    }
 }
 static apkg_status refuse(apkg_error **e, apkg_status code, const char *why,
                           const char *subject) {
@@ -669,7 +671,7 @@ static apkg_status coexist(ak_installed next, int entry, apkg_error **e) {
         return APKG_NOMEM;
     for (size_t f = (size_t)files + 1; f < j->tokens[files].next && !code;
          f = j->tokens[f].next) {
-        if (ak_string(j, ak_member(j, (int)f, "path"), top, AK_PATH)) {
+        if (ak_path_string(j, ak_member(j, (int)f, "path"), top, AK_PATH)) {
             code = APKG_INVALID;
             break;
         }
@@ -978,7 +980,7 @@ int ak_place_records_valid(const ak_json *j, int array) {
                 goto done;
             for (size_t p = (size_t)list + 1; p < j->tokens[list].next;
                  p = j->tokens[p].next) {
-                if (ak_string(j, (int)p, path, AK_PATH) ||
+                if (ak_path_string(j, (int)p, path, AK_PATH) ||
                     !ak_valid_path(path) || ak_system_path_reserved(path) ||
                     (*previous && strcmp(previous, path) >= 0))
                     goto done;
@@ -1102,7 +1104,7 @@ static apkg_status strings_load(strings *l, const ak_json *j, int record,
     }
     for (size_t i = (size_t)list + 1; i < j->tokens[list].next;
          i = j->tokens[i].next) {
-        if (ak_string(j, (int)i, path, AK_PATH) ||
+        if (ak_path_string(j, (int)i, path, AK_PATH) ||
             !(l->paths[l->count] = ak_copy(path, strlen(path)))) {
             free(path);
             strings_free(l);
@@ -1463,7 +1465,8 @@ static apkg_status place(apply *a, const char *relative, const char *sha,
             return APKG_OK;
         }
         if (!force && !(old_sha && !strcmp(actual, old_sha))) {
-            ak_buf_add(&a->kept, "%s\n", relative);
+            ak_buf_shown(&a->kept, relative);
+            ak_buf_add(&a->kept, "\n");
             a->bytes += size;
             return a->kept.bad ? (apkg_status)a->kept.bad : APKG_OK;
         }
@@ -2019,7 +2022,8 @@ apkg_status ak_place_format(const apkg_plan *p, ak_buf *b) {
                 goto done;
             }
             for (; paths->valid;) {
-                ak_buf_add(b, "%s %s", labels[k], paths->path);
+                ak_buf_add(b, "%s ", labels[k]);
+                ak_buf_shown(b, paths->path);
                 if (k >= 1 && k <= 3 && cursor_seek(files, paths->path) == 1) {
                     char sha[65], size[24], mode[24];
                     if (ak_string(&state,
@@ -2076,7 +2080,7 @@ apkg_status ak_place_verify(apkg_ctx *c, const ak_json *descriptor,
             code = APKG_CANCELLED;
             break;
         }
-        if (ak_string(descriptor, ak_member(descriptor, (int)f, "path"), path,
+        if (ak_path_string(descriptor, ak_member(descriptor, (int)f, "path"), path,
                       AK_PATH)) {
             code = APKG_INVALID;
             break;
@@ -2099,10 +2103,11 @@ apkg_status ak_place_verify(apkg_ctx *c, const ak_json *descriptor,
         else
             state = config && kind == LIVE_FILE ? 2 : 1;
         counts[state]++;
-        ak_buf_add(rows, "%s %s%s\n",
+        ak_buf_add(rows, "%s ",
                    (const char *const[]){"ok", "changed", "edited",
-                                         "missing"}[state],
-                   path, config ? " [configuration]" : "");
+                                         "missing"}[state]);
+        ak_buf_shown(rows, path);
+        ak_buf_add(rows, "%s\n", config ? " [configuration]" : "");
     }
     free(path);
     free(full);

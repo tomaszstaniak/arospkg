@@ -43,7 +43,7 @@ static apkg_status index_build(const ak_json *j, file_index *x) {
         return APKG_NOMEM;
     for (i = (size_t)a + 1; i < j->tokens[a].next; i = j->tokens[i].next) {
         char path[AK_PATH];
-        if (ak_string(j, ak_member(j, (int)i, "path"), path, sizeof path)) {
+        if (ak_path_string(j, ak_member(j, (int)i, "path"), path, sizeof path)) {
             index_free(x);
             return APKG_INVALID;
         }
@@ -182,7 +182,7 @@ static apkg_status desired(const char *observed, const ak_json *old,
              i = j->tokens[i].next) {
             char path[AK_PATH];
             int o, l, n, keep = 0;
-            if (ak_string(j, ak_member(j, (int)i, "path"), path, sizeof path)) {
+            if (ak_path_string(j, ak_member(j, (int)i, "path"), path, sizeof path)) {
                 code = APKG_INVALID;
                 goto done;
             }
@@ -260,7 +260,7 @@ static apkg_status desired(const char *observed, const ak_json *old,
                 if (!ak_equal(&live, ak_member(&live, (int)i, "type"),
                               "directory"))
                     continue;
-                ak_string(&live, ak_member(&live, (int)i, "path"), path,
+                ak_path_string(&live, ak_member(&live, (int)i, "path"), path,
                           sizeof path);
                 size_t at = rows_lower(rows, selected, path);
                 int present = at < selected && !strcmp(rows[at].path, path);
@@ -366,9 +366,9 @@ static apkg_status desired(const char *observed, const ak_json *old,
                 ak_string(j, mt, dm, sizeof dm);
             if (plain)
                 snprintf(dm, sizeof dm, "%d", AK_PLAIN_MODE);
-            ak_buf_add(
-                &b, "\"mode\":\"%s\",\"path\":\"%s\",\"type\":\"directory\"}",
-                dm, rows[i].path);
+            ak_buf_add(&b, "\"mode\":\"%s\",\"path\":", dm);
+            ak_buf_path(&b, rows[i].path);
+            ak_buf_add(&b, ",\"type\":\"directory\"}");
         } else {
             /* Configuration policy belongs to signed metadata, not observed
              * bytes. */
@@ -385,18 +385,16 @@ static apkg_status desired(const char *observed, const ak_json *old,
                     code = APKG_NOMEM;
                     goto done;
                 }
-                ak_buf_add(
-                    &b,
-                    "\"data\":%s,\"mode\":\"%s\",\"path\":\"%s\",\"sha256\":"
-                    "\"%s\",\"size\":\"%s\",\"type\":\"file\"}",
-                    bytes, fm, rows[i].path, sha, sz);
+                ak_buf_add(&b, "\"data\":%s,\"mode\":\"%s\",\"path\":", bytes,
+                           fm);
                 free(bytes);
             } else
-                ak_buf_add(
-                    &b,
-                    "\"blob\":\"%s\",\"mode\":\"%s\",\"path\":\"%s\","
-                    "\"sha256\":\"%s\",\"size\":\"%s\",\"type\":\"file\"}",
-                    sha, fm, rows[i].path, sha, sz);
+                ak_buf_add(&b, "\"blob\":\"%s\",\"mode\":\"%s\",\"path\":", sha,
+                           fm);
+            ak_buf_path(&b, rows[i].path);
+            ak_buf_add(&b,
+                       ",\"sha256\":\"%s\",\"size\":\"%s\",\"type\":\"file\"}",
+                       sha, sz);
         }
     }
     ak_buf_add(&b, "],\"mode\":\"%s\"}", mode);
@@ -449,7 +447,7 @@ apkg_status ak_verified_entry(apkg_ctx *c, const char *entry,
             code = APKG_NOMEM;
     }
     int from = ak_member(&j, ak_member(&j, 0, "placement"), "drawer");
-    if (!code && from >= 0 && ak_string(&j, from, drawer, sizeof drawer))
+    if (!code && from >= 0 && ak_path_string(&j, from, drawer, sizeof drawer))
         code = APKG_INVALID;
     ak_json_free(&j);
     if (!code) {

@@ -10,7 +10,7 @@ static int file_at(const ak_json *j, const char *path) {
     if (a < 0)
         return -1;
     for (size_t i = a + 1; i < j->tokens[a].next; i = j->tokens[i].next)
-        if (ak_equal(j, ak_member(j, i, "path"), path))
+        if (ak_path_equal(j, ak_member(j, i, "path"), path))
             return (int)i;
     return -1;
 }
@@ -19,7 +19,7 @@ static int paths_valid(const ak_json *j, int a) {
     if (a < 0 || j->tokens[a].type != '[')
         return 0;
     for (size_t i = a + 1; i < j->tokens[a].next; i = j->tokens[i].next) {
-        if (ak_string(j, i, path, sizeof path) || !ak_valid_path(path) ||
+        if (ak_path_string(j, i, path, sizeof path) || !ak_valid_path(path) ||
             (*last && strcmp(last, path) >= 0))
             return 0;
         strcpy(last, path);
@@ -58,7 +58,7 @@ static int spec_valid(const ak_json *j, const ak_json *desc) {
     for (size_t i = a + 1; i < j->tokens[a].next; i = j->tokens[i].next) {
         if (!ak_fields(j, i, (const char *const[]){"path", "sha256", "size"},
                        3) ||
-            ak_string(j, ak_member(j, i, "path"), path, sizeof path) ||
+            ak_path_string(j, ak_member(j, i, "path"), path, sizeof path) ||
             !ak_valid_path(path) || (*last && strcmp(last, path) >= 0) ||
             ak_string(j, ak_member(j, i, "sha256"), hash, sizeof hash) ||
             ak_hex(hash, digest, 32) ||
@@ -99,7 +99,7 @@ int ak_adoption_protected(const ak_json *j, const char *path) {
         if (a < 0)
             continue;
         for (size_t i = a + 1; i < j->tokens[a].next; i = j->tokens[i].next)
-            if (ak_equal(j, i, path))
+            if (ak_path_equal(j, i, path))
                 return 1;
     }
     return 0;
@@ -112,8 +112,11 @@ void ak_entry_write(ak_buf *b, const apkg_package *p, const char *reason,
         ak_buf_add(b, "\"adoption\":%s,", adoption);
     ak_buf_add(b, "\"descriptor\":%s,", p->raw);
     char drawer[AK_PATH];
-    if (ak_drawer_kept(old, p, drawer))
-        ak_buf_add(b, "\"placement\":{\"drawer\":\"%s\"},", drawer);
+    if (ak_drawer_kept(old, p, drawer)) {
+        ak_buf_add(b, "\"placement\":{\"drawer\":");
+        ak_buf_path(b, drawer);
+        ak_buf_add(b, "},");
+    }
     ak_buf_add(b, "\"reason\":\"%s\",\"signature\":%s}", reason,
                p->signature);
 }
@@ -148,7 +151,7 @@ static int path_index_make(path_index *x, const ak_json *j, int array) {
         return -1;
     for (i = (size_t)array + 1; i < j->tokens[array].next;
          i = j->tokens[i].next) {
-        ak_string(j, ak_member(j, (int)i, "path"), path, sizeof path);
+        ak_path_string(j, ak_member(j, (int)i, "path"), path, sizeof path);
         if (!(x->rows[x->count].path = ak_copy(path, strlen(path)))) {
             path_index_free(x);
             return -1;
@@ -248,7 +251,7 @@ static apkg_status prepare_adoption(apkg_ctx *c, const apkg_snapshot *s,
         ak_buf_add(&list, "[");
         for (size_t i = a + 1; i < live.tokens[a].next;
              i = live.tokens[i].next) {
-            ak_string(&live, ak_member(&live, i, "path"), path, sizeof path);
+            ak_path_string(&live, ak_member(&live, i, "path"), path, sizeof path);
             int owned = path_index_token(&owns, path) >= 0, edited = 0;
             /* A drawer that holds files of the package is the package's. */
             if (!owned && !pass &&
@@ -277,8 +280,10 @@ static apkg_status prepare_adoption(apkg_ctx *c, const apkg_snapshot *s,
                      !ak_equal(&live, ak_member(&live, i, "mode"), mode)) ||
                     !equal;
             }
-            if ((!pass && !owned) || (pass && owned && edited))
-                ak_buf_add(&list, "%s\"%s\"", list.size > 1 ? "," : "", path);
+            if ((!pass && !owned) || (pass && owned && edited)) {
+                ak_buf_add(&list, "%s", list.size > 1 ? "," : "");
+                ak_buf_path(&list, path);
+            }
         }
         ak_buf_add(&list, "]");
         if (list.bad) {

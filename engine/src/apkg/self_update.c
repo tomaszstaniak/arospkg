@@ -69,7 +69,7 @@ static int file_sha(apkg_bytes descriptor, const char *path, char sha[65]) {
     if (files >= 0 && j.tokens[files].type == '[')
         for (size_t i = (size_t)files + 1; i < j.tokens[files].next;
              i = j.tokens[i].next)
-            if (ak_equal(&j, ak_member(&j, (int)i, "path"), path)) {
+            if (ak_path_equal(&j, ak_member(&j, (int)i, "path"), path)) {
                 if (ak_equal(&j, ak_member(&j, (int)i, "type"), "file") &&
                     !ak_string(&j, ak_member(&j, (int)i, "sha256"), sha, 65))
                     found = 0;

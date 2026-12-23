@@ -126,7 +126,7 @@ apkg_status ak_make_plan(apkg_ctx *c, const apkg_snapshot *s,
         for (i = (size_t)arr + 1; i < j.tokens[arr].next;
              i = j.tokens[i].next) {
             char path[AK_PATH], *dest;
-            ak_string(&j, ak_member(&j, (int)i, "path"), path, sizeof path);
+            ak_path_string(&j, ak_member(&j, (int)i, "path"), path, sizeof path);
             dest = malloc(strlen(name) + strlen(path) + 2);
             if (!dest) {
                 ak_json_free(&j);
@@ -238,7 +238,7 @@ static apkg_status system_top_taken(const char *record, const char *name) {
     if (ak_equal(&j, ak_member(&j, body, "kind"), "system") && files >= 0)
         for (size_t f = (size_t)files + 1; f < j.tokens[files].next && !code;
              f = j.tokens[f].next) {
-            if (ak_string(&j, ak_member(&j, (int)f, "path"), path, sizeof path))
+            if (ak_path_string(&j, ak_member(&j, (int)f, "path"), path, sizeof path))
                 code = APKG_INVALID;
             else if (!strchr(path, '/') && !ak_fold_compare(path, name))
                 code = APKG_CONFLICT;

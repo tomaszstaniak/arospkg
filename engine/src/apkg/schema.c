@@ -225,7 +225,7 @@ static int path_set(const ak_json *j, int arr, char *out, size_t size) {
     for (i = (size_t)arr + 1; i < j->tokens[arr].next; i = j->tokens[i].next) {
         char path[AK_PATH];
         size_t x;
-        if (ak_string(j, ak_member(j, (int)i, "path"), path, sizeof path))
+        if (ak_path_string(j, ak_member(j, (int)i, "path"), path, sizeof path))
             goto done;
         original[k] = ak_copy(path, strlen(path));
         folded[k] = ak_copy(path, strlen(path));
@@ -340,7 +340,7 @@ int ak_descriptor(const ak_json *j) {
         apkg_digest hash;
         char hex[65];
         uint64_t mode;
-        if (ak_string(j, ak_member(j, (int)i, "path"), s, sizeof s) ||
+        if (ak_path_string(j, ak_member(j, (int)i, "path"), s, sizeof s) ||
             !ak_valid_path(s) || (*previous && strcmp(previous, s) >= 0) ||
             (system && ak_system_path_reserved(s)))
             return 0;

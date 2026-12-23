@@ -125,7 +125,7 @@ apkg_status ak_source_inventory(const char *base, char **out,
     for (size_t i = (size_t)arr + 1; i < tree.tokens[arr].next;
          i = tree.tokens[i].next) {
         char path[AK_PATH];
-        ak_string(&tree, ak_member(&tree, (int)i, "path"), path, sizeof path);
+        ak_path_string(&tree, ak_member(&tree, (int)i, "path"), path, sizeof path);
         if (control_path(path))
             count++;
     }
@@ -139,7 +139,7 @@ apkg_status ak_source_inventory(const char *base, char **out,
         char path[AK_PATH], full[AK_PATH];
         unsigned char *bytes = NULL;
         size_t size = 0;
-        ak_string(&tree, ak_member(&tree, (int)i, "path"), path, sizeof path);
+        ak_path_string(&tree, ak_member(&tree, (int)i, "path"), path, sizeof path);
         if (!control_path(path))
             continue;
         if (!ak_equal(&tree, ak_member(&tree, (int)i, "type"), "file") ||
@@ -226,14 +226,14 @@ apkg_status ak_source_inventory(const char *base, char **out,
     for (size_t i = (size_t)arr + 1; i < tree.tokens[arr].next;
          i = tree.tokens[i].next) {
         char path[AK_PATH], sha[65], size[24];
-        ak_string(&tree, ak_member(&tree, (int)i, "path"), path, sizeof path);
+        ak_path_string(&tree, ak_member(&tree, (int)i, "path"), path, sizeof path);
         if (!control_path(path))
             continue;
         ak_string(&tree, ak_member(&tree, (int)i, "sha256"), sha, sizeof sha);
         ak_string(&tree, ak_member(&tree, (int)i, "size"), size, sizeof size);
-        ak_buf_add(&result,
-                   "%s{\"path\":\"%s\",\"sha256\":\"%s\",\"size\":\"%s\"}",
-                   control_count++ ? "," : "", path, sha, size);
+        ak_buf_add(&result, "%s{\"path\":", control_count++ ? "," : "");
+        ak_buf_path(&result, path);
+        ak_buf_add(&result, ",\"sha256\":\"%s\",\"size\":\"%s\"}", sha, size);
     }
     ak_buf_add(&result, "],\"files\":[");
     size_t emitted = 0;
@@ -241,7 +241,7 @@ apkg_status ak_source_inventory(const char *base, char **out,
          i = tree.tokens[i].next) {
         char path[AK_PATH], parent[AK_PATH];
         char *attributes = NULL;
-        ak_string(&tree, ak_member(&tree, (int)i, "path"), path, sizeof path);
+        ak_path_string(&tree, ak_member(&tree, (int)i, "path"), path, sizeof path);
         if (control_path(path))
             continue;
         strcpy(parent, path);

@@ -1722,7 +1722,7 @@ static apkg_status register_row(mg *m, const char *root, const char *target,
     ak_buf_add(&e, "{\"body\":{\"baseline\":[");
     for (size_t i = 0; i < p.nfiles; i++) {
         ak_buf_add(&e, "%s{\"path\":", i ? "," : "");
-        text(&e, p.files[i].path);
+        ak_buf_path(&e, p.files[i].path);
         ak_buf_add(&e, ",\"sha256\":\"%s\",\"size\":\"%" PRIu64 "\"}",
                    p.files[i].sha, p.files[i].size);
     }
@@ -1774,7 +1774,7 @@ static apkg_status register_row(mg *m, const char *root, const char *target,
         if (!folder)
             ak_buf_add(&d, "\"blob\":\"%s\",", paths[i].sha);
         ak_buf_add(&d, "\"mode\":\"%u\",\"path\":", mode);
-        text(&d, paths[i].path);
+        ak_buf_path(&d, paths[i].path);
         if (folder)
             ak_buf_add(&d, ",\"type\":\"directory\"}");
         else
@@ -2005,7 +2005,7 @@ static apkg_status mv_descriptor(const char *root, const char *name,
     for (size_t i = files + 1; files >= 0 && i < j->tokens[files].next;
          i = j->tokens[i].next) {
         char path[AK_PATH], *slash;
-        if (ak_string(j, ak_member(j, i, "path"), path, sizeof path))
+        if (ak_path_string(j, ak_member(j, i, "path"), path, sizeof path))
             continue;
         slash = strchr(path, '/');
         if (!slash)
@@ -2027,7 +2027,7 @@ static int mv_delivered(const ak_json *j, const char *path, int *config) {
     char own[AK_PATH];
     for (size_t i = files + 1; files >= 0 && i < j->tokens[files].next;
          i = j->tokens[i].next)
-        if (!ak_string(j, ak_member(j, i, "path"), own, sizeof own) &&
+        if (!ak_path_string(j, ak_member(j, i, "path"), own, sizeof own) &&
             !fold_compare(own, path)) {
             *config = ak_member(j, i, "config") >= 0;
             return 1;

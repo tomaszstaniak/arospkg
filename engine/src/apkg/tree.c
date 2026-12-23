@@ -198,10 +198,10 @@ static int scan_in(const char *base, const char *rel, ak_buf *out,
         }
         const char *meta = prefix.data ? prefix.data : "";
         if (S_ISDIR(st.st_mode)) {
-            ak_buf_add(
-                out,
-                "%s{%s\"mode\":\"%u\",\"path\":\"%s\",\"type\":\"directory\"}",
-                out->size ? "," : "", meta, mode, sub);
+            ak_buf_add(out, "%s{%s\"mode\":\"%u\",\"path\":",
+                       out->size ? "," : "", meta, mode);
+            ak_buf_path(out, sub);
+            ak_buf_add(out, ",\"type\":\"directory\"}");
             bad = scan(base, sub, out, depth + 1, names_memory, plain);
         } else if (S_ISREG(st.st_mode) && st.st_nlink == 1) {
             uint64_t len = 0;
@@ -214,11 +214,13 @@ static int scan_in(const char *base, const char *rel, ak_buf *out,
                 break;
             }
             ak_buf_add(out,
-                       "%s{%s\"blob\":\"%s\",\"mode\":\"%u\",\"path\":\"%s\","
-                       "\"sha256\":\"%s\",\"size\":\"%" PRIu64
+                       "%s{%s\"blob\":\"%s\",\"mode\":\"%u\",\"path\":",
+                       out->size ? "," : "", meta, sha, mode);
+            ak_buf_path(out, sub);
+            ak_buf_add(out,
+                       ",\"sha256\":\"%s\",\"size\":\"%" PRIu64
                        "\",\"type\":\"file\"}",
-                       out->size ? "," : "", meta, sha,
-                       mode, sub, sha, len);
+                       sha, len);
 
         } else
             bad = APKG_UNSUPPORTED;
@@ -310,7 +312,7 @@ static apkg_status tree_read(const char *base, size_t max, char **out,
     }
     for (i = 1; i < j.tokens[0].next; i = j.tokens[i].next) {
         char path[AK_PATH];
-        if (ak_string(&j, ak_member(&j, (int)i, "path"), path, sizeof path)) {
+        if (ak_path_string(&j, ak_member(&j, (int)i, "path"), path, sizeof path)) {
             code = APKG_INVALID;
             goto done;
         }
@@ -386,11 +388,12 @@ apkg_status ak_tree_entry(const char *path, const char *name, char **out) {
     if (attributes)
         ak_buf_add(&b, "\"amiga\":%s,", attributes);
     free(attributes);
-    if (S_ISDIR(st.st_mode))
-        ak_buf_add(&b,
-                   "\"mode\":\"%u\",\"path\":\"%s\",\"type\":\"directory\"}",
-                   (unsigned)(st.st_mode & 0777), name);
-    else {
+    if (S_ISDIR(st.st_mode)) {
+        ak_buf_add(&b, "\"mode\":\"%u\",\"path\":",
+                   (unsigned)(st.st_mode & 0777));
+        ak_buf_path(&b, name);
+        ak_buf_add(&b, ",\"type\":\"directory\"}");
+    } else {
         uint64_t size;
         char sha[65];
         unsigned char head[64];
@@ -401,9 +404,13 @@ apkg_status ak_tree_entry(const char *path, const char *name, char **out) {
             return code;
         }
         ak_buf_add(&b,
-                   "\"blob\":\"%s\",\"mode\":\"%u\",\"path\":\"%s\",\"sha256\":"
-                   "\"%s\",\"size\":\"%" PRIu64 "\",\"type\":\"file\"}",
-                   sha, (unsigned)(st.st_mode & 0777), name, sha, size);
+                   "\"blob\":\"%s\",\"mode\":\"%u\",\"path\":", sha,
+                   (unsigned)(st.st_mode & 0777));
+        ak_buf_path(&b, name);
+        ak_buf_add(&b,
+                   ",\"sha256\":\"%s\",\"size\":\"%" PRIu64
+                   "\",\"type\":\"file\"}",
+                   sha, size);
     }
     code = (apkg_status)b.bad;
     if (code)
@@ -418,7 +425,7 @@ int ak_tree_find(const ak_json *j, const char *path) {
     if (arr < 0)
         return -1;
     for (i = (size_t)arr + 1; i < j->tokens[arr].next; i = j->tokens[i].next)
-        if (ak_equal(j, ak_member(j, (int)i, "path"), path))
+        if (ak_path_equal(j, ak_member(j, (int)i, "path"), path))
             return (int)i;
     return -1;
 }
@@ -469,7 +476,7 @@ apkg_status ak_tree_normalize(const char *raw, char **out) {
     ak_buf_add(&b, "\"files\":[");
     for (i = (size_t)arr + 1; i < j.tokens[arr].next; i = j.tokens[i].next) {
         char path[AK_PATH], fm[24], sha[65], size[24];
-        if (ak_string(&j, ak_member(&j, (int)i, "path"), path, sizeof path) ||
+        if (ak_path_string(&j, ak_member(&j, (int)i, "path"), path, sizeof path) ||
             !ak_valid_path(path) ||
             ak_string(&j, ak_member(&j, (int)i, "mode"), fm, sizeof fm)) {
             code = APKG_INVALID;
@@ -513,11 +520,11 @@ apkg_status ak_tree_normalize(const char *raw, char **out) {
         if (attributes)
             ak_buf_add(&b, "\"amiga\":%s,", attributes);
         free(attributes);
-        if (ak_equal(&j, ak_member(&j, (int)i, "type"), "directory"))
-            ak_buf_add(
-                &b, "\"mode\":\"%s\",\"path\":\"%s\",\"type\":\"directory\"}",
-                fm, path);
-        else {
+        if (ak_equal(&j, ak_member(&j, (int)i, "type"), "directory")) {
+            ak_buf_add(&b, "\"mode\":\"%s\",\"path\":", fm);
+            ak_buf_path(&b, path);
+            ak_buf_add(&b, ",\"type\":\"directory\"}");
+        } else {
             if (ak_string(&j, ak_member(&j, (int)i, "sha256"), sha,
                           sizeof sha) ||
                 ak_string(&j, ak_member(&j, (int)i, "size"), size,
@@ -570,9 +577,11 @@ apkg_status ak_tree_normalize(const char *raw, char **out) {
                 }
             }
             ak_buf_add(&b,
-                       "\"blob\":\"%s\",\"mode\":\"%s\",\"path\":\"%s\","
-                       "\"sha256\":\"%s\",\"size\":\"%s\",\"type\":\"file\"}",
-                       sha, fm, path, sha, size);
+                       "\"blob\":\"%s\",\"mode\":\"%s\",\"path\":", sha, fm);
+            ak_buf_path(&b, path);
+            ak_buf_add(&b,
+                       ",\"sha256\":\"%s\",\"size\":\"%s\",\"type\":\"file\"}",
+                       sha, size);
         }
     }
     ak_buf_add(&b, "],\"mode\":\"%s\"}", mode);

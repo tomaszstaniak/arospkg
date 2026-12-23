@@ -591,7 +591,7 @@ apkg_status ak_changes_format(const apkg_plan *p, char **out) {
             for (k = (size_t)files + 1; k < j->tokens[files].next;
                  k = j->tokens[k].next) {
                 char path[AK_PATH], sha[65], mode[24], size[24];
-                ak_string(j, ak_member(j, (int)k, "path"), path, sizeof path);
+                ak_path_string(j, ak_member(j, (int)k, "path"), path, sizeof path);
                 int other = ak_tree_find(passes ? &next : &before, path);
                 if (passes && other >= 0)
                     continue;
@@ -608,7 +608,8 @@ apkg_status ak_changes_format(const apkg_plan *p, char **out) {
                                 before.text + before.tokens[other].start, len))
                         effect = "Preserve";
                 }
-                ak_buf_add(&b, "%s %s/%s", effect, name, path);
+                ak_buf_add(&b, "%s %s/", effect, name);
+                ak_buf_shown(&b, path);
                 if (ak_equal(j, ak_member(j, (int)k, "type"), "file")) {
                     ak_string(j, ak_member(j, (int)k, "sha256"), sha,
                               sizeof sha);
@@ -760,7 +761,7 @@ static apkg_status launch_folder(const apkg_snapshot *snapshot,
         if (!ak_equal(&descriptor, ak_member(&descriptor, (int)i, "type"),
                        "file"))
             continue;
-        if (ak_string(&descriptor, ak_member(&descriptor, (int)i, "path"),
+        if (ak_path_string(&descriptor, ak_member(&descriptor, (int)i, "path"),
                        path, sizeof path)) {
             code = APKG_LIMIT;
             goto done;
