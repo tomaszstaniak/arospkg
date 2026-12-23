@@ -54,6 +54,41 @@ static int publication_valid(const ak_json *j, int entry, int body) {
             node_text(j, published).data, 10) > 0) return 0;
     return 1;
 }
+/* The first package of a channel whose descriptor is refused, and why: one of
+ * them refuses the channel. For messages only. */
+int ak_channel_problem(const ak_json *j, char *out, size_t size) {
+    int entries = ak_member(j, ak_member(j, 0, "body"), "entries");
+    if (entries < 0 || j->tokens[entries].type != '[')
+        return 0;
+    for (size_t i = (size_t)entries + 1; i < j->tokens[entries].next;
+         i = j->tokens[i].next) {
+        int descriptor = ak_member(j, (int)i, "descriptor");
+        ak_json package = {0};
+        char name[256] = "?";
+        size_t n;
+        int refused;
+        if (descriptor < 0)
+            continue;
+        apkg_bytes d = node_bytes(j, descriptor);
+        if (ak_json_parse(d.data, d.size, &package))
+            return 0;
+        refused = !ak_descriptor(&package);
+        if (refused) {
+            ak_string(&package,
+                      ak_member(&package, ak_member(&package, 0, "body"), "name"),
+                      name, sizeof name);
+            n = (size_t)snprintf(out, size, "package %s: ",
+                                 ak_valid_name(name) ? name : "?");
+            if (!ak_descriptor_problem(&package, out + n, size - n))
+                snprintf(out + n, size - n, "its description is not one this "
+                                            "apkg can read");
+        }
+        ak_json_free(&package);
+        if (refused)
+            return 1;
+    }
+    return 0;
+}
 apkg_status ak_channel_validate(const ak_json *j) {
     int body, entries;
     uint64_t number;
@@ -266,8 +301,15 @@ static apkg_status channel_read(apkg_ctx *c, const apkg_snapshot *captured,
         goto done;
     }
     code = ak_channel_validate(&channel->json);
-    if (code)
+    if (code) {
+        char *text = error && !*error && code != APKG_NOMEM
+                         ? malloc(3 * (size_t)AK_PATH)
+                         : NULL;
+        if (text && ak_channel_problem(&channel->json, text, 3 * (size_t)AK_PATH))
+            ak_fail(error, code, "signed channel refused", text);
+        free(text);
         goto done;
+    }
     ak_u64(&channel->json, ak_member(&channel->json, body, "sequence"),
            &channel->view.sequence);
     if (channel->view.sequence < floor) {

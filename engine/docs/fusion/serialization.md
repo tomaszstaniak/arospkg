@@ -31,6 +31,33 @@ numbers. IDs are 32 lowercase hex characters for 128-bit values; SHA-256 is
 object `{ "encoding": "hex", "value": "..." }`, lowercase even-length hex.
 Display text cannot be substituted for raw path bytes during placement.
 
+### Payload paths
+
+A path is a sequence of bytes, because AROS file systems keep names as bytes.
+The canonical form of one that is UTF-8 is a string; of any other, a name in
+one of the 8-bit character sets AROS users have, it is
+`{"encoding":"hex","value":"<lowercase hex>"}` for the whole path. Every path
+has one form: the hex form of bytes that are UTF-8 is refused. The object does
+not say which character set is meant, and a client does not guess: it writes
+the bytes. No reader or writer
+converts, normalizes or guesses a character set: `é` as one code point and as
+`e` with a combining accent are two names, as they are on an AROS volume.
+
+A path is relative, has at most 4,095 bytes and 32 components, no empty, `.`
+or `..` component, no `:`, `\` or `"`, and no control character (U+0000-U+001F,
+U+007F-U+009F; in the hex form the bytes 0x00-0x1F and 0x7F-0x9F). Lists are ordered by the bytes of the path. Two paths of one
+list must differ after AROS folds case: A-Z with a-z, and the bytes 0xC0-0xDE
+with 0xE0-0xFE except 0xD7 (utility.library's `ToLower`).
+
+A client refuses, before it plans a change, a path the volume cannot hold as
+it is, and names it: on AROS's FAT a space at the start, a space or dot at the
+end, or one of `* < > ? |` in a component; on AROS's SFS a component longer
+than 100 bytes, which SFS cuts without an error, on another AROS volume one
+longer than 107; on macOS bytes that are not UTF-8.
+
+Clients up to 1.0.0-r3 accept printable ASCII paths only. They refuse a
+descriptor with any other path, and refuse a whole channel that lists one.
+
 All common object envelopes have exactly these required fields:
 `format` (string `apkg-json-1`), `type` (object family), `schema` (decimal string
 `1`), `requires` (sorted unique feature-id strings), and `body` (object).

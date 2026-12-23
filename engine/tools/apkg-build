@@ -46,7 +46,25 @@ def run(engine,*args):
  if done.returncode:raise Refusal((done.stderr+done.stdout).strip() or f'engine status {done.returncode}')
  return done.stdout
 
-def inventory(engine,path):return json.loads(run(engine,'source-inventory',path))
+# A path in the signed objects is text when its bytes are UTF-8, otherwise
+# {"encoding":"hex","value":...} (docs/fusion/serialization.md). In this
+# program every path is Python's name of the file, which keeps any byte.
+def from_wire(path):return path if isinstance(path,str) else os.fsdecode(bytes.fromhex(path['value']))
+def to_wire(path):
+ raw=os.fsencode(path)
+ try:return raw.decode('utf-8')
+ except UnicodeDecodeError:return dict(encoding='hex',value=raw.hex())
+def config_path(entry):
+ if isinstance(entry,str):return entry
+ if isinstance(entry,dict) and set(entry)=={'encoding','value'} and entry['encoding']=='hex' and isinstance(entry['value'],str) and re.fullmatch('(?:[0-9a-f]{2})+',entry['value']):
+  path=from_wire(entry)
+  if to_wire(path)==entry:return path
+ raise Refusal('config must be a list of unique relative file paths; one that is not UTF-8 is { encoding = "hex", value = "..." }')
+
+def inventory(engine,path):
+ found=json.loads(run(engine,'source-inventory',path))
+ for entry in found['files']:entry['path']=from_wire(entry['path'])
+ return found
 def selected_entry(engine,path):return json.loads(run(engine,'source-entry',path))
 def physical_record(record):
  return {key:value for key,value in record.items() if key!='amiga'}
@@ -147,7 +165,9 @@ def build(args):
   regular(source.parent/icon)
   selected[icon]=selected_entry(args.engine,source.parent/icon)
  configs=m.get('config',[])
- if not isinstance(configs,list) or any(not isinstance(p,str) for p in configs) or len(set(configs))!=len(configs):raise Refusal('config must be a list of unique relative file paths')
+ if not isinstance(configs,list):raise Refusal('config must be a list of unique relative file paths')
+ configs=[config_path(p) for p in configs]
+ if len(set(configs))!=len(configs):raise Refusal('config must be a list of unique relative file paths')
  with tempfile.TemporaryDirectory(prefix='apkg-build-') as temporary:
   temp=Path(temporary);payload=temp/'payload';payload.mkdir(mode=0o700);drawer=payload/source.name
   shutil.copytree(source,drawer,symlinks=True)
@@ -239,6 +259,9 @@ def write_archive(args,m,files,objects,target,key,output,temp):
     item=requirement(*parsed)
    relations[family].append(item)
   relations[family].sort(key=lambda r:(r['authority'],r['name']))
+ files=[dict(entry,path=to_wire(entry['path'])) for entry in files]
+ other=[os.fsencode(entry['path']) if isinstance(entry['path'],str) else bytes.fromhex(entry['path']['value']) for entry in files if not isinstance(entry['path'],str) or not entry['path'].isascii()]
+ if other:print(f'note: {len(other)} names are not plain ASCII, the first is {other[0]!r}: this package needs apkg 1.1 or later',file=sys.stderr)
  body=dict(authority=args.authority,files=files,kind={'app':'application','tool':'tool','data':'data','system':'system'}[m['kind']],name=m['id'],relations=relations,revision=str(m.get('revision',1)),target=target,version=m['version'])
  system=system_requirements(m.get('requires_system',[]))
  if system:body['requires_system']=system

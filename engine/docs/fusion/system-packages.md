@@ -549,7 +549,7 @@ the old spelling is left in place, unowned.
 | Tokens of one canonical object | 1,048,576, and no more than half of `max_memory_bytes` holds at 16 bytes each: `APKG_LIMIT` beyond |
 | Channel snapshot (`channel.json`) | the context's object limit, 16 MiB by default; it embeds the full descriptor of every retained build, about 250 bytes and 13 tokens per listed file |
 | Payload of one package | 2,147,483,647 bytes (PKG/1) |
-| Path | 4,095 bytes, 32 components, printable ASCII |
+| Path | 4,095 bytes, 32 components, [payload path](serialization.md#payload-paths) |
 
 Planning, execution and verification index the lists by folded path once and
 look paths up in the index: no step is quadratic in the number of files. The

@@ -1109,6 +1109,16 @@ static int files_of(const char *text, const char *list, inv_ent **out, int *n) {
         if (*type && strcmp(type, "file"))
             continue;
         member(text, t, nt, el, "path", f->rel, sizeof f->rel);
+        int name = js_member(text, t, nt, el, "path");
+        if (!f->rel[0] && name >= 0 && t[name].type == JS_OBJ) {
+            /* Bytes that are not UTF-8 (names.c). */
+            char hex[2 * sizeof f->rel];
+            member(text, t, nt, name, "value", hex, sizeof hex);
+            size_t bytes = strlen(hex) / 2;
+            if (bytes >= sizeof f->rel || ak_hex(hex, (unsigned char *)f->rel, bytes))
+                bytes = 0;
+            f->rel[bytes] = 0;
+        }
         member(text, t, nt, el, "sha256", f->sha, sizeof f->sha);
         /* The engine writes numbers as strings. */
         member(text, t, nt, el, "size", size, sizeof size);

@@ -33,7 +33,7 @@ int ak_drawer_only(const ak_json *descriptor, char out[AK_PATH]) {
         return 0;
     for (size_t i = (size_t)list + 1; i < descriptor->tokens[list].next;
          i = descriptor->tokens[i].next) {
-        if (ak_string(descriptor, ak_member(descriptor, (int)i, "path"), path,
+        if (ak_path_string(descriptor, ak_member(descriptor, (int)i, "path"), path,
                       sizeof path))
             return 0;
         char *slash = strchr(path, '/');
@@ -66,7 +66,7 @@ static int has_drawer(const ak_json *j, const char *name) {
         return 0;
     for (size_t i = (size_t)list + 1; i < j->tokens[list].next;
          i = j->tokens[i].next)
-        if (!ak_string(j, ak_member(j, (int)i, "path"), path, sizeof path) &&
+        if (!ak_path_string(j, ak_member(j, (int)i, "path"), path, sizeof path) &&
             !strncmp(path, name, n) &&
             (path[n] == '/' ||
              (!path[n] && ak_equal(j, ak_member(j, (int)i, "type"), "directory"))))
@@ -117,10 +117,10 @@ static char *view(const ak_json *j, const char *drawer) {
             continue;
         }
         const ak_token *row = &j->tokens[i], *p = &j->tokens[t];
-        /* The path is plain text between its quotes. */
-        ak_buf_add(&b, "%s%.*s\"%s\"%.*s", rows++ ? "," : "",
-                   (int)(p->start - row->start), j->text + row->start,
-                   path + n + 1, (int)(row->end - p->end), j->text + p->end);
+        ak_buf_add(&b, "%s%.*s", rows++ ? "," : "",
+                   (int)(p->start - row->start), j->text + row->start);
+        ak_buf_path(&b, path + n + 1);
+        ak_buf_add(&b, "%.*s", (int)(row->end - p->end), j->text + p->end);
     }
     ak_buf_add(&b, "]%.*s", (int)(j->size - a->end), j->text + a->end);
     if (b.bad) {
@@ -134,7 +134,7 @@ static char *view(const ak_json *j, const char *drawer) {
 int ak_drawer_valid(const ak_json *j, int placement) {
     char name[AK_PATH];
     return ak_fields(j, placement, (const char *const[]){"drawer"}, 1) &&
-           !ak_string(j, ak_member(j, placement, "drawer"), name,
+           !ak_path_string(j, ak_member(j, placement, "drawer"), name,
                       sizeof name) &&
            ak_valid_path(name) && !strchr(name, '/');
 }
@@ -167,7 +167,7 @@ apkg_status ak_entry_files(const char *record, size_t size, ak_json *out) {
         return parsed == -2 ? APKG_NOMEM : APKG_INVALID;
     int name = ak_member(&j, ak_member(&j, 0, "placement"), "drawer");
     text = ak_slice(&j, ak_member(&j, 0, "descriptor"));
-    if (name >= 0 && ak_string(&j, name, drawer, sizeof drawer)) {
+    if (name >= 0 && ak_path_string(&j, name, drawer, sizeof drawer)) {
         free(text);
         ak_json_free(&j);
         return APKG_INVALID;

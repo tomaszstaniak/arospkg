@@ -394,7 +394,7 @@ static apkg_status record(const char *root, const apkg_snapshot *s, size_t i, un
             char path[AK_PATH], sha[65];
             uint64_t size = 0;
             if (!ak_equal(&j, ak_member(&j, (int)k, "type"), "file") ||
-                ak_string(&j, ak_member(&j, (int)k, "path"), path, sizeof path) ||
+                ak_path_string(&j, ak_member(&j, (int)k, "path"), path, sizeof path) ||
                 ak_string(&j, ak_member(&j, (int)k, "sha256"), sha, sizeof sha))
                 continue;
             ak_u64(&j, ak_member(&j, (int)k, "size"), &size);

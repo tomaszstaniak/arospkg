@@ -5,6 +5,7 @@
 #include "pkg_target.h"
 #include <ctype.h>
 #include <errno.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -18,6 +19,11 @@ int ak_valid_name(const char *s) {
             return 0;
     return 1;
 }
+/* A relative path as bytes: AROS's file systems keep names as bytes, and
+ * nothing here converts, normalises or guesses a character set. Refused are
+ * what separates or leaves a drawer (empty parts, "." and "..", ':'), '"'
+ * and '\\', and control characters: below 0x20, 0x7f, and
+ * 0x80-0x9f, as a character of UTF-8 text or as a byte of any other name. */
 int ak_valid_path(const char *s) {
     size_t i, components = 1, n = strlen(s);
     if (!n || n >= AK_PATH || s[0] == '/' || s[n - 1] == '/')
@@ -27,9 +33,14 @@ int ak_valid_path(const char *s) {
             return 0;
     }
     for (i = 0; i < n; i++)
-        if ((unsigned char)s[i] < 32 || (unsigned char)s[i] > 126 ||
-            s[i] == '\\' || s[i] == ':' || s[i] == '"')
+        if ((unsigned char)s[i] < 32 || s[i] == 127 || s[i] == '\\' ||
+            s[i] == ':' || s[i] == '"' ||
+            ((unsigned char)s[i] == 0xc2 && (unsigned char)s[i + 1] < 0xa0))
             return 0;
+    if (!ak_text_path_valid(s, n))
+        for (i = 0; i < n; i++)
+            if ((unsigned char)s[i] >= 0x80 && (unsigned char)s[i] < 0xa0)
+                return 0;
     for (i = 0; i < n;) {
         size_t a = i;
         while (i < n && s[i] != '/')
@@ -180,7 +191,32 @@ int ak_attestation_policy(const ak_json *j, const char *role, const char *id,
 static int compare_paths(const void *a, const void *b) {
     return strcmp(*(const char *const *)a, *(const char *const *)b);
 }
-static int path_set_valid(const ak_json *j, int arr) {
+static void same_names(char **original, size_t n, const char *folded, char *out,
+                       size_t size) {
+    const char *first = NULL;
+    for (size_t i = 0; i < n; i++) {
+        size_t x = 0;
+        while (original[i][x] &&
+               ak_fold((unsigned char)original[i][x]) == (unsigned char)folded[x])
+            x++;
+        if (original[i][x] || folded[x])
+            continue;
+        if (!first) {
+            first = original[i];
+            continue;
+        }
+        size_t used = size / 2;
+        ak_path_shown(first, out, used);
+        used = strlen(out);
+        used += (size_t)snprintf(out + used, size - used, " and ");
+        ak_path_say(out + used, size - used, original[i],
+                    "the names differ only in upper and lower case, and AROS "
+                    "keeps one of them");
+        return;
+    }
+}
+/* `out`, when given, receives the paths and the reason of a refusal. */
+static int path_set(const ak_json *j, int arr, char *out, size_t size) {
     size_t n = 0, i, k = 0;
     char **original = NULL, **folded = NULL;
     unsigned char *directory = NULL;
@@ -199,7 +235,7 @@ static int path_set_valid(const ak_json *j, int arr) {
     for (i = (size_t)arr + 1; i < j->tokens[arr].next; i = j->tokens[i].next) {
         char path[AK_PATH];
         size_t x;
-        if (ak_string(j, ak_member(j, (int)i, "path"), path, sizeof path))
+        if (ak_path_string(j, ak_member(j, (int)i, "path"), path, sizeof path))
             goto done;
         original[k] = ak_copy(path, strlen(path));
         folded[k] = ak_copy(path, strlen(path));
@@ -208,7 +244,7 @@ static int path_set_valid(const ak_json *j, int arr) {
             goto done;
         }
         for (x = 0; folded[k][x]; x++)
-            folded[k][x] = (char)tolower((unsigned char)folded[k][x]);
+            folded[k][x] = (char)ak_fold((unsigned char)folded[k][x]);
         directory[k] = (unsigned char)ak_equal(j, ak_member(j, (int)i, "type"),
                                                "directory");
         k++;
@@ -224,15 +260,24 @@ static int path_set_valid(const ak_json *j, int arr) {
                 prefix[x] = 0;
                 found =
                     bsearch(&key, original, n, sizeof *original, compare_paths);
-                if (!found || !directory[(size_t)(found - original)])
+                if (!found || !directory[(size_t)(found - original)]) {
+                    if (out)
+                        ak_path_say(out, size, original[i],
+                                    found ? "the drawer it lies in is listed as "
+                                            "a file"
+                                          : "the drawer it lies in is not listed");
                     goto done;
+                }
                 prefix[x] = '/';
             }
     }
     qsort(folded, n, sizeof *folded, compare_paths);
     for (i = 1; i < n; i++)
-        if (!strcmp(folded[i - 1], folded[i]))
+        if (!strcmp(folded[i - 1], folded[i])) {
+            if (out)
+                same_names(original, n, folded[i], out, size);
             goto done;
+        }
     valid = 1;
 done:
     for (i = 0; i < n; i++) {
@@ -247,6 +292,13 @@ done:
     if (oom)
         errno = ENOMEM;
     return valid;
+}
+static int path_set_valid(const ak_json *j, int arr) {
+    return path_set(j, arr, NULL, 0);
+}
+int ak_path_set_problem(const ak_json *j, int arr, char *out, size_t size) {
+    *out = 0;
+    return !path_set(j, arr, out, size) && *out;
 }
 int ak_descriptor(const ak_json *j) {
     static const char *const bodyf[] = {"authority", "files",  "kind",   "name",
@@ -298,7 +350,7 @@ int ak_descriptor(const ak_json *j) {
         apkg_digest hash;
         char hex[65];
         uint64_t mode;
-        if (ak_string(j, ak_member(j, (int)i, "path"), s, sizeof s) ||
+        if (ak_path_string(j, ak_member(j, (int)i, "path"), s, sizeof s) ||
             !ak_valid_path(s) || (*previous && strcmp(previous, s) >= 0) ||
             (system && ak_system_path_reserved(s)))
             return 0;

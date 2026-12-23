@@ -300,6 +300,58 @@ int ak_equal(const ak_json *j, int i, const char *s) {
         free(b);
     return equal;
 }
+/* A payload path. Bytes that are UTF-8 are a string; other bytes, a name in
+ * one of AROS's 8-bit character sets, are {"encoding":"hex","value":"..."},
+ * the form the framing gives them (docs/fusion/serialization.md). Each path
+ * has one spelling: a string cannot hold the others, and UTF-8 bytes in the
+ * hex form are refused. */
+int ak_path_string(const ak_json *j, int i, char *o, size_t n) {
+    static const char *const fields[] = {"encoding", "value"};
+    int v;
+    size_t size;
+    if (i < 0 || (size_t)i >= j->count || j->tokens[i].type != '{')
+        return ak_string(j, i, o, n);
+    v = ak_member(j, i, "value");
+    if (!ak_fields(j, i, fields, 2) ||
+        !ak_equal(j, ak_member(j, i, "encoding"), "hex") ||
+        j->tokens[v].type != '"')
+        return -1;
+    size = j->tokens[v].end - j->tokens[v].start - 2;
+    if (!size || size % 2 || size / 2 >= n)
+        return -1;
+    for (size_t k = 0; k < size / 2; k++) {
+        const char *h = j->text + j->tokens[v].start + 1 + 2 * k;
+        char two[3] = {h[0], h[1], 0};
+        unsigned char byte;
+        if (ak_hex(two, &byte, 1) || !byte)
+            return -1;
+        o[k] = (char)byte;
+    }
+    o[size / 2] = 0;
+    return ak_text_path_valid(o, size / 2) ? -1 : 0;
+}
+int ak_path_equal(const ak_json *j, int i, const char *s) {
+    char *path;
+    int equal;
+    if (i < 0 || (size_t)i >= j->count || j->tokens[i].type != '{')
+        return ak_equal(j, i, s);
+    if (!(path = malloc(AK_PATH)))
+        return 0; /* errno is ENOMEM */
+    equal = !ak_path_string(j, i, path, AK_PATH) && !strcmp(path, s);
+    free(path);
+    return equal;
+}
+/* `path`, which ak_valid_path accepts, as JSON. */
+void ak_buf_path(ak_buf *b, const char *path) {
+    if (ak_text_path_valid(path, strlen(path))) {
+        ak_buf_add(b, "\"%s\"", path);
+        return;
+    }
+    ak_buf_add(b, "{\"encoding\":\"hex\",\"value\":\"");
+    for (size_t i = 0; path[i]; i++)
+        ak_buf_add(b, "%02x", (unsigned char)path[i]);
+    ak_buf_add(b, "\"}");
+}
 int ak_u64(const ak_json *j, int i, uint64_t *out) {
     char s[21];
     uint64_t v = 0;

@@ -231,7 +231,7 @@ class Takeover(unittest.TestCase):
             self.ok(cli('--root', self.root, *args))
         before = tree(self.root)
         r = cli('migrate', 'back', self.root)
-        self.assertEqual(r.returncode, 15, r.stdout + r.stderr)
+        self.assertEqual(r.returncode, 16, r.stdout + r.stderr)
         self.assertEqual(tree(self.root), before)
         for said in ('fresh was installed since', 'newer is 2.0 now. arospkg 0.8 will list 1.0', 'local was removed since'):
             self.assertIn(said, r.stdout)

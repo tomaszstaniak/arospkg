@@ -35,6 +35,15 @@ void ak_hash(const void *p, size_t n, apkg_digest *d) {
 }
 apkg_status ak_fail(apkg_error **e, apkg_status c, const char *msg,
                     const char *subject) {
+    char *shown = NULL;
+    if (!subject)
+        subject = "";
+    size_t most = 4 * strlen(subject) + 1;
+    /* A name in the user's 8-bit character set is no text everywhere. */
+    if (e && !ak_path_printable(subject) && (shown = malloc(most))) {
+        ak_path_escape(subject, shown, most);
+        subject = shown;
+    }
     if (e) {
         *e = calloc(1, sizeof **e);
         if (*e) {
@@ -51,6 +60,7 @@ apkg_status ak_fail(apkg_error **e, apkg_status c, const char *msg,
             }
         }
     }
+    free(shown);
     return c;
 }
 const apkg_error_view *apkg_error_get(const apkg_error *e) { return &e->view; }

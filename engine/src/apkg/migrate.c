@@ -334,7 +334,7 @@ static apkg_status refuse(mg *m, apkg_status code, const char *why,
     }
     return code;
 }
-static int fold(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
+static int fold(int c) { return ak_fold(c); }
 static int fold_compare(const char *a, const char *b) {
     for (;; a++, b++) {
         int x = fold((unsigned char)*a), y = fold((unsigned char)*b);
@@ -846,13 +846,13 @@ static apkg_status walk_in(mg_walk *w, const char *rel, unsigned depth,
         }
         if (w->left_out && !ak_valid_path(sub)) {
             line(w, 'X', 0, 0, "-", NULL, sub);
-            w->left_out(w->left_user, sub, "its name is not plain ASCII");
+            w->left_out(w->left_user, sub, ak_path_problem(sub));
             continue;
         }
         if (!ak_valid_path(sub)) {
             code = refuse(w->m, APKG_UNSUPPORTED,
-                          "a name the common engine cannot represent (only "
-                          "ASCII without \\ : \" is supported)",
+                          "a name the common engine cannot represent (it "
+                          "holds \\ : \" or a control character)",
                           sub);
             break;
         }
@@ -1723,7 +1723,7 @@ static apkg_status register_row(mg *m, const char *root, const char *target,
     ak_buf_add(&e, "{\"body\":{\"baseline\":[");
     for (size_t i = 0; i < p.nfiles; i++) {
         ak_buf_add(&e, "%s{\"path\":", i ? "," : "");
-        text(&e, p.files[i].path);
+        ak_buf_path(&e, p.files[i].path);
         ak_buf_add(&e, ",\"sha256\":\"%s\",\"size\":\"%" PRIu64 "\"}",
                    p.files[i].sha, p.files[i].size);
     }
@@ -1776,7 +1776,7 @@ static apkg_status register_row(mg *m, const char *root, const char *target,
         if (!folder)
             ak_buf_add(&d, "\"blob\":\"%s\",", paths[i].sha);
         ak_buf_add(&d, "\"mode\":\"%u\",\"path\":", mode);
-        text(&d, paths[i].path);
+        ak_buf_path(&d, paths[i].path);
         if (folder)
             ak_buf_add(&d, ",\"type\":\"directory\"}");
         else
@@ -1799,7 +1799,7 @@ static apkg_status register_row(mg *m, const char *root, const char *target,
                "\",\"target\":\"%s\",\"version\":\"%s\"},\"format\":"
                "\"apkg-json-1\",\"requires\":[],\"schema\":\"1\",\"type\":"
                "\"descriptor\"}",
-               p.has_revision && p.revision ? p.revision : in_place, target, p.version);
+               p.has_revision && p.revision ? p.revision : (uint64_t)in_place, target, p.version);
     if (d.bad || e.bad) {
         code = refuse(m, d.bad == APKG_NOMEM || e.bad == APKG_NOMEM
                              ? APKG_NOMEM
@@ -2007,7 +2007,7 @@ static apkg_status mv_descriptor(const char *root, const char *name,
     for (size_t i = files + 1; files >= 0 && i < j->tokens[files].next;
          i = j->tokens[i].next) {
         char path[AK_PATH], *slash;
-        if (ak_string(j, ak_member(j, i, "path"), path, sizeof path))
+        if (ak_path_string(j, ak_member(j, i, "path"), path, sizeof path))
             continue;
         slash = strchr(path, '/');
         if (!slash)
@@ -2029,7 +2029,7 @@ static int mv_delivered(const ak_json *j, const char *path, int *config) {
     char own[AK_PATH];
     for (size_t i = files + 1; files >= 0 && i < j->tokens[files].next;
          i = j->tokens[i].next)
-        if (!ak_string(j, ak_member(j, i, "path"), own, sizeof own) &&
+        if (!ak_path_string(j, ak_member(j, i, "path"), own, sizeof own) &&
             !fold_compare(own, path)) {
             *config = ak_member(j, i, "config") >= 0;
             return 1;
@@ -2117,7 +2117,7 @@ static apkg_status mv_personal(mover *v, mg_package *p, const mv_choice *c,
             (!S_ISDIR(st.st_mode) && !S_ISREG(st.st_mode))) {
             mv_left(v, whole,
                     ak_valid_path(sub) ? "it is a link or special file"
-                                       : "its name is not plain ASCII");
+                                       : ak_path_problem(sub));
             continue;
         }
         if (S_ISDIR(st.st_mode)) {
@@ -2201,7 +2201,7 @@ static apkg_status mv_top(mover *v, const mv_choice *choices) {
             (!S_ISDIR(st.st_mode) && !S_ISREG(st.st_mode))) {
             mv_left(v, names[i],
                     ak_valid_path(names[i]) ? "it is a link or special file"
-                                            : "its name is not plain ASCII");
+                                            : ak_path_problem(names[i]));
             continue;
         }
         if (S_ISREG(st.st_mode)) {
@@ -3067,7 +3067,7 @@ apkg_status ak_legacy_previous(apkg_ctx *c, const apkg_snapshot *s, size_t row, 
         if (blob < 0)
             continue;
         if (ak_string(&made, blob, sha, sizeof sha) || ak_u64(&made, ak_member(&made, (int)i, "size"), &size) ||
-            ak_string(&made, ak_member(&made, (int)i, "path"), inside, sizeof inside) ||
+            ak_path_string(&made, ak_member(&made, (int)i, "path"), inside, sizeof inside) ||
             ak_path(path, draft, *subdir ? subdir : inside) || (*subdir && ak_path(from, path, inside)))
             code = APKG_INVALID;
         else
@@ -3474,7 +3474,7 @@ static apkg_status tk_differences(mg *m, const char *root, ak_buf *b, size_t *co
             code = APKG_OK;
         } else if (!code && ak_json_parse(s->records[i], strlen(s->records[i]), &entry)) {
             code = errno == ENOMEM ? APKG_NOMEM : APKG_INVALID;
-        } else if (!code && !evidence_is(&entry, raw, size)) {
+        } else if (!code && (!ak_entry_unsigned(&entry, 0) || !evidence_is(&entry, raw, size))) {
             const char *was = mj_text(mj_get(record, "version"));
             char is[256];
             if (ak_string(&entry, ak_member(&entry, ak_member(&entry, ak_member(&entry, 0, "descriptor"), "body"),

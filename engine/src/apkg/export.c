@@ -210,7 +210,7 @@ static apkg_status export_objects(apkg_ctx *c, const apkg_snapshot *s,
                 continue;
             if (ak_string(&j, ak_member(&j, (int)f, "sha256"), sha, sizeof sha) ||
                 strlen(sha) != 64 || ak_hex(sha, want.bytes, 32) ||
-                ak_string(&j, ak_member(&j, (int)f, "path"), rel, sizeof rel)) {
+                ak_path_string(&j, ak_member(&j, (int)f, "path"), rel, sizeof rel)) {
                 code = APKG_INVALID;
                 break;
             }
@@ -228,8 +228,10 @@ static apkg_status export_objects(apkg_ctx *c, const apkg_snapshot *s,
                  * installed file, if it still has the digest. */
                 int own = ak_member(&j, ak_member(&j, (int)r, "placement"),
                                     "drawer");
-                size_t skip = own < 0 ? 0 : j.tokens[own].end -
-                                                j.tokens[own].start - 1;
+                size_t skip = own < 0 || ak_path_string(&j, own, drawer,
+                                                        sizeof drawer)
+                                  ? 0
+                                  : strlen(drawer) + 1;
                 if (skip >= strlen(rel) || (skip && rel[skip - 1] != '/'))
                     skip = 0;
                 if (ak_path(drawer, c->root, name) ||

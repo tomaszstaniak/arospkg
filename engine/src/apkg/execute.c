@@ -370,7 +370,7 @@ static int retain_package(apkg_ctx *c, const ak_json *j, int arr,
         if (blob < 0)
             continue;
         if (ak_string(j, blob, sha, sizeof sha) ||
-            ak_string(j, ak_member(j, (int)i, "path"), rel, sizeof rel) ||
+            ak_path_string(j, ak_member(j, (int)i, "path"), rel, sizeof rel) ||
             ak_u64(j, ak_member(j, (int)i, "size"), &n) ||
             ak_path(source, live, rel))
             code = APKG_INVALID;
@@ -393,7 +393,7 @@ static int stage_package(apkg_ctx *c, const char *tree, const ak_json *j,
         int data;
         unsigned char *bytes;
         char *hex;
-        if (ak_string(j, ak_member(j, (int)i, "path"), rel, sizeof rel) ||
+        if (ak_path_string(j, ak_member(j, (int)i, "path"), rel, sizeof rel) ||
             mkdir_parents(tree, rel) || ak_path(path, tree, rel))
             return -1;
         if (ak_equal(j, ak_member(j, (int)i, "type"), "directory")) {
@@ -486,7 +486,7 @@ static int known_build(const ak_json *j, known_index *k) {
     }
     for (i = (size_t)arr + 1; i < j->tokens[arr].next; i = j->tokens[i].next) {
         char path[AK_PATH];
-        if (ak_string(j, ak_member(j, (int)i, "path"), path, sizeof path)) {
+        if (ak_path_string(j, ak_member(j, (int)i, "path"), path, sizeof path)) {
             known_free(k);
             return -1;
         }
@@ -595,7 +595,7 @@ static int verify_tree(const char *tree, const ak_json *j) {
         unsigned char head[64];
         size_t hn = 0;
         struct stat st;
-        ak_string(j, ak_member(j, (int)i, "path"), rel, sizeof rel);
+        ak_path_string(j, ak_member(j, (int)i, "path"), rel, sizeof rel);
         if (ak_path(path, tree, rel) || lstat(path, &st))
             return -1;
         if (ak_equal(j, ak_member(j, (int)i, "type"), "directory")) {

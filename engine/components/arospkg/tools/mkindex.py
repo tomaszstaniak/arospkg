@@ -44,6 +44,7 @@ Everything rejected is listed with its reason. A quiet index is a lying index.
 
 import argparse
 import json
+import os
 import re
 import sys
 import tomllib
@@ -597,9 +598,9 @@ def check_members(m, names, where="the archive"):
                 or any(ord(ch) < 0x20 or ord(ch) == 0x7f for ch in n):
             problems.append(f"member {n[:60]!r}: the client refuses this name (absolute, a volume, "
                             "'..' or a control character); rename it")
-        elif len(n.encode()) > MEMBER_MAX:
+        elif len(os.fsencode(n)) > MEMBER_MAX:
             problems.append(f"member {n[:60]}...: longer than the {MEMBER_MAX} bytes the client reads")
-        elif rel is not None and len(rel.rstrip("/").encode()) > PKGPATH_MAX:
+        elif rel is not None and len(os.fsencode(rel.rstrip("/"))) > PKGPATH_MAX:
             problems.append(f"member {rel[:60]}...: path inside the package longer than {PKGPATH_MAX} bytes")
         if rel is not None and not n.endswith("/"):
             files += 1

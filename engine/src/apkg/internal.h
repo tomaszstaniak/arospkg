@@ -94,8 +94,8 @@ int ak_migrate_manifest(const char *, char *, size_t);
 int ak_migrate_main(int, char **);
 /* Whether ownership and extended metadata of a node can be round-tripped. */
 int ak_metadata_supported(const char *, const struct stat *);
-apkg_status ak_verify_command(int, char **, char **);
-apkg_status ak_author_command(int, char **, char **);
+apkg_status ak_verify_command(int, char **, char **, apkg_error **);
+apkg_status ak_author_command(int, char **, char **, apkg_error **);
 apkg_status ak_push_verify_command(int, char **, char **);
 apkg_status ak_signature_check(apkg_bytes, apkg_bytes, const char *,
                                unsigned char[32], apkg_digest *);
@@ -302,6 +302,7 @@ int ak_identity_known(const ak_identity *);
  * compared with signed records by type and contents only. */
 #define AK_PLAIN_MODE 0755
 int ak_plain_volume(const char *path);
+size_t ak_name_max(const char *path);
 int ak_tree_find(const ak_json *, const char *);
 /* System requirements (system.c). */
 int ak_system_valid(const ak_json *, int);
@@ -675,6 +676,32 @@ int ak_presentation_valid(const ak_json *, int);
 int ak_day_valid(apkg_text);
 int ak_valid_name(const char *);
 int ak_valid_path(const char *);
+/* names.c: the entry a check refused, and why; for messages only. */
+int ak_fold(int);
+int ak_fold_compare(const char *, const char *);
+int ak_fold_ncompare(const char *, const char *, size_t);
+const char *ak_fat_problem(const char *);
+int ak_path_string(const ak_json *, int, char *, size_t);
+int ak_path_equal(const ak_json *, int, const char *);
+void ak_buf_path(ak_buf *, const char *);
+int ak_path_printable(const char *);
+void ak_path_escape(const char *, char *, size_t);
+void ak_buf_shown(ak_buf *, const char *);
+void ak_path_shown(const char *, char *, size_t);
+void ak_path_say(char *, size_t, const char *, const char *);
+const char *ak_path_problem(const char *);
+int ak_tree_problem(const char *, char *, size_t);
+int ak_descriptor_problem(const ak_json *, char *, size_t);
+int ak_path_set_problem(const ak_json *, int, char *, size_t);
+apkg_status ak_descriptor_fail(apkg_error **, apkg_status, const char *,
+                               const ak_json *);
+struct pkg_ameta;
+struct pkg_ameta_entry;
+void ak_ameta_fail(apkg_error **, apkg_status, const char *, const struct pkg_ameta *,
+                   const struct pkg_ameta_entry *, const char *);
+int ak_channel_problem(const ak_json *, char *, size_t);
+apkg_status ak_volume_names(const apkg_ctx *, const ak_json *, int, apkg_error **);
+apkg_status ak_tree_fail(apkg_error **, apkg_status, const char *, const char *);
 #ifdef APKG_TESTING
 void *ak_test_malloc(size_t);
 void *ak_test_calloc(size_t, size_t);

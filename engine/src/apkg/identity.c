@@ -92,6 +92,20 @@ static void native(const char *path, ak_identity *st) {
         UnLock(lock);
     FreeVec(info);
 }
+/* The longest name the volume keeps whole. SFS cuts a longer one at 100
+ * bytes without an error; no AROS volume can list more than fib_FileName. */
+size_t ak_name_max(const char *path) {
+    size_t most = MAXFILENAMELENGTH - 1;
+    struct InfoData *info = AllocVec(sizeof *info, MEMF_ANY | MEMF_CLEAR);
+    BPTR lock = Lock((CONST_STRPTR)path, SHARED_LOCK);
+    if (lock && info && Info(lock, info) &&
+        (((ULONG)info->id_DiskType | 0x20202000) & 0xffffff00) == 0x73667300)
+        most = 100; /* SFS\0 or sfs\0 */
+    if (lock)
+        UnLock(lock);
+    FreeVec(info);
+    return most;
+}
 int ak_stat(const char *path, ak_identity *st) {
     if (stat(path, &st->metadata))
         return -1;
@@ -122,6 +136,12 @@ static void host(const char *path, ak_identity *st) {
             name_by_path(name, st);
         free(name);
     }
+}
+/* The host reports a name that is too long itself. */
+size_t ak_name_max(const char *path) {
+    const char *most = getenv("APKG_TEST_NAME_MAX");
+    (void)path;
+    return most ? (size_t)strtoul(most, NULL, 10) : AK_PATH;
 }
 int ak_stat(const char *path, ak_identity *st) {
     int result = stat(path, &st->metadata);

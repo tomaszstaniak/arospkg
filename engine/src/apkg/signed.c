@@ -123,6 +123,7 @@ apkg_status apkg_package_read(apkg_ctx *c, apkg_bytes descriptor,
             : errno == ENOEXEC ? APKG_TARGET
             : errno == EIO     ? APKG_INTEGRITY
                                : APKG_UNSUPPORTED;
+        ak_descriptor_fail(e, r, "signed descriptor refused", &p->json);
         goto fail;
     }
     body = ak_member(&p->json, 0, "body");

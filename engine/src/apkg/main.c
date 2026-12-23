@@ -1002,7 +1002,9 @@ static int apkg_main(int argc, char **argv) {
         return APKG_OK;
     }
     if (!strcmp(argv[1], "verify-object") || !strcmp(argv[1], "push-verify")) {
-        code = !strcmp(argv[1], "push-verify") ? ak_push_verify_command(argc, argv, &text) : ak_verify_command(argc, argv, &text);
+        code = !strcmp(argv[1], "push-verify") ? ak_push_verify_command(argc, argv, &text) : ak_verify_command(argc, argv, &text, &e);
+        report_error(e);
+        apkg_error_free(e);
         if (!code)
             puts(text);
         else
@@ -1039,8 +1041,11 @@ static int apkg_main(int argc, char **argv) {
         if (argc!=3) return APKG_INVALID;
         unsigned char *bytes=NULL; size_t size=0; ak_json object={0};
         if (ak_read(argv[2],&bytes,&size,AK_MAX)) code=errno==ENOMEM ? APKG_NOMEM : errno==EFBIG ? APKG_LIMIT : APKG_IO;
-        else { int parsed=ak_json_parse(bytes,size,&object); code=parsed ? (parsed==-2 ? APKG_NOMEM : APKG_INVALID) : ak_channel_validate(&object); }
-        ak_json_free(&object); free(bytes); report(code,NULL,NULL); return code;
+        else { int parsed=ak_json_parse(bytes,size,&object); code=parsed ? (parsed==-2 ? APKG_NOMEM : APKG_INVALID) : ak_channel_validate(&object);
+            char *why=code && !parsed ? malloc(3*(size_t)AK_PATH) : NULL;
+            if (why && ak_channel_problem(&object,why,3*(size_t)AK_PATH)) ak_fail(&e,code,"channel refused",why);
+            free(why); }
+        ak_json_free(&object); free(bytes); report(code,NULL,e); apkg_error_free(e); return code;
     }
     if (!strcmp(argv[1], "attestation-check")) {
         if (argc != 4) return APKG_INVALID;
@@ -1175,7 +1180,9 @@ static int apkg_main(int argc, char **argv) {
     }
     if (!strcmp(argv[1], "keygen") || !strcmp(argv[1], "key-public") ||
         !strcmp(argv[1], "sign-object") || !strcmp(argv[1], "push-sign")) {
-        code = ak_author_command(argc, argv, &text);
+        code = ak_author_command(argc, argv, &text, &e);
+        report_error(e);
+        apkg_error_free(e);
         if (!code)
             puts(text);
         else

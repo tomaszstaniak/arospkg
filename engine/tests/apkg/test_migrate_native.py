@@ -191,6 +191,8 @@ class NativeMigration(unittest.TestCase):
         self.assertFalse(self.copy.exists())
         (self.source / 'mini/link').unlink()
         (self.source / 'mini/zażółć.txt').write_text('x')
+        self.assertEqual(run('check', self.source).returncode, 0)
+        (self.source / 'mini/za"ż.txt').write_text('x')
         self.refused(run('check', self.source), 2, 'cannot represent')
 
     def test_classic_environment_copies(self):

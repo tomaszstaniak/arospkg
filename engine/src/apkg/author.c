@@ -9,7 +9,8 @@
 
 /* Keep the existing pkg key-file identity: no key conversion or new principal
  * is needed to author packages for the common engine. */
-apkg_status ak_author_command(int argc, char **argv, char **out) {
+apkg_status ak_author_command(int argc, char **argv, char **out,
+                              apkg_error **error) {
     unsigned char seed[32] = {0}, pk[32], sk[64] = {0}, signature[64],
                   message[83], *bytes = NULL;
     char seedhex[65], publichex[65], sighex[129], hashhex[65], keytext[256];
@@ -109,6 +110,7 @@ apkg_status ak_author_command(int argc, char **argv, char **out) {
     } else {
         if (!ak_descriptor(&j)) {
             code = errno == ENOMEM ? APKG_NOMEM : APKG_UNSUPPORTED;
+            ak_descriptor_fail(error, code, "descriptor refused", &j);
             goto done;
         }
         char version[256];
@@ -181,7 +183,8 @@ apkg_status ak_push_verify_command(int argc, char **argv, char **out) {
 /* Cryptographic metadata verification for publishers. This does not grant any
  * role to the signer or assert archive contents/review/runtime qualifications.
  */
-apkg_status ak_verify_command(int argc, char **argv, char **out) {
+apkg_status ak_verify_command(int argc, char **argv, char **out,
+                              apkg_error **error) {
     unsigned char *document = NULL, *envelope = NULL, key[32];
     size_t dn = 0, sn = 0;
     ak_json object = {0};
@@ -221,6 +224,7 @@ apkg_status ak_verify_command(int argc, char **argv, char **out) {
                    : errno == EIO     ? APKG_INTEGRITY
                    : errno == ENOEXEC ? APKG_TARGET
                                       : APKG_UNSUPPORTED;
+        ak_descriptor_fail(error, code, "descriptor refused", &object);
     }
     if (code)
         goto done;

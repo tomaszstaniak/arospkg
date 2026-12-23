@@ -126,8 +126,8 @@ The root is refused, before anything is copied, when it holds:
   do not agree;
 - a recorded dependency that is not installed, or a recorded conflict or
   replacement that names an installed package;
-- a soft link, hard link or special file, a name outside the engine's path
-  alphabet (ASCII without `\`, `:` and `"`), or nesting deeper than 32. The
+- a soft link, hard link or special file, a name that is no
+  [payload path](serialization.md#payload-paths), or nesting deeper than 32. The
   refusal names the entry.
 
 Records are read with a reader for JSON as the classic client writes it

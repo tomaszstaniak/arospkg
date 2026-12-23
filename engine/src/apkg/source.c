@@ -78,6 +78,15 @@ done:
     free(b.data);
     return code;
 }
+static void entry_fail(apkg_error **error, apkg_status code, const char *path,
+                       const char *why) {
+    char *text;
+    if (!error || *error || !(text = malloc(2 * (size_t)AK_PATH)))
+        return;
+    ak_path_say(text, 2 * (size_t)AK_PATH, path, why);
+    ak_fail(error, code, "the source drawer cannot be recorded", text);
+    free(text);
+}
 /* Source observation is read-only. .ameta is interpreted only here: ordinary
  * installed-tree scans never guess that a personal file is authoring control.
  */
@@ -100,6 +109,8 @@ apkg_status ak_source_inventory(const char *base, char **out,
         return APKG_INVALID;
     code = ak_tree_source_read(base, result.max, &raw, &identity);
     if (code)
+        ak_tree_fail(error, code, "the source drawer cannot be recorded", base);
+    if (code)
         goto done;
     int parsed = ak_json_parse(raw, strlen(raw), &tree);
     if (parsed) {
@@ -114,7 +125,7 @@ apkg_status ak_source_inventory(const char *base, char **out,
     for (size_t i = (size_t)arr + 1; i < tree.tokens[arr].next;
          i = tree.tokens[i].next) {
         char path[AK_PATH];
-        ak_string(&tree, ak_member(&tree, (int)i, "path"), path, sizeof path);
+        ak_path_string(&tree, ak_member(&tree, (int)i, "path"), path, sizeof path);
         if (control_path(path))
             count++;
     }
@@ -128,14 +139,17 @@ apkg_status ak_source_inventory(const char *base, char **out,
         char path[AK_PATH], full[AK_PATH];
         unsigned char *bytes = NULL;
         size_t size = 0;
-        ak_string(&tree, ak_member(&tree, (int)i, "path"), path, sizeof path);
+        ak_path_string(&tree, ak_member(&tree, (int)i, "path"), path, sizeof path);
         if (!control_path(path))
             continue;
         if (!ak_equal(&tree, ak_member(&tree, (int)i, "type"), "file") ||
             ak_path(full, base, path)) {
             code = APKG_UNSUPPORTED;
+            ak_ameta_fail(error, code, path, NULL, NULL, "it is not a file");
             goto done;
         }
+        char control[AK_PATH];
+        strcpy(control, path);
         char *slash = strrchr(path, '/');
         if (slash)
             *slash = 0;
@@ -167,6 +181,7 @@ apkg_status ak_source_inventory(const char *base, char **out,
         }
         if (!m->data.usable || m->data.nr) {
             code = APKG_INVALID;
+            ak_ameta_fail(error, code, control, &m->data, NULL, NULL);
             goto done;
         }
         for (size_t e = 0; e < m->data.n; e++) {
@@ -185,6 +200,12 @@ apkg_status ak_source_inventory(const char *base, char **out,
                             : (strcpy(rel, name), 0)) ||
                 ak_tree_find(&tree, rel) < 0) {
                 code = APKG_INVALID;
+                const char *why = entry->name_len == strlen(name)
+                                      ? ak_path_problem(name)
+                                      : "the name has a control character";
+                ak_ameta_fail(error, code, control, &m->data, entry,
+                              why ? why : "there is no file or drawer of this "
+                                          "name beside it");
                 goto done;
             }
         }
@@ -205,14 +226,14 @@ apkg_status ak_source_inventory(const char *base, char **out,
     for (size_t i = (size_t)arr + 1; i < tree.tokens[arr].next;
          i = tree.tokens[i].next) {
         char path[AK_PATH], sha[65], size[24];
-        ak_string(&tree, ak_member(&tree, (int)i, "path"), path, sizeof path);
+        ak_path_string(&tree, ak_member(&tree, (int)i, "path"), path, sizeof path);
         if (!control_path(path))
             continue;
         ak_string(&tree, ak_member(&tree, (int)i, "sha256"), sha, sizeof sha);
         ak_string(&tree, ak_member(&tree, (int)i, "size"), size, sizeof size);
-        ak_buf_add(&result,
-                   "%s{\"path\":\"%s\",\"sha256\":\"%s\",\"size\":\"%s\"}",
-                   control_count++ ? "," : "", path, sha, size);
+        ak_buf_add(&result, "%s{\"path\":", control_count++ ? "," : "");
+        ak_buf_path(&result, path);
+        ak_buf_add(&result, ",\"sha256\":\"%s\",\"size\":\"%s\"}", sha, size);
     }
     ak_buf_add(&result, "],\"files\":[");
     size_t emitted = 0;
@@ -220,7 +241,7 @@ apkg_status ak_source_inventory(const char *base, char **out,
          i = tree.tokens[i].next) {
         char path[AK_PATH], parent[AK_PATH];
         char *attributes = NULL;
-        ak_string(&tree, ak_member(&tree, (int)i, "path"), path, sizeof path);
+        ak_path_string(&tree, ak_member(&tree, (int)i, "path"), path, sizeof path);
         if (control_path(path))
             continue;
         strcpy(parent, path);
@@ -246,12 +267,16 @@ apkg_status ak_source_inventory(const char *base, char **out,
             (ak_equal(&tree, ak_member(&tree, (int)i, "type"), "directory") &&
              !(mode & 0100))) {
             code = APKG_UNSUPPORTED;
+            entry_fail(error, code, path, "its owner cannot read it");
             goto done;
         }
         if (e) {
             code = convert(e, mode, &attributes);
-            if (code)
+            if (code) {
+                entry_fail(error, code, path,
+                           "what its .ameta records cannot go into a package");
                 goto done;
+            }
             int existing = ak_member(&tree, (int)i, "amiga");
             if (existing >= 0) {
                 char *live = ak_slice(&tree, existing);
@@ -265,6 +290,9 @@ apkg_status ak_source_inventory(const char *base, char **out,
                 if (!same) {
                     free(attributes);
                     code = APKG_CONFLICT;
+                    entry_fail(error, code, path,
+                               "its .ameta and the attributes of the file "
+                               "itself differ");
                     goto done;
                 }
             }
@@ -301,7 +329,7 @@ done:
     free(raw);
     free(result.data);
     ak_json_free(&tree);
-    if (code && error)
+    if (code && error && !*error)
         return ak_fail(error, code,
                        "source inventory or .ameta cannot be preserved",
                        base ? base : "");
@@ -333,8 +361,12 @@ apkg_status ak_source_entry(const char *path, char **out, apkg_error **error) {
     const char *name = slash ? slash + 1 : parent;
     char leaf[AK_PATH];
     strcpy(leaf, name);
-    if (!ak_valid_path(leaf) || strchr(leaf, '/') || !strcmp(leaf, ".ameta"))
+    if (!ak_valid_path(leaf) || strchr(leaf, '/') || !strcmp(leaf, ".ameta")) {
+        const char *why = ak_path_problem(leaf);
+        entry_fail(error, code, leaf,
+                   why ? why : "it holds the attributes of other files");
         goto done;
+    }
     if (slash) {
         if (slash == parent)
             slash[1] = 0;
@@ -372,6 +404,7 @@ apkg_status ak_source_entry(const char *path, char **out, apkg_error **error) {
         }
         if (!metadata.usable || metadata.nr) {
             code = APKG_INVALID;
+            ak_ameta_fail(error, code, control, &metadata, NULL, NULL);
             goto done;
         }
         struct pkg_ameta_entry *selected = pkg_ameta_find(
@@ -416,7 +449,7 @@ done:
     free(result.data);
     pkg_ameta_free(&metadata);
     ak_json_free(&entry);
-    if (code && error)
+    if (code && error && !*error)
         return ak_fail(error, code, "selected source entry cannot be preserved",
                        path ? path : "");
     return code;

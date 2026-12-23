@@ -5,15 +5,12 @@
 #include "pkg_fs.h"
 #include <inttypes.h>
 #include <string.h>
-#ifdef __AROS__
-#include <strings.h>
-#endif
 
 /* 0 when the first N characters are the same name; the names of AROS ignore
  * case. */
 static int ak_same_name(const char *a, const char *b, size_t n) {
 #ifdef __AROS__
-    return strncasecmp(a, b, n);
+    return ak_fold_ncompare(a, b, n);
 #else
     return strncmp(a, b, n);
 #endif
@@ -53,7 +50,7 @@ static apkg_status index_build(const ak_json *j, int list, path_index *x) {
     for (i = (size_t)list + 1; i < j->tokens[list].next;
          i = j->tokens[i].next) {
         char path[AK_PATH];
-        if (ak_string(j, ak_member(j, (int)i, "path"), path, sizeof path)) {
+        if (ak_path_string(j, ak_member(j, (int)i, "path"), path, sizeof path)) {
             index_free(x);
             return APKG_INVALID;
         }
@@ -213,6 +210,9 @@ apkg_status apkg_client_verify_summary(const char *root, const char *name,
         code = ak_tree_read(path,
                             ak_object_limit(ctx),
                             &tree, &identity);
+    if (code == APKG_UNSUPPORTED)
+        ak_tree_fail(error, code, "the package's drawer cannot be recorded",
+                     path);
     if (!code) {
         int parsed = ak_json_parse(tree, strlen(tree), &live);
         if (parsed)
@@ -233,7 +233,7 @@ apkg_status apkg_client_verify_summary(const char *root, const char *name,
             code = APKG_CANCELLED;
             break;
         }
-        if (ak_string(&expected, ak_member(&expected, (int)i, "path"), relative,
+        if (ak_path_string(&expected, ak_member(&expected, (int)i, "path"), relative,
                       sizeof relative)) {
             code = APKG_INVALID;
             break;
@@ -255,21 +255,24 @@ apkg_status apkg_client_verify_summary(const char *root, const char *name,
             edited++; /* still reported as "changed ... [configuration]" */
         else
             changed++;
-        ak_buf_add(&rows, "%s %s%s\n", state, relative,
-                   config ? " [configuration]" : "");
+        ak_buf_add(&rows, "%s ", state);
+        ak_buf_shown(&rows, relative);
+        ak_buf_add(&rows, "%s\n", config ? " [configuration]" : "");
     }
     for (size_t i = actual < 0 ? 0 : (size_t)actual + 1;
          !code && actual >= 0 && i < live.tokens[actual].next;
          i = live.tokens[i].next) {
         char relative[AK_PATH];
-        if (ak_string(&live, ak_member(&live, (int)i, "path"), relative,
+        if (ak_path_string(&live, ak_member(&live, (int)i, "path"), relative,
                       sizeof relative)) {
             code = APKG_INVALID;
             break;
         }
         if (find(&expected_index, relative) < 0) {
             unknown++;
-            ak_buf_add(&rows, "unknown %s\n", relative);
+            ak_buf_add(&rows, "unknown ");
+            ak_buf_shown(&rows, relative);
+            ak_buf_add(&rows, "\n");
         }
     }
     if (!code && rows.bad)
@@ -401,7 +404,7 @@ static apkg_status owners_in(const char *root, char *const *full, size_t count,
                  list >= 0 && k < files.tokens[list].next;
                  k = files.tokens[k].next) {
                 char path[AK_PATH];
-                if (ak_string(&files, ak_member(&files, (int)k, "path"), path,
+                if (ak_path_string(&files, ak_member(&files, (int)k, "path"), path,
                               sizeof path)) {
                     code = ak_fail(error, APKG_INVALID,
                                    "the record of a package cannot be read", name);

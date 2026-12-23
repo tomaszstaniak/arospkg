@@ -46,7 +46,7 @@ int apkg_client_newer_program(const char *root, const char *leaf, const char *ve
         for (size_t k = list < 0 ? 0 : (size_t)list + 1; list >= 0 && k < files.tokens[list].next; k = files.tokens[k].next) {
             /* An archive may hold one drawer with everything in it. */
             const char *name;
-            if (ak_string(&files, ak_member(&files, (int)k, "path"), rel, sizeof rel))
+            if (ak_path_string(&files, ak_member(&files, (int)k, "path"), rel, sizeof rel))
                 continue;
             name = strrchr(rel, '/');
             if (strcmp(name ? name + 1 : rel, leaf) || ak_equal(&files, ak_member(&files, (int)k, "type"), "directory"))

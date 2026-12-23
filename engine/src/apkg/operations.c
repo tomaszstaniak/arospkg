@@ -43,7 +43,7 @@ static apkg_status index_build(const ak_json *j, file_index *x) {
         return APKG_NOMEM;
     for (i = (size_t)a + 1; i < j->tokens[a].next; i = j->tokens[i].next) {
         char path[AK_PATH];
-        if (ak_string(j, ak_member(j, (int)i, "path"), path, sizeof path)) {
+        if (ak_path_string(j, ak_member(j, (int)i, "path"), path, sizeof path)) {
             index_free(x);
             return APKG_INVALID;
         }
@@ -88,8 +88,8 @@ static int rows_below(const ak_tree_row *rows, size_t n, const char *path) {
     return at < n && !strncmp(rows[at].path, prefix, len + 1);
 }
 static int row_case_compare(const void *a, const void *b) {
-    return strcasecmp(((const ak_tree_row *)a)->path,
-                      ((const ak_tree_row *)b)->path);
+    return ak_fold_compare(((const ak_tree_row *)a)->path,
+                           ((const ak_tree_row *)b)->path);
 }
 static int same_file(const ak_json *a, int x, const ak_json *b, int y) {
     char type[20], hash[65], mode[24];
@@ -182,7 +182,7 @@ static apkg_status desired(const char *observed, const ak_json *old,
              i = j->tokens[i].next) {
             char path[AK_PATH];
             int o, l, n, keep = 0;
-            if (ak_string(j, ak_member(j, (int)i, "path"), path, sizeof path)) {
+            if (ak_path_string(j, ak_member(j, (int)i, "path"), path, sizeof path)) {
                 code = APKG_INVALID;
                 goto done;
             }
@@ -260,7 +260,7 @@ static apkg_status desired(const char *observed, const ak_json *old,
                 if (!ak_equal(&live, ak_member(&live, (int)i, "type"),
                               "directory"))
                     continue;
-                ak_string(&live, ak_member(&live, (int)i, "path"), path,
+                ak_path_string(&live, ak_member(&live, (int)i, "path"), path,
                           sizeof path);
                 size_t at = rows_lower(rows, selected, path);
                 int present = at < selected && !strcmp(rows[at].path, path);
@@ -287,7 +287,7 @@ static apkg_status desired(const char *observed, const ak_json *old,
     if (k > 1)
         qsort(folded, k, sizeof *folded, row_case_compare);
     for (size_t x = 1; x < k; x++)
-        if (!strcasecmp(folded[x].path, folded[x - 1].path)) {
+        if (!ak_fold_compare(folded[x].path, folded[x - 1].path)) {
             code = APKG_CONFLICT;
             goto done;
         }
@@ -366,9 +366,9 @@ static apkg_status desired(const char *observed, const ak_json *old,
                 ak_string(j, mt, dm, sizeof dm);
             if (plain)
                 snprintf(dm, sizeof dm, "%d", AK_PLAIN_MODE);
-            ak_buf_add(
-                &b, "\"mode\":\"%s\",\"path\":\"%s\",\"type\":\"directory\"}",
-                dm, rows[i].path);
+            ak_buf_add(&b, "\"mode\":\"%s\",\"path\":", dm);
+            ak_buf_path(&b, rows[i].path);
+            ak_buf_add(&b, ",\"type\":\"directory\"}");
         } else {
             /* Configuration policy belongs to signed metadata, not observed
              * bytes. */
@@ -385,18 +385,16 @@ static apkg_status desired(const char *observed, const ak_json *old,
                     code = APKG_NOMEM;
                     goto done;
                 }
-                ak_buf_add(
-                    &b,
-                    "\"data\":%s,\"mode\":\"%s\",\"path\":\"%s\",\"sha256\":"
-                    "\"%s\",\"size\":\"%s\",\"type\":\"file\"}",
-                    bytes, fm, rows[i].path, sha, sz);
+                ak_buf_add(&b, "\"data\":%s,\"mode\":\"%s\",\"path\":", bytes,
+                           fm);
                 free(bytes);
             } else
-                ak_buf_add(
-                    &b,
-                    "\"blob\":\"%s\",\"mode\":\"%s\",\"path\":\"%s\","
-                    "\"sha256\":\"%s\",\"size\":\"%s\",\"type\":\"file\"}",
-                    sha, fm, rows[i].path, sha, sz);
+                ak_buf_add(&b, "\"blob\":\"%s\",\"mode\":\"%s\",\"path\":", sha,
+                           fm);
+            ak_buf_path(&b, rows[i].path);
+            ak_buf_add(&b,
+                       ",\"sha256\":\"%s\",\"size\":\"%s\",\"type\":\"file\"}",
+                       sha, sz);
         }
     }
     ak_buf_add(&b, "],\"mode\":\"%s\"}", mode);
@@ -449,7 +447,7 @@ apkg_status ak_verified_entry(apkg_ctx *c, const char *entry,
             code = APKG_NOMEM;
     }
     int from = ak_member(&j, ak_member(&j, 0, "placement"), "drawer");
-    if (!code && from >= 0 && ak_string(&j, from, drawer, sizeof drawer))
+    if (!code && from >= 0 && ak_path_string(&j, from, drawer, sizeof drawer))
         code = APKG_INVALID;
     ak_json_free(&j);
     if (!code) {
@@ -735,6 +733,8 @@ apkg_status ak_plan_state(apkg_ctx *c, const apkg_snapshot *s,
             }
         } else if (nw) {
             code = ak_package_payload_check(c, nw);
+            if (!code)
+                code = ak_volume_names(c, &nw->json, files(&nw->json), e);
             if (code) {
                 apkg_package_free(old);
                 goto done;
@@ -747,6 +747,7 @@ apkg_status ak_plan_state(apkg_ctx *c, const apkg_snapshot *s,
         }
         code = ak_tree_read(path, state.max, &live, &binding);
         if (code) {
+            ak_tree_fail(e, code, "the package's drawer cannot be recorded", path);
             apkg_package_free(old);
             goto done;
         }
@@ -1286,6 +1287,9 @@ apkg_status apkg_plan_rollback(apkg_ctx *c, const apkg_snapshot *s,
                 }
             }
             code = ak_tree_read(livepath, max, &live, &binding);
+            if (code)
+                ak_tree_fail(e, code,
+                             "the package's drawer cannot be recorded", livepath);
             if (!code && (ak_json_parse(was, strlen(was), &wasj) ||
                           ak_json_parse(next, strlen(next), &nextj)))
                 code = errno == ENOMEM ? APKG_NOMEM : APKG_INVALID;

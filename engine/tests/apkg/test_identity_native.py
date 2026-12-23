@@ -27,7 +27,9 @@ typedef uintptr_t BPTR;
 #define DOS_FIB 1
 struct DeviceList { unsigned char *dl_Name; uint32_t dl_VolumeDate[3]; };
 struct FileLock { uintptr_t fl_Key; };
-struct InfoData { BPTR id_VolumeNode; };
+struct InfoData { BPTR id_VolumeNode; uint32_t id_DiskType; };
+typedef uint32_t ULONG;
+#define MAXFILENAMELENGTH 108
 struct FileInfoBlock { uintptr_t fib_DiskKey; };
 static unsigned char volume_name[] = {4, 'T', 'e', 's', 't'};
 static struct DeviceList volume = {volume_name, {1, 2, 3}};
