@@ -1,20 +1,21 @@
-# Using arospkg
+# Using apkg and PkgManager
 
-Install programs with apkg in the Shell or PkgManager on the desktop, start them, keep them up to date and remove them. [Choose the archive for your CPU and ABI](../../README.md#downloads). This guide describes **arospkg 0.8.8** and its commands, for ABIv11 distributions and the Raspberry Pi. Mainline x86_64 ABIv1 and Raspberry Pi aarch64 ABIv1 builds remain experimental (i386 ABIv0 is no longer built; 0.7.8 is its last release); see the [release notes](../../release/notes-0.8.8.md). On AROS x86_64 ABIv1, apkg 1.0 replaces it; its commands are different and the [front page](../../README.md#install) describes them. See [Coming from arospkg 0.8](../../README.md#coming-from-arospkg-08).
+Install programs with apkg in the Shell or PkgManager on the desktop, start them, keep them up to date and remove them. This guide describes **apkg 1.1** on AROS x86_64 ABIv1 (mainline), ABIv11 distributions and the Raspberry Pi (aarch64 ABIv1). The commands, the JSON output and the exit codes are those of arospkg 0.8.8, so most of it applies to 0.8.8 too. What differs is in [Coming from arospkg 0.8](../../README.md#coming-from-arospkg-08).
 
 ## Install apkg
 
-Unpack the archive for your target. Close PkgManager and wait for any apkg operation to finish. Enter the unpacked drawer in the Shell, then run:
+[Choose the archive for your CPU and ABI](../../README.md#downloads), unpack it and double-click **Install**. It puts `apkg` in `C:` and PkgManager in `SYS:Tools/PackageManager`, and sets up `SYS:Packages`. The [front page](../../README.md#install) has the steps. To update an apkg you have, see [Updating apkg itself](#updating-apkg-itself).
 
-```text
-Copy apkg C:
-apkg --version
-apkg update
-```
+Click **Install** at the end of a row in PkgManager to install a program. The [PkgManager section](#pkgmanager) describes the window.
 
-Check that the version and ABI match the archive you downloaded. Keep your existing `SYS:Packages`. Use this manual installation when upgrading from 0.3.x. From 0.4 to 0.6.0, follow the [two-step self-update instructions](../self-update.md#from-060-and-earlier).
+### Applications from arospkg 0.8
 
-PkgManager is included in the x86_64 ABIv11, mainline and Raspberry Pi archives. Keep its unpacked folder on disk. To use the graphical interface, double-click its icon or run `Run PkgManager` from that folder. PkgManager fetches the catalogue by itself when there is none yet. Click **Install** at the end of a package's row. The [PkgManager section](#pkgmanager) describes the window.
+Listing, searching and checking read what arospkg 0.8 installed, and change nothing. The first change asks:
+
+- **Import** goes on managing the applications where they are. No program, setting or icon is moved and nothing is downloaded. If it is interrupted, the next command finishes it.
+- **Not now** leaves them to arospkg 0.8, in the Shell, in PkgManager and for ARexx. `apkg import`, or **Settings > Set up AROS Packages...**, imports them later.
+
+A script cannot be asked: its first change imports them. Type `apkg import --later` before it when arospkg 0.8 is to stay in charge.
 
 ## Find and install a program
 
@@ -33,6 +34,22 @@ Installed zunecalc 1.0
 ```
 
 `apkg open zunecalc` opens that drawer in Wanderer. In PkgManager, select the package and press **Open folder** under the list. With `--root`, the printed command carries the same root, so it can be copied as it is.
+
+### Choose the drawer
+
+Programs go to `SYS:Packages`. To put one elsewhere:
+
+```text
+apkg install wordcraft --to Work:Text
+apkg install wordcraft --to Work:Text --remember
+apkg place --category office Work:Office
+apkg place --default Work:Programs
+apkg place
+```
+
+`--to` is for this installation; with `--remember` it also becomes the rule for that program. `place` sets rules: for a program (`apkg place wordcraft Work:Text`), for a category and for all others. The more exact one is used, and `--to` before all of them. Without a name `place` shows the drawers in use and the rules. `--forget` takes a rule back.
+
+A rule is for new installations. A program that is installed stays where it is, also when it is updated. `list`, `verify`, `run`, `upgrade`, `rollback` and `remove` find it by name in any of these drawers. When its volume is not available, apkg says so and changes nothing. `apkg place --help` has all the forms.
 
 ### What a package needs, recommends or replaces
 
@@ -143,11 +160,11 @@ An *available* update can be started now. A *blocked* one exists but cannot be i
 
 Exit status of `outdated`: 0 when the check ran, with or without updates; 10 when there is no catalogue or it cannot be read (run `apkg update`); 5 when it was given a package name. A catalogue older than two weeks is reported as such, because an empty list then says little.
 
-`upgrade` installs a newer version of a package, or a newer packaging revision of the same version, and keeps files you changed. Versions are compared as numbers (1.10 is newer than 1.9) when they consist of numbers and dots, optionally with one `-testN`, `-previewN` or `-rcN` tag and a `-rN` rebuild tag (0.9.0-test2-r2, 0.9.0-test4 and 0.9.0 come in that order); apkg refuses an older version and any version it cannot order, and says why. `rollback` returns to what the last upgrade replaced.
+`upgrade` installs a newer version of a package, or a newer packaging revision of the same version, and keeps files you changed. Versions are compared as numbers (1.10 is newer than 1.9) when they consist of numbers and dots, optionally with one `-testN`, `-previewN` or `-rcN` tag and a `-rN` rebuild tag (0.9.0-test2-r2, 0.9.0-test4 and 0.9.0 come in that order); apkg refuses an older version and any version it cannot order, and says why. `rollback` returns a package to its version before the last upgrade, whatever else you installed or upgraded since; files you added or changed stay, and a second `rollback` goes forward again.
 
 An upgrade replaces the contents of the package's drawer: the new revision's files, every file you changed or added, and every drawer the installed revision had no file in (one you or the program made, even an empty one). The drawer itself stays, so a Shell path or an assign that points to it, such as the one a package startup script adds, keeps working after an upgrade or a rollback. Quit the program before you upgrade it: a program running through the upgrade keeps the code it loaded until it is started again; apkg says so when it finds the drawer in use.
 
-`upgrade --all` first prints the plan: every update it will install and every one it skips, with the reason. Then it upgrades the packages one after the other, each exactly as `apkg upgrade <id>` would, and reports each. Each package is its own operation: one that fails, for example because a file you changed would be overwritten, is left as it was and the others continue. The group is not undone as a whole. `apkg --dry-run upgrade --all` prints each package's dry run and changes nothing. Its exit status is 0 when every planned upgrade succeeded (or there was nothing to do) and 10 when any failed or was stopped; the dry run exits with 10 when any package's dry run failed.
+`upgrade --all` first prints the plan: every update it will install and every one it skips, with the reason. Then it upgrades the packages one after the other, each exactly as `apkg upgrade <id>` would, and reports each. Each package is its own operation: one that fails, for example because a file you changed would be overwritten, is left as it was and the others continue. The group is not undone as a whole. apkg stops before the next package only when you cancel or when a package's files fail their check, and at the end it sums up what was updated and what was not. `apkg --dry-run upgrade --all` prints each package's dry run and changes nothing. Its exit status is 0 when every planned upgrade succeeded (or there was nothing to do) and 10 when any failed or was stopped; the dry run exits with 10 when any package's dry run failed.
 
 ## What is new
 
@@ -229,9 +246,13 @@ Ctrl-C stops an install or upgrade while that is still free: during the download
 
 Output redirected to a file (`apkg outdated >RAM:updates.txt`) is plain text, as is output with `--plain`. In a terminal that tells apkg what it can show, such as Limpet, apkg uses colour and wraps to the window; in the standard Shell window it prints plain text. Commands apkg prints for you to copy carry your `--root`, quoted when needed.
 
-### Updating arospkg itself
+### Updating apkg itself
 
-`self-update --check` lists apkg and PkgManager as installed and the latest stable release. `self-update` updates both to that release, keeping the previous files as `.old` (or, for arospkg installed as a package, as its previous revision). In PkgManager, **About...** in the Project menu, then **Check for a newer version** and **Update arospkg** do the same; PkgManager closes and starts again. A copy such as `C:apkg` is updated with the installation you tie it to; apkg asks once, or takes `--drawer` or `--apkg-only`. When the latest release has no archive for your machine, `--check` says so and nothing changes. [Updating arospkg](../self-update.md) has the details.
+`apkg self-update` updates apkg and PkgManager to the latest stable release and keeps the previous files as `.old`; `--check` only says what is installed and what is available. In PkgManager, **Project > About...** and **Update apkg** do the same. A copy such as `C:apkg` is updated with the installation you tie it to: apkg asks once, or takes `--drawer` or `--apkg-only`. When the latest release has no archive for your machine, `--check` says so and nothing changes. [Updating apkg](../self-update.md) has the details.
+
+When the system brought apkg (a snapshot, or a distribution made with the Distribution Kit), `C:apkg` belongs to the system and self-update leaves it alone. `apkg install apkg` then installs a newer one as an ordinary application, and the system's apkg and PkgManager start that one. It is updated, rolled back and removed like any other program; when PkgManager updates it, start PkgManager again to use the new version. `apkg --system <command>` runs the system's own.
+
+If arospkg 0.8 replaced the `C:apkg` of such a system, `apkg self-update --repair` puts the system's file back. It does so only when the copy it finds is exactly the file the system installed. PkgManager offers the same when it starts.
 
 ## Check the installed files
 
@@ -249,9 +270,9 @@ apkg remove zunecalc
 
 Files you changed, and files apkg did not install, are kept; apkg lists them, and so does PkgManager after **Remove** (on the package's page and in the Package menu).
 
-### Cached archives
+### Downloads and history
 
-Downloads in `<root>/cache/` can remain after a package is removed. arospkg 0.8.8 has no automatic cache pruning or `clean` command. Rollback needs the previous archive and its registry record; deleting them removes that rollback option. Do not delete cache or transaction files while an operation or recovery is in progress.
+apkg keeps one way back for every application and removes older downloads by itself. `apkg prune` removes at once everything that nothing needs any more; `apkg rollback` still works afterwards.
 
 ## PkgManager
 
@@ -266,12 +287,12 @@ Downloads in `<root>/cache/` can remain after a package is removed. arospkg 0.8.
 - **Right**: the name of what is listed, as a heading, and beside it
   **Installed only**, which narrows the chosen view or category to what is
   installed (the installed games, for example). At the end of that line,
-  **Upgrade all...**, shown while an update can be installed, and
-  **Update index**, which fetches the catalogue. Then the packages.
+  **Update all...**, shown while an update can be installed, and
+  **Refresh**, which fetches the catalogue. Then the packages.
   Each row has the package's icon (when it has one), its name, its summary
   (cut with "..." when the list is narrow) and, at the end, a small button
   that says what a click does: **Install** for a package that is not
-  installed, **Run** for an installed one, **Upgrade** for an installed one
+  installed, **Run** for an installed one, **Update** for an installed one
   with a newer version or revision that can be installed.
 - **Under the list**: the selected package, with its name, version, state
   and size, and a line for whatever needs attention, such as an available
@@ -288,7 +309,7 @@ same window. **Back** returns to the list.
 
 - The header has the icon, the name, the summary, a line with the version,
   state, size and category, and the main button (**Install**, **Run** or
-  **Upgrade**). For an installed package, **Open folder** and **Remove**
+  **Update**). For an installed package, **Open folder** and **Remove**
   are under it.
 - When the package has screenshots, they are shown in a strip under the
   header. **Previous** and **Next** move through them; each can have a
@@ -303,14 +324,20 @@ same window. **Back** returns to the list.
 
 ### The menu
 
-- **Project**: **About...** and **Quit**. The About window has **Check for
-  a newer version** and **Update arospkg**.
-- **Catalogue**: **Update index** (Right Amiga+U) fetches the catalogue;
-  **Upgrade all...** upgrades every package that can be. Both are also
+- **Project**: **About...** and **Quit**. The About window has
+  **Update apkg**.
+- **Catalogue**: **Refresh** (Right Amiga+U) fetches the catalogue;
+  **Update all...** updates every application that can be. Both are also
   buttons above the list.
-- **Package**: **Details...**, **Install**, **Run**, **Upgrade**, **Roll
-  back**, **Verify**, **Open folder** and **Remove**, for the selected
-  package. **Verify** and **Roll back** are only in the menu.
+- **Package**: **Details...**, **Install**, **Install in...**, **Update**,
+  **Run**, **Roll back**, **Verify**, **Open folder** and **Remove**, for the
+  selected package. **Install in...** asks for the drawer, and whether it is
+  for this time, this program, its category or everything.
+- **Settings**: **Preferences...** has the software sources;
+  **Install locations...** shows where applications are and go;
+  **System Updates...** says whether a newer system exists;
+  **Set up AROS Packages...** adds that source, and imports the applications
+  of arospkg 0.8.
 
 ### What it does
 
@@ -321,26 +348,19 @@ same window. **Back** returns to the list.
   first; the same list as `apkg recent --builds --limit 25`. **Last refresh** lists what the last
   catalogue update brought, as `apkg recent --since-last-update`. In both,
   the summary starts with the kind of news in bold: *added*, *updated* or
-  *new build* with the catalogue's date, *new* or *back*. After **Update
-  index** the status line says how many new applications, new builds and
+  *new build* with the catalogue's date, *new* or *back*. After **Refresh**
+  the status line says how many new applications, new builds and
   updates it found. A catalogue without dates, or no recorded update, is
   said as such, never shown as "nothing new".
-- **Install** shows the plan in a confirmation window when it changes more
-  than the selected package (what it needs, what it replaces). **Upgrade**
-  and **Roll back** show their plan first and wait for your confirmation.
-  **Roll back** is offered for every installed package, but it can undo
-  only the latest change apkg made to the applications; for any other
-  package it says why it cannot and changes nothing.
-  **Remove** refuses a package another one needs, and says which.
-- **Upgrade all...** lists the packages it will upgrade, with the
-  installed and the new version, and those it leaves out, with the
-  reason, and waits for your confirmation. Then it upgrades them one
-  after the other, as `apkg upgrade --all` does: each package is its own
-  operation, files you changed are kept, and one that fails (because a
-  file you changed would be overwritten, for example) stays as it was
-  while the others continue. **Cancel** during a download stops the
-  group there. The status line then says how many were upgraded and what
-  went wrong with the first that failed.
+- **Install**, **Update**, **Roll back** and **Remove** show what will be
+  done and wait for your confirmation. **Roll back** returns the selected
+  application to its version before the last update. **Remove** refuses a
+  package another one needs, and says which.
+- **Update all...** lists what it will update, with the installed and the
+  new version, and what it leaves out, with the reason. Then it updates them
+  one after the other, as `apkg upgrade --all` does. One that fails stays as
+  it was and the others continue. **Cancel** stops before the next one. The
+  status line then says what was updated and what was not.
 - Downloads, checks and starts run on a worker process, so the window
   keeps answering; **Cancel** stops a download.
 - Without a catalogue, or with one that cannot be read, PkgManager still
@@ -349,19 +369,15 @@ same window. **Back** returns to the list.
 
 ### Pictures
 
-A package can have an icon and up to six screenshots. They are kept in the
-`media` drawer of the package root, `SYS:Packages/media/<id>/` by default;
-apkg and PkgManager create the drawer together with the root.
+A package can have an icon and up to six screenshots.
 
-- The catalogue can name one archive with the icons of all its packages,
-  which PkgManager fetches together with the catalogue, and screenshots
-  for each package, which it fetches the first time that package's page
-  is opened. Each file is checked against the size and SHA-256 the
-  catalogue states. **The public catalogue does not publish pictures
-  yet**: they appear once it carries them.
-- A distribution can already supply its own. Files put into the media
-  drawer are shown for every package the catalogue has no pictures for:
-  `icon.png` (64x64), `icon-small.png` (24x24), `1.png`, `2.png` and so on
+- The catalogue names one archive with the icons of all its packages, which
+  PkgManager fetches together with the catalogue, and screenshots for each
+  package, which it fetches the first time that package's page is opened.
+  Each file is checked against the size and SHA-256 the catalogue states.
+- A distribution can supply its own in `SYS:Packages/media/<id>/`. They are
+  shown for every package the catalogue has no pictures for: `icon.png`
+  (64x64), `icon-small.png` (24x24), `1.png`, `2.png` and so on
   (screenshots, at most 640x400) and `captions.txt` (line N is the caption
   of screenshot N). `tools/make-media.py` in the source repository makes
   them from ordinary PNG or JPEG files, on a computer with Python and
@@ -404,12 +420,10 @@ apkg and PkgManager create the drawer together with the root.
 
 ## When a download does not match the catalogue
 
-apkg downloads into `SYS:Packages/cache/<id>.<ext>.part`, checks its size and SHA-256 against the catalogue, and only then renames it into the cache. A download that fails either check is deleted at once, so after `the download does not match the index` there is no file left to look at.
-
-To keep it for diagnosis, repeat the install with `--keep-rejected`:
+apkg checks the size and SHA-256 of a download before it uses it. One that fails is deleted at once and nothing is installed. To keep it for diagnosis, repeat the installation with `--keep-rejected`:
 
 ```text
 apkg --keep-rejected install folio
 ```
 
-The rejected file is then moved to `SYS:Packages/cache/<id>.<ext>.rejected` (a later rejection replaces it) and apkg prints its path, its size, the expected SHA-256, and three received ones: the body as it was in memory before being written, the file as verification read it, and a second read of the same file. The file is still refused: nothing is installed from it, and the next install downloads again rather than using it.
+apkg then prints where the file is, its size, the expected SHA-256, and the one it has in two separate reads: when these two differ, look at the disk or its driver. The file is still not used, and the next installation downloads again.

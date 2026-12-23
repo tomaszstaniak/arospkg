@@ -1,6 +1,6 @@
-# Updating arospkg
+# Updating apkg
 
-For arospkg 0.8.x. apkg 1.0 is updated by running the Install of a newer archive, or with the system on a system that apkg manages; see [Update the system](../README.md#update-the-system).
+For apkg 1.1 and arospkg 0.8, which update the same way; an update of arospkg 0.8.x leads to apkg 1.1. To get from apkg 1.0 to 1.1, run **Install** of the 1.1 archive once. Where the system brought apkg, see [Files that belong to the AROS system](#files-that-belong-to-the-aros-system).
 
 In the Shell:
 
@@ -9,7 +9,7 @@ apkg self-update --check
 apkg self-update
 ```
 
-In PkgManager: **About...** in the Project menu, **Check for a newer version**, then **Update arospkg** ([screenshots](screenshots/0.7.1/README.md)).
+In PkgManager: **About...** in the Project menu, then **Update apkg**. In arospkg 0.8 it is **Check for a newer version**, then **Update arospkg** ([screenshots](screenshots/0.7.1/README.md)).
 
 Both update apkg and the PkgManager of the same installation to the same release. Your packages, the catalogue, your package root and your icons stay as they are.
 
@@ -39,6 +39,17 @@ each file. A file that belongs to an installed package is left alone, also
 when it is recorded as a copy of your own installation. When the records
 cannot be read, nothing is changed.
 
+To have a newer apkg there before the next system update, type
+`apkg install apkg`, or install **apkg** in PkgManager. It is an ordinary
+application in `SYS:Packages`, and the system's apkg and PkgManager start it
+as long as it is the newer one. `apkg upgrade apkg`, `rollback` and `remove`
+work as for any other. After an update from PkgManager's own window, start
+PkgManager again. `apkg --system <command>` runs the system's own apkg.
+
+arospkg 0.8 did not know these owners: its self-update could replace the
+`C:apkg` of the system. `apkg self-update --repair` then puts the system's file
+back, when the copy that was kept is exactly the one the system installed.
+
 ## Which installation an apkg belongs to
 
 apkg started from a drawer with PkgManager in it belongs to that drawer. A copy elsewhere, usually `C:apkg`, belongs to whichever installation you say, and apkg remembers it in `ENVARC:arospkg/copies.json`. It never searches your disks for copies, and it never guesses:
@@ -56,7 +67,7 @@ When you update from an installation's drawer, or from PkgManager, and `C:apkg` 
 
 ## In PkgManager
 
-**Check for a newer version** shows the latest stable release and the versions of PkgManager, the apkg beside it and the copies tied to it. When any of them is behind the release, and none is newer, **Update arospkg**:
+**Check for updates** shows the latest stable release and the versions of PkgManager, the apkg beside it and the copies tied to it. When any of them is behind the release, and none is newer, **Update apkg**:
 
 1. downloads and checks the release; the progress and **Cancel** are at the
    bottom of the main window, which keeps responding;

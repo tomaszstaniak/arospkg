@@ -15,7 +15,7 @@ apkg 1.1.0 replaces arospkg 0.8 and apkg 1.0. It manages applications on any ARO
 - The short commands are back: `apkg install eza` instead of `apkg source-install SYS:Packages eza`. The long ones still work.
 - **Roll back** returns one application to its previous version, whatever else was installed or updated since.
 - The list in PkgManager shows names and descriptions, has **Run** in the row, and says why an action is not available.
-- `apkg prune SYS:Packages` removes old history and keeps one way back for each application.
+- `apkg prune` removes old history and keeps one way back for each application.
 - On a system that brought apkg, `apkg install apkg` gives you a newer one before the next system update.
 
 ## Updating
