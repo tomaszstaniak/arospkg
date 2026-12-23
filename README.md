@@ -8,7 +8,7 @@ catalogue of AROS software, and install into the same drawer.
 This page describes **apkg 1.0.0** and PkgManager for AROS x86_64 ABIv1
 (mainline AROS on a PC, and the AROS Snapshots). On ABIv11 distributions
 such as AROS One, and on the Raspberry Pi, keep using **arospkg 0.8.8**;
-see [apkg 1.0 and arospkg 0.8](#apkg-10-and-arospkg-08).
+see [Coming from arospkg 0.8](#coming-from-arospkg-08).
 
 ## Which guide do I need?
 
@@ -97,8 +97,8 @@ Install leaves two kinds of system alone:
   Install does not replace it. It adds PkgManager only if the system has
   none.
 - **A system with arospkg 0.8** (`SYS:Packages/db` exists): from apkg 1.1,
-  Install shows what moving the drawer does and asks first. See
-  [Moving from arospkg 0.8](#moving-from-arospkg-08). apkg 1.0.0 changes
+  Install asks before it imports the applications. See
+  [Coming from arospkg 0.8](#coming-from-arospkg-08). apkg 1.0.0 changes
   nothing there. Do not use both on the same `SYS:Packages`.
 
 ## Find and install a program
@@ -108,19 +108,37 @@ In PkgManager, type in the search field or pick a category on the left.
 what it will do and waits for you to confirm. **Details...** shows what a
 program needs and whether it runs on this machine; for an installed
 program it has **Open folder** and **Remove**. Installed programs go into
-their own drawers in `SYS:Packages`.
+their own drawers in `SYS:Packages`, or [where you want them](#install-programs-elsewhere).
 
 In a Shell:
 
 ```text
-apkg source-search SYS:Packages image
-apkg source-install SYS:Packages eza --yes
-apkg list SYS:Packages
-apkg remove SYS:Packages eza --yes
+apkg search image
+apkg install eza
+apkg list
+apkg remove eza
 ```
 
-Without `--yes`, a command that changes something prints its plan and
-what to type to confirm it.
+`--dry-run` with a command that changes something shows what it would do.
+`apkg --help` lists the commands.
+
+### Install programs elsewhere
+
+Programs go to `SYS:Packages` unless you say otherwise. `Work:` is an
+example of another volume:
+
+```text
+apkg install wordcraft --to Work:Text
+apkg place wordcraft Work:Text
+apkg place --category office Work:Office
+apkg place --default Work:Programs
+apkg place
+```
+
+The first line is for this installation only. The next three are rules for a
+program, for a category and for all others; the more exact rule goes first. The
+last line shows them. A program that is installed stays where it is, also when
+it is updated. [More about places](engine/docs/fusion/places.md).
 
 ## Update applications
 
@@ -130,11 +148,14 @@ PkgManager shows on its status line how many updates there are. The
 PkgManager shows the plan first and waits for you to confirm it. **Refresh** fetches
 the catalogue again.
 
-In a Shell, refresh the catalogue, then update one program:
+In a Shell, refresh the catalogue, see what is new, then update one program
+or all of them:
 
 ```text
-apkg source-refresh SYS:Packages
-apkg source-install SYS:Packages eza --yes
+apkg update
+apkg outdated
+apkg upgrade eza
+apkg upgrade --all
 ```
 
 Your own files and changed settings stay when a program is updated.
@@ -168,10 +189,9 @@ Install of a newer apkg archive to update apkg and PkgManager.
 - **An update was interrupted**, for example by a crash or a power cut.
   In a Shell: `apkg recover SYS:Packages`. It finishes the interrupted
   change.
-- **An updated program does not work.** If that update was the last
-  change apkg made to the applications, `apkg rollback-last SYS:Packages
-  <name>` shows how to return to the version it replaced. It undoes only
-  the latest change, so after other changes it says that it cannot.
+- **An updated program does not work.** `apkg rollback <name>`, or **Roll
+  back** in PkgManager, returns it to the version before the update. Other
+  programs, your files and changed settings stay as they are.
 - **A system update stops.** It stops before it changes anything, and
   says why. If the system no longer starts, start the ISO and run
   `Execute S:apkg-repair-system DH0:`
@@ -182,38 +202,30 @@ When you report a problem, include the output of
 `SYS:Tools/PackageManager/Install.log`.
 [Issues](https://github.com/tomaszstaniak/arospkg/issues).
 
-## apkg 1.0 and arospkg 0.8
+## Coming from arospkg 0.8
 
-apkg 1.0 replaces arospkg 0.8 on AROS x86_64 ABIv1. Its commands name the
-drawer they work on first, for example `apkg list SYS:Packages`; the
-arospkg 0.8 commands (`apkg install soliton`) are different, and
-[using arospkg 0.8.8](docs/guide/using.md) describes them.
+apkg 1.1 replaces arospkg 0.8 on AROS x86_64 ABIv1, ABIv11 distributions and
+the Raspberry Pi, also when the volume is FAT32. The commands are those of
+arospkg 0.8: `apkg install eza`, `apkg upgrade --all`.
 
-- **ABIv11 distributions and the Raspberry Pi:** arospkg 0.8.8 stays the
-  release to use. Its `apkg self-update` keeps working, and its catalogue
-  in AROS Packages keeps being published. A fix for it is a 0.8.x release.
-- **An existing arospkg 0.8 installation** is moved by apkg 1.1; see below.
-  apkg 1.0.0 does not take it over.
-- **Application authors** submit one manifest; it reaches both
-  [apkg 1.0 and arospkg 0.8](https://github.com/tomaszstaniak/arospkg-index#two-catalogues-from-the-same-manifests).
+apkg 1.1 goes on managing your applications where they are. No program,
+setting or icon is moved, and nothing is downloaded.
 
-### Moving from arospkg 0.8
-
-apkg 1.1 moves `SYS:Packages` of arospkg 0.8 on AROS x86_64 ABIv1, ABIv11
-distributions and the Raspberry Pi, also when the volume is FAT32. Close
-PkgManager and the programs in `SYS:Packages`, then double-click Install.
-It lists every package before it asks.
-
-- Packages come again from their signed archives. A package that AROS
-  Packages does not offer is copied as it is and gets no updates.
-- Your own and changed files go to the new drawer. When a newer package has
-  a file of the same name, yours is put beside it with `.from-0.8` added.
-- The old drawer stays complete as `SYS:Packages.old`. Until you delete it,
-  `SYS:Tools/PackageManager/Back-to-0.8` puts it back.
-- After a power cut, start Install again. It goes on from where it stopped.
+- `apkg self-update` of arospkg 0.8, its PkgManager and the Install script of
+  this archive all lead there. The first change asks whether to import the
+  applications. Listing and checking them asks nothing.
+- **Not now** keeps arospkg 0.8 in charge of them until you choose Import, or
+  type `apkg import`.
+- After a power cut, repeat the command. It goes on from where it stopped.
+- `apkg migrate back SYS:Packages`, or `Back-to-0.8` that Install puts in
+  `SYS:Tools/PackageManager`, returns to arospkg 0.8. Your programs stay as they
+  are now, so it lists what changed since the import and asks first.
 
 A FAT volume keeps no protection bits and no file comments, so apkg does not
 report them as changed there.
+
+**Application authors** submit one manifest; it reaches both
+[apkg 1.x and arospkg 0.8](https://github.com/tomaszstaniak/arospkg-index#two-catalogues-from-the-same-manifests).
 
 ## For application authors
 

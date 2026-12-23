@@ -94,33 +94,25 @@ source), not with this archive.
 Coming from arospkg 0.8
 -----------------------
 
-Install finds SYS:Packages of arospkg 0.8, lists what will happen to each
-program, and asks. If you answer y:
+Install finds the applications of arospkg 0.8 in SYS:Packages and asks. If
+you answer y, apkg goes on managing them where they are:
 
-- Programs that AROS Packages offers are downloaded again and installed
-  from their signed archives, in the current version. The others are copied
-  as they are and get no updates.
-- Your own files, changed settings and changed icons move into the new
-  drawers. Where a newer version has its own file of that name, yours is
-  beside it with the ending .from-0.8.
-- The old drawer stays complete as SYS:Packages.old. Delete it when you are
-  satisfied; until then you need room for both.
-- Many programs are one drawer deeper than before: SYS:Packages/igame/iGame
-  is now SYS:Packages/igame/iGame/iGame. Install lists the lines in S:,
-  ENVARC: and SYS:WBStartup that name an old place. It does not change
-  them; correct them yourself.
+- No program, setting or icon is moved, and nothing is downloaded. Each
+  program keeps its version until you update it.
+- The version that arospkg 0.8 kept before its last update is still there
+  for Roll back.
+- PkgManager and apkg do the same without Install when they are the ones you
+  start first: PkgManager shows Import, and a Shell command that changes
+  something asks. "Not now" keeps arospkg 0.8 in charge.
 
-This also works when SYS: is a FAT32 volume, as on the Raspberry Pi. FAT
-keeps no protection bits and no file comments; apkg does not report them as
-changed there.
+This also works when SYS: is a FAT32 volume, as on the Raspberry Pi. If the
+import is cut off by a power cut, run Install again: it goes on where it
+stopped.
 
-Quit PkgManager and the programs in SYS:Packages before you answer. If the
-move is cut off, by a lost connection or a power cut, run Install again: it
-goes on where it stopped.
-
-To go back, double-click SYS:Tools/PackageManager/Back-to-0.8. It puts the
-old SYS:Packages and the old C:apkg back, and keeps the new drawer as
-SYS:Packages.undone.
+To go back, double-click SYS:Tools/PackageManager/Back-to-0.8. arospkg 0.8
+gets its records and its C:apkg back. The programs stay as they are now, so
+it first lists what you installed, updated or removed since, with what
+arospkg 0.8 will make of each, and asks.
 
 
 Known limitations

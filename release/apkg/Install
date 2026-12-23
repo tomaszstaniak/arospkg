@@ -11,10 +11,9 @@
 ;                                SYS:Tools/PackageManager/apkg-previous
 ;   system managed by apkg       C:apkg belongs to the system and is left as
 ;                                it is; PkgManager only if the system has none
-;   arospkg 0.8 (SYS:Packages/db) shows what moving SYS:Packages to this apkg
-;                                would do and asks. The old drawer is kept
-;                                as SYS:Packages.old, the old C:apkg as
-;                                SYS:Tools/PackageManager/apkg-0.8, and
+;   arospkg 0.8 (SYS:Packages/db) asks, and imports its applications where they
+;                                are: none is moved or downloaded. Its C:apkg is
+;                                kept as SYS:Tools/PackageManager/apkg-0.8, and
 ;                                Back-to-0.8 beside it goes back.
 ; Running it again is safe. The Install of a newer archive updates apkg and
 ; PkgManager. What happened is in SYS:Tools/PackageManager/Install.log.
@@ -41,48 +40,36 @@ If NOT EXISTS Config/policy-apps.json
   Quit 10
 EndIf
 
-; arospkg 0.8 keeps its records in SYS:Packages/db. The second test finds a
-; move that was cut off between its two renames.
-Set move 0
-If EXISTS SYS:Packages/db
-  Set move 1
-EndIf
-If EXISTS SYS:Packages.old/db
-  If NOT EXISTS SYS:Packages/.apkg/state
-    Set move 1
-  EndIf
-EndIf
 Copy >NIL: apkg T:apkg-install-tool CLONE QUIET
 Protect >NIL: T:apkg-install-tool +rwed
-If "$move" EQ "1"
-  Echo "SYS:Packages is managed by arospkg 0.8. Moving it to apkg @VERSION@ will do this:"
+; arospkg 0.8 keeps its records in SYS:Packages/db. An import that was agreed
+; to and cut off is finished by the same command.
+If EXISTS SYS:Packages/db
+  Echo "The applications in SYS:Packages were installed by arospkg 0.8."
+  Echo "apkg @VERSION@ can go on managing them where they are. No program or setting is"
+  Echo "moved, and nothing is downloaded. You can go back to arospkg 0.8 later."
   Echo ""
-  T:apkg-install-tool migrate move SYS:Packages --policy Config/policy-apps.json
-  Set st $RC
-  If $st EQ 16 VAL
-    Echo ""
-    Echo "Quit the PkgManager of arospkg 0.8 and all programs started from SYS:Packages first."
-    Ask "Move SYS:Packages now? (y/N)"
-    If NOT WARN
-      Echo "SYS:Packages was not moved. Nothing was changed. Keep using arospkg 0.8," >>T:apkg-install.log
-      Echo "or run Install again." >>T:apkg-install.log
-      Echo "RESULT refused: arospkg 0.8 kept" >>T:apkg-install.log
-      Delete >NIL: T:apkg-install-tool QUIET
-      Type T:apkg-install.log
-      Quit 5
-    EndIf
-    T:apkg-install-tool migrate move SYS:Packages --policy Config/policy-apps.json --yes
-    Set st $RC
+  Echo "Quit the PkgManager of arospkg 0.8 first."
+  Ask "Import the applications now? (y/N)"
+  If NOT WARN
+    Echo "The applications were not imported. Nothing was changed. Keep using arospkg 0.8," >>T:apkg-install.log
+    Echo "or run Install again." >>T:apkg-install.log
+    Echo "RESULT refused: arospkg 0.8 kept" >>T:apkg-install.log
+    Delete >NIL: T:apkg-install-tool QUIET
+    Type T:apkg-install.log
+    Quit 5
   EndIf
+  T:apkg-install-tool --root SYS:Packages import --yes
+  Set st $RC
   If $st GT 0 VAL
-    Echo "SYS:Packages was not moved (apkg status $st); the reason is above." >>T:apkg-install.log
+    Echo "The applications were not imported (apkg status $st); the reason is above." >>T:apkg-install.log
     Echo "arospkg 0.8 is still in place. To try again, run Install again." >>T:apkg-install.log
-    Echo "RESULT failed: move from arospkg 0.8" >>T:apkg-install.log
+    Echo "RESULT failed: import from arospkg 0.8" >>T:apkg-install.log
     Delete >NIL: T:apkg-install-tool QUIET
     Type T:apkg-install.log
     Quit 10
   EndIf
-  Echo "Moved SYS:Packages from arospkg 0.8. The old drawer is SYS:Packages.old." >>T:apkg-install.log
+  Echo "Imported the applications of arospkg 0.8 in SYS:Packages." >>T:apkg-install.log
 EndIf
 
 Set mode fresh
@@ -184,10 +171,10 @@ If "$pm" EQ "$dest/PkgManager"
 EndIf
 Copy >NIL: README.txt Config/policy-apps.json $dest CLONE QUIET
 
-If EXISTS SYS:Packages.old/db
+If EXISTS SYS:Packages/.apkg-legacy
   Copy >NIL: Back-to-0.8 Back-to-0.8.info $dest CLONE QUIET
-  Copy >NIL: apkg $dest/apkg-move CLONE QUIET
-  Protect >NIL: $dest/apkg-move +rwed
+  Copy >NIL: apkg $dest/apkg-back CLONE QUIET
+  Protect >NIL: $dest/apkg-back +rwed
   Echo "To go back to arospkg 0.8: double-click $dest/Back-to-0.8." >>T:apkg-install.log
 EndIf
 

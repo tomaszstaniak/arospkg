@@ -1,25 +1,31 @@
-; Goes back from apkg @VERSION@ to arospkg 0.8 after Install moved SYS:Packages.
-; SYS:Packages.old becomes SYS:Packages again, as it was before the move. The
-; drawer of this apkg is kept as SYS:Packages.undone, with everything that was
-; installed or saved in it since. Running it again after a power cut is safe.
+; Goes back from apkg @VERSION@ to arospkg 0.8 after Install imported its
+; applications. arospkg 0.8 gets its records of SYS:Packages back. The
+; applications stay as they are now: what was installed, updated or removed
+; since is listed first, with what arospkg 0.8 will make of it.
+; Running it again after a power cut is safe.
 FailAt 21
 Set dest SYS:Tools/PackageManager
-If EXISTS SYS:Packages.old/db
-  Echo "Quit PkgManager and all programs started from SYS:Packages first."
-  Ask "Go back to arospkg 0.8 now? (y/N)"
-  If NOT WARN
-    Echo "Nothing was changed."
-    Quit 5
-  EndIf
-  $dest/apkg-move migrate undo SYS:Packages
+If EXISTS SYS:Packages/.apkg-legacy
+  Echo "Quit PkgManager first."
+  $dest/apkg-back migrate back SYS:Packages
   Set st $RC
+  If $st EQ 16 VAL
+    Echo ""
+    Ask "Go back to arospkg 0.8 all the same? (y/N)"
+    If NOT WARN
+      Echo "Nothing was changed."
+      Quit 5
+    EndIf
+    $dest/apkg-back migrate back SYS:Packages --yes
+    Set st $RC
+  EndIf
   If $st GT 0 VAL
-    Echo "Could not restore SYS:Packages (apkg status $st); the reason is above."
+    Echo "Could not go back (apkg status $st); the reason is above."
     Quit 10
   EndIf
 Else
   If NOT EXISTS SYS:Packages/db
-    Echo "There is no drawer of arospkg 0.8 to go back to (SYS:Packages.old)."
+    Echo "SYS:Packages has no records of arospkg 0.8 to go back to."
     Quit 10
   EndIf
 EndIf

@@ -31,7 +31,7 @@ when a check fails.
 
 ## About this guide
 
-For application authors. This guide uses **apkg-pack 0.3.0**. A package you submit reaches **apkg 1.0** and, for applications, **arospkg 0.8.x**; see [apkg 1.0 and arospkg 0.8](../../README.md#apkg-10-and-arospkg-08).
+For application authors. This guide uses **apkg-pack 0.3.0**. A package you submit reaches **apkg 1.0** and, for applications, **arospkg 0.8.x**; see [Coming from arospkg 0.8](../../README.md#coming-from-arospkg-08).
 
 AROS Packages is the shared package repository of apkg, kept in [arospkg-index](https://github.com/tomaszstaniak/arospkg-index). arospkg 0.8.x reads the catalogue files on its `main` branch; apkg 1.0 reads the signed channel on its `channel` branch, at `https://apkg.cc/packages/<target>`. This guide is for an author who already publishes a ZIP, for example on AROS Archives, Aminet or a GitHub release, and wants apkg to install it. You keep the archive as it is. You write one small manifest beside it, check the two together and submit them.
 
