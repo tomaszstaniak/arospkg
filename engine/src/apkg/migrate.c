@@ -2940,6 +2940,7 @@ static mj *record_file(const char *root, const char *folder, const char *name, u
     *code = parsed == -2 ? APKG_NOMEM : parsed ? APKG_INVALID : APKG_OK;
     return parsed ? NULL : record;
 }
+char *(*ak_legacy_describe)(const char *record);
 apkg_status ak_legacy_previous(apkg_ctx *c, const apkg_snapshot *s, size_t row, char version[256],
                                char **record, const char **why) {
     const char *name = s->rows[row].name.value.data, *text_, *leaf;
@@ -3038,6 +3039,16 @@ apkg_status ak_legacy_previous(apkg_ctx *c, const apkg_snapshot *s, size_t row, 
     m = calloc(1, sizeof *m);
     set = calloc(s->nrows, sizeof *set);
     code = m && set ? APKG_OK : APKG_NOMEM;
+    /* 0.8 wrote it at installation where the archive had none. Its hash is
+     * checked with the others below. */
+    if (!code && !(*subdir ? ak_path(path, draft, subdir) || ak_path(from, path, "application.json")
+                           : ak_path(from, draft, "application.json")) &&
+        !ak_exists(from) && ak_legacy_describe) {
+        char *text = ak_legacy_describe((const char *)old_raw);
+        if (text && ak_write(from, text, strlen(text), 0))
+            code = APKG_IO;
+        free(text);
+    }
     for (; !code && nset < s->nrows; nset++) {
         const char *other = s->rows[nset].name.value.data;
         set[nset] = malloc(strlen(other) + 6);
@@ -3072,10 +3083,18 @@ apkg_status ak_legacy_previous(apkg_ctx *c, const apkg_snapshot *s, size_t row, 
             code = APKG_INVALID;
         else
             code = ak_blob_retain(c, sha, size, *subdir ? from : path);
+        if (code) {
+            static char said[400];
+            snprintf(said, sizeof said, "%.300s of the earlier version cannot be taken from its archive (%s)",
+                     code == APKG_INVALID ? "a file" : inside,
+                     code == APKG_IO ? strerror(errno) : "it does not match its record");
+            *why = said;
+        }
     }
     code = ak_blob_batch_end(c, code);
     if (code) {
-        *why = "the archive of the earlier version lacks a file of its record";
+        if (!*why)
+            *why = "the files of the earlier version could not be stored";
         goto done;
     }
     {

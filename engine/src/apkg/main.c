@@ -302,6 +302,7 @@ static int apkg_main(int argc, char **argv) {
 #ifdef APKG_UNPACK
     /* Channel archives may be rebuilt from authors' ZIP and LHA archives. */
     apkg_client_unpacker(ak_unpack_author_archive);
+    ak_legacy_describe = ak_day_describe;
 #endif
     const char *base = strrchr(argv[0], '/'); base = base ? base + 1 : argv[0];
     const char *dos = strrchr(base, ':'); if (dos) base = dos + 1;

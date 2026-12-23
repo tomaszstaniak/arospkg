@@ -979,9 +979,13 @@ static pkg_status change(pkg_ctx *c, const char *index_path, const char *id, apk
     if (code == APKG_CANCELLED && a->declined) {
         apkg_error_free(err);
         st = pkg_fail(e, PKG_E_CANCELLED, "the plan was not accepted", "Nothing was changed.", id);
-    } else if (code)
+    } else if (code) {
         st = view_error(e, code, err, id, c->root);
-    else
+        /* What is lacking is a record or an archive here, no offer of a
+         * source and no room on the volume. */
+        if (action == APKG_CLIENT_ROLLBACK_PACKAGE && (code == APKG_NOT_FOUND || code == APKG_INTEGRITY || strstr(e->summary, "earlier version")))
+            snprintf(e->detail, sizeof e->detail, "Nothing was changed.");
+    } else
         apkg_error_free(err);
     apkg_result_free(r);
     free(a);

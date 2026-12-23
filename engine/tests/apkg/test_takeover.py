@@ -123,7 +123,16 @@ class Takeover(unittest.TestCase):
         with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as z:
             for name, data in files.items():
                 z.writestr('Drawer/' + name, data)
-        old = dict(now, version='0.9', archive_sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),
+        # What 0.8 wrote itself, as its archive has none: ops.c, app_stage.
+        described = ('{\n  "schema":1,\n  "id":"newer",\n  "version":"0.9",\n  "revision":1,\n'
+                     '  "targets": [ { "os":"aros", "arch":"x86_64", "abi":"v11" } ],\n'
+                     '  "requires_system": [ { "type":"library", "id":"stdc.library", "min_version":5 } ],\n'
+                     '  "launch": { "executable":"program", "mode":"workbench", "working_directory":"." }\n}\n')
+        files['application.json'] = described.encode()
+        old = dict(now, revision=1, arch='x86_64', abi='v11',
+                   requires_system=[dict(type='library', id='stdc.library', min_version=5)],
+                   launch=dict(executable='program', mode='workbench', working_directory='.'),
+                   version='0.9', archive_sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),
                    archive_size=archive.stat().st_size,
                    contents=[dict(path=n, sha256=hashlib.sha256(d).hexdigest(), size=len(d)) for n, d in files.items()])
         (self.root / 'db/previous').mkdir()
@@ -141,6 +150,7 @@ class Takeover(unittest.TestCase):
         self.ok(cli('--root', self.root, 'rollback', 'newer'))
         self.assertEqual((self.root / 'newer/program').read_bytes(), b'newer 0.9')
         self.assertEqual((self.root / 'newer/help/old.txt').read_bytes(), b'old')
+        self.assertEqual((self.root / 'newer/application.json').read_text(), described)
         self.assertFalse((self.root / 'newer/gone').exists())
         self.assertEqual((self.root / 'newer/.hidden').read_bytes(), b'my setting')
         self.assertEqual((self.root / 'newer/scores').read_bytes(), b'100')

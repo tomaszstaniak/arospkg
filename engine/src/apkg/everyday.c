@@ -4,6 +4,7 @@
 #include "everyday.h"
 #include "internal.h"
 #include "pkg_target.h"
+#include "../../components/arospkg/src/libpkg/app.h"
 #include "../../components/arospkg/src/libpkg/json.h"
 #include "../../components/arospkg/src/libpkg/news.h"
 #include <dirent.h>
@@ -18,6 +19,30 @@
 
 #define INDEX_MAX (16u * 1024u * 1024u)
 #define LEGACY_RECORDS ".apkg-legacy/db/installed"
+
+/* As app_stage of 0.8's ops.c, from the record it kept. */
+char *ak_day_describe(const char *record) {
+    char id[PKG_MAXID] = "", version[64] = "", arch[16] = "", abi[8] = "", why[160], *out = NULL;
+    req_ent reqs[MAXREQ];
+    pkg_launch launch;
+    int nreq = 0;
+    js_tok *t;
+    int n = js_parse_alloc(record, strlen(record), &t, PKG_JSON_MAXTOK);
+    if (n <= 0)
+        return NULL;
+    if (launch_from_object(record, t, n, js_member(record, t, n, 0, "launch"), &launch, why, sizeof why) == 1 &&
+        !js_str(record, t, js_member(record, t, n, 0, "name"), id, sizeof id) &&
+        !js_str(record, t, js_member(record, t, n, 0, "version"), version, sizeof version) &&
+        !js_str(record, t, js_member(record, t, n, 0, "arch"), arch, sizeof arch) &&
+        !js_str(record, t, js_member(record, t, n, 0, "abi"), abi, sizeof abi)) {
+        if (req_parse(record, t, n, 0, reqs, MAXREQ, &nreq, why, sizeof why))
+            nreq = 0;
+        out = app_text(id, version, js_long(record, t, js_member(record, t, n, 0, "revision"), 0), arch, abi,
+                       reqs, nreq, &launch);
+    }
+    free(t);
+    return out;
+}
 
 /* ---- writing ------------------------------------------------------------ */
 

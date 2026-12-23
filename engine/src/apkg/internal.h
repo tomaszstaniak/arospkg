@@ -367,6 +367,11 @@ apkg_status ak_history_prune(apkg_ctx *, const apkg_snapshot *, int everything, 
 void ak_retention(apkg_ctx *, const apkg_plan *);
 /* The reader set by apkg_client_unpacker (an apkg_unpack_fn), or NULL. */
 int (*ak_client_unpacker(void))(const char *, const char *, char[160]);
+/* The application.json arospkg 0.8 wrote for an archive without one, from its
+ * registry entry. NULL: this program does not carry 0.8's writer. The one
+ * there is, ak_day_describe, is in everyday.c. Allocated, or NULL. */
+extern char *(*ak_legacy_describe)(const char *record);
+char *ak_day_describe(const char *record);
 /* The version arospkg 0.8 kept of an imported package that nobody changed
  * since (migrate.c). NOT_FOUND: none. With `record`, its installed entry,
  * its files being objects of the store then; *why may say more. */
