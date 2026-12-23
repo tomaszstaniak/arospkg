@@ -254,6 +254,7 @@ int apkg_self_update(const char *current, const char *root, const su_opts *o)
         printf("Recorded: %s %s.\n\n", self, w.kind == SU_WHERE_ALONE ? "is used on its own"
                                                                        : "belongs to that installation");
     }
+    if (o->record) return 0;
     if (!o->check && in.home != SU_HOME_NONE) {
         /* C:apkg is where the release README puts a copy: a known place,
            asked about once, never searched for anywhere else. */

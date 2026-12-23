@@ -507,6 +507,8 @@ static int apkg_main(int argc, char **argv) {
                 o.recover = 1;
             else if (!strcmp(argv[i], "--repair"))
                 o.repair = 1;
+            else if (!strcmp(argv[i], "--record"))
+                o.record = 1; /* the Install script: note where this apkg belongs */
             else if (!strcmp(argv[i], "--protocol"))
                 o.protocol = 1;
             else if (!strcmp(argv[i], "--plain"))
@@ -533,6 +535,10 @@ static int apkg_main(int argc, char **argv) {
                 fputs("Usage: apkg self-update [--check | --recover | --repair] [--drawer DRAWER | --apkg-only] [--root ROOT]\n", stderr);
                 return APKG_INVALID;
             }
+        }
+        if (o.record && (!o.drawer || o.check || o.recover || o.repair)) {
+            fputs("apkg self-update --record needs --drawer DRAWER or --apkg-only\n", stderr);
+            return APKG_INVALID;
         }
         pr_init(0, plain, color);
         return apkg_self_update(APKG_RELEASE, root, &o);

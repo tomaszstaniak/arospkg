@@ -168,6 +168,10 @@ If "$pm" EQ "$dest/PkgManager"
   EndIf
   Protect >NIL: $dest/PkgManager +rwed
   Echo "Installed $dest/PkgManager." >>T:apkg-install.log
+  If NOT "$mode" EQ "managed"
+    ; apkg self-update then updates both.
+    C:apkg >>T:apkg-install-detail self-update --drawer $dest --record
+  EndIf
 EndIf
 Copy >NIL: README.txt Config/policy-apps.json $dest CLONE QUIET
 

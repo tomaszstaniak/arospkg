@@ -60,6 +60,8 @@ apkg started from a drawer with PkgManager in it belongs to that drawer. A copy 
   stops, changes nothing and says how to answer.
 - `apkg self-update --drawer "<drawer>"` ties the copy to that drawer.
 - `apkg self-update --apkg-only` updates the copy on its own.
+- With `--record` after either of them, apkg only notes the choice. The
+  Install script does this for `C:apkg` and the PkgManager it installs.
 - With nothing recorded and nothing in sight, only the copy is updated, and
   apkg says how to include PkgManager.
 
