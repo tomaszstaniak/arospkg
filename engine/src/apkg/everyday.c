@@ -765,12 +765,14 @@ static void fetch_unsigned(const char *root) {
 apkg_status apkg_client_refresh(const char *root, const char *name, int json, const apkg_observer *observer,
                                 char **report, apkg_error **e) {
     ak_day was, now;
+    /* First, so that both sides of the comparison have what it adds: a list
+     * fetched in between makes every package it describes look updated. */
+    fetch_unsigned(root);
     int had = !ak_day_read(root, AK_DAY_INDEX, &was, NULL);
     apkg_status code = apkg_client_source_refresh(root, name, json, observer, report, e);
     /* A source that could not be read keeps its last index: what the others
      * brought is still news. A cancelled refresh is none. */
     if (had && code != APKG_CANCELLED && report && *report) {
-        fetch_unsigned(root);
         if (!ak_day_read(root, AK_DAY_INDEX, &now, NULL)) {
             remember(root, &was, &now);
             ak_day_free(&now);

@@ -222,6 +222,51 @@ const char *pm_action_label(pm_action a)
          : a == PM_ACT_RESTART ? "Needs restart" : "";
 }
 
+const char *pm_app_title(const pm_app *a) { return a->title[0] ? a->title : a->name; }
+
+pm_rowdoes pm_row_does(const pm_app *a)
+{
+    if (a->action == PM_ACT_INSTALL) return PM_ROW_INSTALL;
+    if (a->action == PM_ACT_UPDATE) return PM_ROW_UPDATE;
+    if (a->action == PM_ACT_RESTART) return PM_ROW_PAGE;
+    if (!a->installed) return PM_ROW_NONE;
+    if (!strcmp(a->state, "system") || a->start == PM_START_UNKNOWN) return PM_ROW_PAGE;
+    return a->start == PM_START_READY ? PM_ROW_RUN : PM_ROW_OPEN;
+}
+
+const char *pm_row_label(const pm_app *a)
+{
+    switch (pm_row_does(a)) {
+    case PM_ROW_INSTALL: return "Install";
+    case PM_ROW_UPDATE:  return "Update";
+    case PM_ROW_RUN:     return "Run";
+    case PM_ROW_OPEN:    return "Open folder";
+    case PM_ROW_PAGE:    return pm_action_label(a->action);
+    case PM_ROW_NONE:    break;
+    }
+    return "";
+}
+
+int pm_apps_show_source(const pm_apps *a, int enabled)
+{
+    int i;
+    if (enabled > 1) return 1;
+    for (i = 0; i < a->n; i++)
+        if (a->v[i].also[0] || !strcmp(a->v[i].state, "conflict") || !strcmp(a->v[i].state, "other-authority")) return 1;
+    return 0;
+}
+
+void pm_app_version(const pm_app *a, char *out, size_t n)
+{
+    if ((a->action == PM_ACT_UPDATE || a->action == PM_ACT_RESTART) && a->installed_version[0]) {
+        /* The same version built again: only the revision tells them apart. */
+        if (!strcmp(a->installed_version, a->version) && a->installed_revision && a->revision)
+            snprintf(out, n, "%s, revision %llu -> %llu", a->version, a->installed_revision, a->revision);
+        else snprintf(out, n, "%s -> %s", a->installed_version, a->version);
+    }
+    else snprintf(out, n, "%s", a->installed && a->installed_version[0] ? a->installed_version : a->version);
+}
+
 const char *pm_state_text(const char *state)
 {
     if (!strcmp(state, "install")) return "Available for this system.";
@@ -254,7 +299,8 @@ static int nocase_has(const char *hay, const char *needle)
 int pm_app_matches(const pm_app *a, const char *term)
 {
     if (!term || !term[0]) return 1;
-    return nocase_has(a->name, term) || nocase_has(a->summary, term);
+    return nocase_has(a->name, term) || nocase_has(a->title, term) || nocase_has(a->summary, term) ||
+           nocase_has(a->category, term);
 }
 
 static int find_name(const pm_apps *a, const char *name)
@@ -267,8 +313,36 @@ static int find_name(const pm_apps *a, const char *name)
 static int by_name(const void *x, const void *y)
 {
     const pm_app *a = x, *b = y;
-    int c = strcasecmp(a->name, b->name);
+    int c = strcasecmp(pm_app_title(a), pm_app_title(b));
+    if (!c) c = strcasecmp(a->name, b->name);
     return c ? c : strcmp(a->name, b->name);
+}
+
+void pm_apps_sort(pm_apps *a)
+{
+    if (a->n > 1) qsort(a->v, (size_t)a->n, sizeof *a->v, by_name);
+}
+
+void pm_start_apply(pm_apps *apps, const char *lines)
+{
+    const char *p;
+    for (p = lines ? lines : ""; *p;) {
+        size_t len = strcspn(p, "\n");
+        char name[256], state[16] = "", title[64] = "";
+        int at;
+        if (len && !column(p, len, 0, name, sizeof name) && (at = find_name(apps, name)) >= 0 && apps->v[at].installed) {
+            pm_app *a = &apps->v[at];
+            column(p, len, 1, state, sizeof state);
+            column(p, len, 2, title, sizeof title);
+            column(p, len, 3, a->program, sizeof a->program);
+            column(p, len, 4, a->why, sizeof a->why);
+            a->start = !strcmp(state, "ready") ? PM_START_READY : !strcmp(state, "none") ? PM_START_NONE
+                     : !strcmp(state, "broken") ? PM_START_BROKEN : PM_START_UNKNOWN;
+            if (!a->title[0]) snprintf(a->title, sizeof a->title, "%s", title);
+        }
+        p += len;
+        if (*p) p++;
+    }
 }
 
 static void jcopy(const char *j, const js_tok *t, int n, int obj, const char *key, char *out, size_t sz)
@@ -311,6 +385,15 @@ int pm_apps_build(const char *json, const char *installed, pm_apps *out)
         jcopy(json, t, nt, e, "state", a->state, sizeof a->state);
         jcopy(json, t, nt, e, "summary", a->summary, sizeof a->summary);
         jcopy(json, t, nt, e, "category", a->category, sizeof a->category);
+        jcopy(json, t, nt, e, "target", a->target, sizeof a->target);
+        jcopy(json, t, nt, e, "archive_bytes", rev, sizeof rev);
+        a->archive_bytes = strtoull(rev, NULL, 10);
+        also = js_member(json, t, nt, e, "requires_system");
+        if (also >= 0 && t[also].type == JS_ARR && t[also].size) {
+            int size = t[also].end - t[also].start;
+            if (size < (int)sizeof a->requires) snprintf(a->requires, sizeof a->requires, "%.*s", size, json + t[also].start);
+            else a->requires_long = 1;
+        }
         also = js_member(json, t, nt, e, "also");
         for (k = 0; also >= 0 && t[also].type == JS_ARR && k < t[also].size; k++) {
             int o = js_elem(t, nt, also, k);
@@ -346,6 +429,15 @@ int pm_apps_build(const char *json, const char *installed, pm_apps *out)
                 continue;
             } else a = &out->v[at];
             a->installed = 1;
+            {
+                /* The engine lists "VERSION (revision N)". */
+                char *at_rev = strstr(version, " (revision ");
+                if (at_rev && at_rev[strlen(at_rev) - 1] == ')') {
+                    a->installed_revision = strtoull(at_rev + 11, NULL, 10);
+                    *at_rev = 0;
+                    if (!a->source[0]) { snprintf(a->version, sizeof a->version, "%s", version); a->revision = a->installed_revision; }
+                }
+            }
             snprintf(a->installed_version, sizeof a->installed_version, "%s", version);
             if (!a->summary[0]) snprintf(a->summary, sizeof a->summary, "%s", summary);
             if (!a->category[0]) snprintf(a->category, sizeof a->category, "%s", category);
@@ -359,12 +451,13 @@ int pm_apps_build(const char *json, const char *installed, pm_apps *out)
         /* A system package the sources offer in another version than the
            installed one: an update that waits for a restart. */
         if (!strcmp(a->state, "system") && a->installed && a->installed_version[0] && a->version[0]
-            && strcmp(a->version, a->installed_version))
+            && (strcmp(a->version, a->installed_version)
+                || (a->installed_revision && a->revision && a->revision != a->installed_revision)))
             a->action = PM_ACT_RESTART;
         if (a->action == PM_ACT_UPDATE) out->updates++;
         if (a->action == PM_ACT_RESTART) out->restarts++;
     }
-    qsort(out->v, (size_t)out->n, sizeof *out->v, by_name);
+    pm_apps_sort(out);
     return 0;
 }
 
@@ -375,6 +468,80 @@ void pm_apps_free(pm_apps *a)
 }
 
 /* ---------------------------------------------------------------- details */
+
+static void append(char *out, size_t n, const char *sep, const char *text)
+{
+    size_t k = strlen(out);
+    if (k + strlen(text) + strlen(sep) + 1 > n) return;     /* whole items only */
+    snprintf(out + k, n - k, "%s%s", k ? sep : "", text);
+}
+
+/* One relation list as words: "name", "name 1.2 or later". */
+static void relation_words(const char *j, const js_tok *t, int nt, int obj, const char *key, char *out, size_t n)
+{
+    int a = js_member(j, t, nt, obj, key), i, e;
+    out[0] = 0;
+    if (a < 0 || t[a].type != JS_ARR) return;
+    for (i = 0; (e = js_elem(t, nt, a, i)) >= 0; i++) {
+        char name[256], min[96], item[380];
+        jcopy(j, t, nt, e, "name", name, sizeof name);
+        jcopy(j, t, nt, e, "min_version", min, sizeof min);
+        if (!name[0]) continue;
+        snprintf(item, sizeof item, "%s%s%s%s", name, min[0] ? " " : "", min, min[0] ? " or later" : "");
+        append(out, n, ", ", item);
+    }
+}
+
+static int needs_read(const char *j, const js_tok *t, int nt, int obj, pm_needs *out)
+{
+    int a, i, e;
+    memset(out, 0, sizeof *out);
+    if (obj < 0 || t[obj].type != JS_OBJ || js_member(j, t, nt, obj, "requires_system") < 0) return -1;
+    relation_words(j, t, nt, obj, "depends", out->depends, sizeof out->depends);
+    relation_words(j, t, nt, obj, "recommends", out->recommends, sizeof out->recommends);
+    relation_words(j, t, nt, obj, "conflicts", out->conflicts, sizeof out->conflicts);
+    relation_words(j, t, nt, obj, "replaces", out->replaces, sizeof out->replaces);
+    a = js_member(j, t, nt, obj, "needed_by");
+    for (i = 0; a >= 0 && t[a].type == JS_ARR && (e = js_elem(t, nt, a, i)) >= 0; i++) {
+        char who[256];
+        if (js_str(j, t, e, who, sizeof who) == 0) append(out->needed_by, sizeof out->needed_by, ", ", who);
+    }
+    a = js_member(j, t, nt, obj, "requires_system");
+    for (i = 0; t[a].type == JS_ARR && (e = js_elem(t, nt, a, i)) >= 0; i++) {
+        char id[128], min[24], state[16], detail[200], item[400], what[170];
+        jcopy(j, t, nt, e, "id", id, sizeof id);
+        jcopy(j, t, nt, e, "min_version", min, sizeof min);
+        jcopy(j, t, nt, e, "state", state, sizeof state);
+        jcopy(j, t, nt, e, "detail", detail, sizeof detail);
+        if (!id[0]) continue;
+        if (!strcmp(min, "0")) min[0] = 0;
+        snprintf(what, sizeof what, "%s%s%s", id, min[0] ? " " : "", min);
+        snprintf(item, sizeof item, "%s: %s%s%s%s", what, state, detail[0] ? " (" : "", detail, detail[0] ? ")" : "");
+        append(out->system, sizeof out->system, "\n", item);
+        if (!strcmp(state, "missing")) { out->missing++; append(out->missing_text, sizeof out->missing_text, ", ", what); }
+        else if (!strcmp(state, "satisfied")) out->satisfied++;
+        else out->undetermined++;
+    }
+    out->known = 1;
+    return 0;
+}
+
+int pm_needs_parse(const char *json, pm_needs *out)
+{
+    js_tok *t = NULL;
+    int nt, rc;
+    memset(out, 0, sizeof *out);
+    if (!json || !json[0]) return -1;
+    nt = js_parse_alloc(json, strlen(json), &t, PKG_JSON_MAXTOK);
+    rc = nt > 0 ? needs_read(json, t, nt, 0, out) : -1;
+    free(t);
+    return rc;
+}
+
+const char *pm_needs_word(const pm_needs *n)
+{
+    return !n->known ? "" : n->missing ? "missing" : n->undetermined ? "undetermined" : n->satisfied ? "satisfied" : "none";
+}
 
 int pm_details_parse(const char *json, pm_details *out)
 {
@@ -410,6 +577,7 @@ int pm_details_parse(const char *json, pm_details *out)
         jcopy(json, t, nt, e, "chosen", flag, sizeof flag); o->chosen = !strcmp(flag, "true");
         jcopy(json, t, nt, e, "system", flag, sizeof flag); o->system = !strcmp(flag, "true");
         jcopy(json, t, nt, e, "target_matches", flag, sizeof flag); o->target_matches = !strcmp(flag, "true");
+        if (o->chosen) needs_read(json, t, nt, js_member(json, t, nt, e, "needs"), &out->needs);
         out->n++;
     }
     free(t);

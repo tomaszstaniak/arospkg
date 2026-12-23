@@ -88,6 +88,10 @@ size_t pm_plan_format(const pm_plan *, const pm_plan_ctx *, char *out, size_t n)
 /* "3.4 MB", "220 KB", "17 bytes". */
 void pm_size_text(unsigned long long bytes, char *out, size_t n);
 
+/* The Shell command that finishes or undoes an interrupted operation in
+   `root`: "apkg doctor --retry", with --root for another drawer. */
+void pm_recover_command(const char *root, char *out, size_t n);
+
 /* The gauge's line for one engine event: the phase as a word, the package
    and the amount ("Downloading folio: 1.2 MB of 3.4 MB"). `unit` is the
    engine's (bytes, files, packages, or ""). Returns the percentage to

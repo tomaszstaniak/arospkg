@@ -99,7 +99,7 @@ compile apkg "$cc" "$@" $warn -Wl,--allow-multiple-definition $both -DMBEDTLS_CO
 # shellcheck disable=SC2086
 compile PkgManager "$cc" "$@" $warn -Wl,--allow-multiple-definition $both -DMBEDTLS_CONFIG_FILE='<mbedtls_config.h>' \
     -DLINKTEXT_EMBEDDED -Icomponents/arospkg/third_party/zunekit \
-    $libpkg/*.c components/arospkg/src/pkgmanager/*.c components/arospkg/third_party/zunekit/*.c src/apkg/unpack.c src/apkg/everyday.c $sources \
+    $libpkg/*.c components/arospkg/src/pkgmanager/*.c components/arospkg/third_party/zunekit/*.c src/apkg/unpack.c src/apkg/everyday.c src/apkg/view.c $sources \
     $tls & manager_job=$!
 wait "$apkg_job"
 wait "$manager_job"

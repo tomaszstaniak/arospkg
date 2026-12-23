@@ -53,9 +53,11 @@ static int contained_path(const char *folder, const char *relative, char *out,
                strcmp(canonical, out);
     return lstat(out, &st) || !S_ISREG(st.st_mode);
 }
-static apkg_status inspect(const char *folder, const char *target,
-                           struct pkg_application *app, char *canonical,
-                           char *program, char *working, apkg_error **e) {
+/* `quick`: the program's first bytes only, for a list of many programs; else
+ * the whole file is read, so that a damaged disk is found before a start. */
+apkg_status ak_bundle_inspect(const char *folder, const char *target, int quick,
+                              struct pkg_application *app, char *canonical,
+                              char *program, char *working, apkg_error **e) {
     unsigned char *raw = NULL, binary[64];
     size_t len, n;
     char path[AK_PATH], why[256];
@@ -89,7 +91,14 @@ static apkg_status inspect(const char *folder, const char *target,
     }
     uint64_t binary_size;
     char sha[65];
-    code = ak_stream_hash(program, &binary_size, sha, binary, &n);
+    if (quick) {
+        FILE *f = fopen(program, "rb");
+        n = f ? fread(binary, 1, sizeof binary, f) : 0;
+        code = f && !ferror(f) ? APKG_OK : APKG_IO;
+        if (f)
+            fclose(f);
+    } else
+        code = ak_stream_hash(program, &binary_size, sha, binary, &n);
     if (code)
         goto done;
     const char *cpu = pkg_application_binary_arch(binary, n);
@@ -125,7 +134,7 @@ apkg_status apkg_bundle_check(const char *folder, const char *target,
     if (!out)
         return APKG_INVALID;
     *out = NULL;
-    code = inspect(folder, target, &app, canonical, program, working, e);
+    code = ak_bundle_inspect(folder, target, 0, &app, canonical, program, working, e);
     if (code)
         return code;
     b.max = AK_MAX;
@@ -152,7 +161,7 @@ apkg_status apkg_bundle_run(const char *folder, const char *target,
     apkg_status code;
     if (e)
         *e = NULL;
-    code = inspect(folder, target, &app, canonical, program, working, e);
+    code = ak_bundle_inspect(folder, target, 0, &app, canonical, program, working, e);
     if (code)
         return code;
 #ifndef __AROS__

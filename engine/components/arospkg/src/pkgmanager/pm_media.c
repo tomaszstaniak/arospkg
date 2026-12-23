@@ -91,6 +91,13 @@ int pm_media_icon_small(const char *root, const char *id, char *out, size_t n)
     return 0;
 }
 
+int pm_media_own_icon(const char *program, char *out, size_t n)
+{
+    if (program && program[0] && snprintf(out, n, "%s.info", program) < (int)n && png_file(out, PM_ICON_W, PM_ICON_H)) return 1;
+    out[0] = 0;
+    return 0;
+}
+
 static void read_captions(const char *root, const char *id, char captions[PM_SHOTS][124])
 {
     char path[PKG_MAXPATH], *text, *p;

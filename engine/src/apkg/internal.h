@@ -518,6 +518,8 @@ struct apkg_ctx {
 void ak_blob_batch_begin(apkg_ctx *, ak_blob_batch *);
 /* Left by a takeover until AROS Packages is a source of the root. */
 #define AK_SOURCE_DUE ".apkg-legacy/source-due"
+/* The icons of the drawers of installed applications (drawer_icon.c). */
+void ak_drawer_icons(apkg_ctx *, const apkg_snapshot *before);
 /* The drawer icons of arospkg 0.8 (migrate.c). */
 void ak_legacy_icon_away(const char *root, const char *name);
 void ak_legacy_icons_back(const char *root);
@@ -570,6 +572,21 @@ struct apkg_package {
 int ak_adoption_valid(const ak_json *, int, const ak_json *);
 /* Unsigned entries of a migrated classic installation (unsigned.c). */
 #define AK_UNSIGNED_AUTHORITY "00000000000000000000000000000000"
+/* The drawer of the installed package NAME that says how to start it. */
+apkg_status ak_launch_folder(const apkg_snapshot *, const char *name,
+                             const char *container, char **out, apkg_error **);
+struct pkg_application;
+apkg_status ak_bundle_inspect(const char *folder, const char *target, int quick,
+                              struct pkg_application *, char *canonical,
+                              char *program, char *working, apkg_error **);
+/* One system requirement, looked at now: 0 met, 1 missing, 2 undetermined. */
+int ak_requirement_now(const char *type, const char *id, uint64_t min_version,
+                       char detail[160]);
+/* A quoted, escaped JSON string. */
+void ak_put_text(ak_buf *, const char *, size_t);
+/* A descriptor's relations and system requirements (needs.c). */
+void ak_needs_json(ak_buf *, const ak_json *descriptor);
+void ak_requires_json(ak_buf *, const void *descriptor, size_t);
 int ak_entry_unsigned(const ak_json *, int);
 int ak_authority_reserved(const char *);
 int ak_unsigned_descriptor(const ak_json *);

@@ -91,8 +91,9 @@ static void plans(void)
     }
     c.installed_version = installed_app_1; c.title = "Update app";
     pm_plan_format(&q, &c, out, sizeof out);
-    CHECK(strstr(out, "\33bUpdate\33n app 1.0 -> 2.0") != NULL);
-    CHECK(strstr(out, "2 files new or changed, 3 kept; 246 bytes to write") != NULL);
+    CHECK(strstr(out, "\33bUpdate app\33n\n\n\33bVersion:\33n 1.0 -> 2.0") != NULL);
+    CHECK(strstr(out, "Files:\33n 2 new or changed, 3 kept, 246 bytes to write") != NULL);
+    CHECK(!strstr(out, "Disk:") && !strstr(out, "What changes"));   /* one change: said once */
     CHECK(!strstr(out, "provider"));                 /* unchanged: not listed */
     CHECK(strstr(out, "Close the programs being updated first") != NULL);
     free(t);
@@ -106,7 +107,8 @@ static void plans(void)
     }
     c.title = "Remove app";
     pm_plan_format(&q, &c, out, sizeof out);
-    CHECK(strstr(out, "\33bRemove\33n app 1.0: 5 files, 241 bytes freed") != NULL);
+    CHECK(strstr(out, "\33bRemove app\33n\n\n\33bVersion:\33n 1.0\n\33bFiles:\33n 5 to remove, 241 bytes freed") != NULL);
+    CHECK(strstr(strstr(out, "Remove app") + 1, "Remove app") == NULL);
     free(t);
 
     t = fixture("plan-system.txt");
@@ -183,7 +185,10 @@ static void explain(void)
                      what, sizeof what, todo, sizeof todo) == PM_RESTART_CLOSE);
     CHECK(pm_explain(APKG_BUSY, "in use, so the update could not finish", "x", "SYS:Packages",
                      what, sizeof what, todo, sizeof todo) == PM_RESTART_RECOVER);
-    CHECK(strstr(todo, "apkg recover SYS:Packages") != NULL);
+    CHECK(strstr(todo, "run: apkg doctor --retry") != NULL && !strstr(todo, "--root") && !strstr(todo, "recover"));
+    CHECK(pm_explain(APKG_RECOVERY_REQUIRED, "an earlier operation is unfinished", "", "Work:My Apps",
+                     what, sizeof what, todo, sizeof todo) == PM_RESTART_RECOVER);
+    CHECK(strstr(todo, "apkg doctor --retry --root \"Work:My Apps\"") != NULL);
     CHECK(pm_explain(APKG_NETWORK, "connection refused", "https://example.org", "R", what, sizeof what, todo, sizeof todo)
           == PM_RESTART_NONE);
     CHECK(!strcmp(what, "connection refused: https://example.org") && strstr(todo, "network"));
@@ -218,10 +223,10 @@ static const char catalogue[] =
     "{\"type\":\"screenshot\",\"caption\":\"Too big\",\"view\":{\"url\":\"https://example.org/2.png\","
     "\"sha256\":\"aec23c3c1d1cddebf40d5cdd0ed2670b40b32080c129a856ced5bde15bf3daa2\",\"size\":99999999}}]}},"
     "{\"id\":\"arca\",\"version\":\"0.1.1\",\"arch\":\"x86_64\",\"abi\":\"v11\",\"summary\":\"other ABI\"},"
-    "{\"id\":\"folio\",\"version\":\"0.7\",\"arch\":\"x86_64\",\"abi\":\"v1\",\"summary\":\"PDF\","
+    "{\"id\":\"folio\",\"subdir\":\"Folio\",\"version\":\"0.7\",\"arch\":\"x86_64\",\"abi\":\"v1\",\"summary\":\"PDF\","
     "\"first_added\":\"2026-11-08\",\"app_first_added\":\"2026-09-26\",\"updated\":\"2026-11-25\"},"
-    "{\"id\":\"old\",\"version\":\"1\",\"arch\":\"x86_64\",\"abi\":\"v1\",\"updated\":\"2026-10-01\"},"
-    "{\"id\":\"nodate\",\"version\":\"1\",\"arch\":\"x86_64\",\"abi\":\"v1\",\"updated\":\"soon\"}"
+    "{\"id\":\"old\",\"subdir\":\"Old-1.x86_64-aros\",\"version\":\"1\",\"arch\":\"x86_64\",\"abi\":\"v1\",\"updated\":\"2026-10-01\"},"
+    "{\"id\":\"nodate\",\"name\":\"No Date\",\"subdir\":\"NoDate\",\"version\":\"1\",\"arch\":\"x86_64\",\"abi\":\"v1\",\"updated\":\"soon\"}"
     "]}";
 
 static void present(void)
@@ -247,6 +252,11 @@ static void present(void)
     CHECK(r && exact == 0);
     CHECK(pm_present_find(&p, "nothing", "1", &exact) == NULL && exact == 0);
 
+    /* The name to show, by arospkg 0.8's rule. */
+    CHECK(!pm_present_find(&p, "arca", "0.1.2", NULL)->name[0]);
+    CHECK(!strcmp(pm_present_find(&p, "folio", "0.7", NULL)->name, "Folio"));
+    CHECK(!pm_present_find(&p, "old", "1", NULL)->name[0]);
+    CHECK(!strcmp(pm_present_find(&p, "nodate", "1", NULL)->name, "No Date"));
     r = pm_present_find(&p, "arca", "0.1.2", NULL);
     CHECK(pm_present_news(r, day) == 2 && !strcmp(day, "2026-11-25"));
     r = pm_present_find(&p, "nodate", "1", NULL);

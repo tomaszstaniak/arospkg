@@ -37,6 +37,7 @@ typedef struct {
 
 typedef struct {
     char id[64], version[96], arch[16], abi[8];
+    char name[64];                  /* the application's own name, "" when the catalogue gives none */
     char summary[200], category[64], license[160], project[256];
     long size;                      /* the archive's bytes, -1 unknown */
     char first_added[11], app_first_added[11], updated[11];

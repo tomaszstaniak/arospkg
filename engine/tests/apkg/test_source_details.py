@@ -10,13 +10,17 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 from support import lib, ROOT
 import test_client as clients
+from test_author import author_fixture
 from test_sources import Sources, cli, confirmed, body
 
 NOT_FOUND = 5
 lib.apkg_client_source_details.argtypes = [C.c_char_p, C.c_char_p, C.POINTER(C.c_void_p), C.c_void_p]
 lib.apkg_client_source_details.restype = C.c_int
+lib.apkg_client_installed_needs.argtypes = [C.c_char_p, C.c_char_p, C.POINTER(C.c_void_p), C.c_void_p]
+lib.apkg_client_installed_needs.restype = C.c_int
 lib.apkg_client_text_free.argtypes = [C.c_void_p]
 
 
@@ -56,6 +60,47 @@ class Details(unittest.TestCase):
             result = confirmed('source-install', s.root, 'client')
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(details(s.root, 'client')[1]['state'], 'current')
+
+    def test_search_says_what_the_offered_build_requires(self):
+        """Without looking it up; a build that requires nothing says nothing."""
+        def requiring(*args, **kw):
+            path = author_fixture(*args, **kw)
+            path.write_text(path.read_text() + 'requires_system = [{type="library",id="x.library",min_version=4}]\n')
+            return path
+        with tempfile.TemporaryDirectory() as d:
+            s = Sources(Path(d))
+            s.offer(s.main, 'plain', '1.0', b'plain')
+            with mock.patch('test_sources.author_fixture', requiring):
+                s.offer(s.extra, 'wanting', '1.0', b'wanting')
+            s.add_both(self)
+            found = {r['name']: r for r in json.loads(cli('source-search', s.root, '', '--json').stdout.splitlines()[0])['results']}
+            self.assertNotIn('requires_system', found['plain'])
+            self.assertEqual(found['wanting']['requires_system'], [dict(id='x.library', min_version='4', type='library')])
+
+    def test_what_the_chosen_build_and_an_installed_one_need(self):
+        with tempfile.TemporaryDirectory() as d:
+            s = Sources(Path(d))
+            s.offer(s.main, 'base', '1.0', b'base')
+            s.offer(s.main, 'client', '1.2', b'old', depends=[])
+            s.offer(s.extra, 'client', '2.0', b'new', depends=['base'])
+            s.add_both(self)
+            code, value = details(s.root, 'client')
+            self.assertEqual(code, 0)
+            self.assertIsNone(value['offers'][0]['needs'])
+            needs = value['offers'][1]['needs']
+            self.assertEqual([x['name'] for x in needs['depends']], ['base'])
+            self.assertEqual((needs['conflicts'], needs['recommends'], needs['replaces'], needs['requires_system']),
+                             ([], [], [], []))
+            out = C.c_void_p()
+            self.assertEqual(lib.apkg_client_installed_needs(str(s.root).encode(), b'client', C.byref(out), None), NOT_FOUND)
+            result = confirmed('source-install', s.root, 'client')
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(lib.apkg_client_installed_needs(str(s.root).encode(), b'client', C.byref(out), None), 0)
+            self.assertEqual(json.loads(C.string_at(out)), dict(needs, needed_by=[]))
+            lib.apkg_client_text_free(out)
+            self.assertEqual(lib.apkg_client_installed_needs(str(s.root).encode(), b'base', C.byref(out), None), 0)
+            self.assertEqual(json.loads(C.string_at(out))['needed_by'], ['client'])
+            lib.apkg_client_text_free(out)
 
     def test_unknown_or_disabled_names_are_not_found(self):
         with tempfile.TemporaryDirectory() as d:

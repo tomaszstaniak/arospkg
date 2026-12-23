@@ -77,8 +77,18 @@ int pm_system_index(const pm_sources *s, const pm_system_source *sys);
    runs from it, so the row says it needs a restart instead of offering it. */
 typedef enum { PM_ACT_NONE = 0, PM_ACT_INSTALL, PM_ACT_UPDATE, PM_ACT_INSTALLED, PM_ACT_RESTART } pm_action;
 
+/* Whether an installed program can be started from here: the engine's word
+   for each package (apkg_client_startable). */
+typedef enum { PM_START_UNKNOWN = 0, PM_START_READY, PM_START_NONE, PM_START_BROKEN } pm_start;
+
+/* What a press on the row's button does. An installed application is
+   started; one without a program to start (or with a description that
+   cannot be used) has its drawer opened instead. */
+typedef enum { PM_ROW_NONE = 0, PM_ROW_INSTALL, PM_ROW_UPDATE, PM_ROW_RUN, PM_ROW_OPEN, PM_ROW_PAGE } pm_rowdoes;
+
 typedef struct {
-    char name[256];
+    char name[256];                 /* the package's id */
+    char title[64];                 /* the name people know it by, "" when none is given */
     char version[96];               /* the candidate's, or the installed one */
     unsigned long long revision;
     char source[PM_SOURCE_NAME];    /* "" when no enabled source offers it */
@@ -89,13 +99,25 @@ typedef struct {
     char category[64];
     int  installed;
     char installed_version[96];
+    unsigned long long installed_revision;   /* 0: not stated */
+    char requires[600];             /* the offered build's system requirements, as JSON; "" none */
+    int  requires_long;             /* they did not fit: ask for the details */
+    unsigned long long archive_bytes;   /* the offered build's download, 0 unknown */
+    char target[64];                /* the offered build's, "" when none */
     pm_action action;
+    pm_start start;                 /* installed rows; see pm_start_apply */
+    char why[200];                  /* why it cannot be started, "" */
+    char program[256];              /* what Run starts, as the engine names it, "" */
     /* From the presentation layer (pm_present.h), set by the window: the
        day the row became news, 1 new application / 2 new version / 0
        none, and its place in "New and updated" (0: not listed). */
     char news_day[11];
     int  news_kind, news_rank;
+    /* From the last refresh's record (pm_news.h): PM_LAST_* or 0, its place
+       in "Last refresh", and 1 for an application back after a removal. */
+    int  last_kind, last_rank, last_back;
 } pm_app;
+enum { PM_LAST_NEW = 1, PM_LAST_BUILD, PM_LAST_UPDATED, PM_LAST_ADDED };
 
 typedef struct {
     int     n;
@@ -114,7 +136,25 @@ int  pm_apps_build(const char *search_json, const char *installed_lines, pm_apps
 void pm_apps_free(pm_apps *);
 pm_action pm_action_for(const char *state, int installed);
 const char *pm_action_label(pm_action);
-/* Case-insensitive match of `term` in the name or the summary. */
+/* The name to show: the title, or the id when there is none. */
+const char *pm_app_title(const pm_app *);
+/* The lines of apkg_client_startable, NAME TAB STATE TAB TITLE TAB PROGRAM
+   TAB REASON, onto the installed rows. A title already set stays. */
+void pm_start_apply(pm_apps *, const char *lines);
+/* Order the rows by the name shown, case-insensitively, then by id. Titles
+   come after pm_apps_build, so the window sorts once it has set them. */
+void pm_apps_sort(pm_apps *);
+/* The row's button: what it does and the word on it ("" for no button). A
+   system package is never started or opened from here. */
+pm_rowdoes  pm_row_does(const pm_app *);
+const char *pm_row_label(const pm_app *);
+/* 1 when the list has to say which source a row comes from: more than one
+   source is enabled, or a name is offered by two. */
+int  pm_apps_show_source(const pm_apps *, int enabled_sources);
+/* The version column: "1.0 -> 1.1" for an update, else the one version. */
+void pm_app_version(const pm_app *, char *out, size_t n);
+/* Case-insensitive match of `term` in the name, the id, the summary or the
+   category, as in arospkg 0.8. */
 int  pm_app_matches(const pm_app *, const char *term);
 /* One line for the details pane on what the state word means. */
 const char *pm_state_text(const char *state);
@@ -124,6 +164,15 @@ const char *pm_state_text(const char *state);
 /* What the engine's kept indexes say about one name
    (apkg_client_source_details): each build offered, in source order. */
 #define PM_DETAILS_MAX 8
+/* What a build needs (the "needs" object of an offer, or the whole answer of
+   apkg_client_installed_needs), ready to show. */
+typedef struct {
+    int  known;
+    char depends[400], recommends[400], conflicts[400], replaces[400], needed_by[400];  /* "name 1.2 or later, name" */
+    char system[900];               /* one requirement a line: "crt.library 5: satisfied (...)" */
+    int  missing, undetermined, satisfied;
+    char missing_text[300];         /* the missing ones, comma-separated */
+} pm_needs;
 typedef struct {
     char source[PM_SOURCE_NAME], version[96], authority[128], target[64];
     char signature[12], trust[12];  /* valid/invalid/absent/unknown, accepted/rejected/unknown */
@@ -136,9 +185,15 @@ typedef struct {
     char name[256], state[24];
     int n;
     pm_offer v[PM_DETAILS_MAX];
+    pm_needs needs;                 /* of the chosen offer */
 } pm_details;
 /* 0, or -1 when the JSON is not that answer (out is then empty). */
 int pm_details_parse(const char *json, pm_details *out);
+/* 0, or -1 when the JSON is not that object (out is then empty). */
+int pm_needs_parse(const char *json, pm_needs *out);
+/* The word ARexx's INFO gives: satisfied, missing, undetermined, none; "" when
+   it is not known. */
+const char *pm_needs_word(const pm_needs *);
 /* The offer search chose, or NULL. */
 const pm_offer *pm_details_chosen(const pm_details *);
 #endif

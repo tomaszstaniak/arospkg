@@ -259,6 +259,17 @@ static void probe(ak_probe *r) {
              "requirement type %s is not one this client can check", r->type);
 }
 
+int ak_requirement_now(const char *type, const char *id, uint64_t min_version,
+                       char detail[160]) {
+    ak_probe r = {0};
+    snprintf(r.type, sizeof r.type, "%s", type);
+    snprintf(r.id, sizeof r.id, "%s", id);
+    r.min_version = min_version;
+    probe(&r);
+    memcpy(detail, r.detail, sizeof r.detail);
+    return r.state;
+}
+
 apkg_status apkg_package_requirements(const apkg_package *package, char **out,
                                       apkg_error **error) {
     if (error) *error = NULL;

@@ -38,6 +38,10 @@ typedef struct {
 void pm_media_get(const char *root, const char *id, const pm_prec *r, pm_media_files *m);
 /* The small icon of `id` for a list row: 1 and its path, or 0. */
 int  pm_media_icon_small(const char *root, const char *id, char *out, size_t n);
+/* The icon the program itself came with (PROGRAM.info), for an installed
+   application the catalogue has no picture of: 1 when it is a truecolour PNG
+   of at most 64x64, as arospkg 0.8 showed it. */
+int  pm_media_own_icon(const char *program, char *out, size_t n);
 
 /* The jobs, run by the worker (job.run): JOB_PRESENT_FETCH fetches the
    catalogue (job.index_url) and the archive of icons when it changed;

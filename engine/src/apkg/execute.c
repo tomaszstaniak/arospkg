@@ -1034,6 +1034,8 @@ apkg_status apkg_recover(apkg_ctx *c, const apkg_observer *o, apkg_result **out,
         return code;
     }
     code = recover_locked(c, r, o, e);
+    if (code == APKG_OK)
+        ak_drawer_icons(c, NULL);
     lock_drop(&lock);
     return code;
 }
@@ -1433,6 +1435,9 @@ fail:
 done:
     if (r->view.status == APKG_OK && code != APKG_OK)
         result_set(r, code, APKG_UNCHANGED);
+    if (code == APKG_OK && s && p->view.kind != APKG_PLAN_INITIALIZE &&
+        p->view.kind != APKG_PLAN_POLICY && p->view.kind != APKG_PLAN_SOURCES)
+        ak_drawer_icons(c, s);
     apkg_snapshot_free(s);
     ak_json_free(&descriptor);
     lock_drop(&lock);
