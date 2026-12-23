@@ -2905,6 +2905,219 @@ void ak_legacy_icons_back(const char *root) {
     }
     names_free(names, n);
 }
+/* ---- The previous version arospkg 0.8 kept. ---- */
+/* An upgrade by 0.8 left the record of the version before and its archive
+ * (db/previous, cache/previous). After the import they are still there, and
+ * a package nobody changed since goes back to that version from them: its
+ * files, out of the archive its record names, become objects of the store,
+ * and the record is registered as the import registers one. */
+static int evidence_is(const ak_json *entry, const unsigned char *raw, size_t n) {
+    static const char hex[] = "0123456789abcdef";
+    int record = ak_member(entry, ak_member(entry, ak_member(entry, ak_member(entry, 0, "adoption"), "evidence"),
+                                            "body"), "record");
+    if (record < 0 || entry->tokens[record].end - entry->tokens[record].start != 2 * n + 2)
+        return 0;
+    const char *at = entry->text + entry->tokens[record].start + 1;
+    for (size_t i = 0; i < n; i++)
+        if (at[2 * i] != hex[raw[i] >> 4] || at[2 * i + 1] != hex[raw[i] & 15])
+            return 0;
+    return 1;
+}
+static mj *record_file(const char *root, const char *folder, const char *name, unsigned char **raw, size_t *n,
+                       apkg_status *code) {
+    char leaf[AK_PATH], path[AK_PATH];
+    mj *record = NULL;
+    *code = APKG_NOT_FOUND;
+    if (snprintf(leaf, sizeof leaf, MG_ARCHIVE "/db/%s/%s.json", folder, name) >= (int)sizeof leaf ||
+        ak_path(path, root, leaf) || ak_exists(path) != 1)
+        return NULL;
+    if (ak_read(path, raw, n, AK_MAX)) {
+        *code = errno == ENOMEM ? APKG_NOMEM : APKG_IO;
+        return NULL;
+    }
+    int parsed = mj_parse(*raw, *n, &record);
+    *code = parsed == -2 ? APKG_NOMEM : parsed ? APKG_INVALID : APKG_OK;
+    return parsed ? NULL : record;
+}
+apkg_status ak_legacy_previous(apkg_ctx *c, const apkg_snapshot *s, size_t row, char version[256],
+                               char **record, const char **why) {
+    const char *name = s->rows[row].name.value.data, *text_, *leaf;
+    char archive[AK_PATH] = "", path[AK_PATH], draft[AK_PATH] = "", from[AK_PATH], subdir[AK_PATH] = "", id[33],
+         sha[65], want[65], file[300];
+    unsigned char *now_raw = NULL, *old_raw = NULL, head[64], random[16];
+    size_t now_n = 0, old_n = 0, head_n = 0, nset = 0;
+    mj *now = NULL, *old = NULL;
+    mg *m = NULL;
+    char **set = NULL;
+    ak_json entry = {0}, made = {0};
+    ak_buf rows = {0}, out = {0};
+    ak_blob_batch batch;
+    uint64_t size;
+    apkg_status code;
+    *why = NULL;
+    int parsed = ak_json_parse(s->records[row], strlen(s->records[row]), &entry);
+    if (parsed)
+        return parsed == -2 ? APKG_NOMEM : APKG_INVALID;
+    code = APKG_NOT_FOUND;
+    if (!ak_entry_unsigned(&entry, 0))
+        goto done;
+    now = record_file(c->root, "installed", name, &now_raw, &now_n, &code);
+    if (!now)
+        goto done;
+    /* Only the version the import registered, not one that came later. */
+    code = APKG_NOT_FOUND;
+    if (!evidence_is(&entry, now_raw, now_n) || !(text_ = mj_text(mj_get(mj_get(now, "previous"), "archive"))) ||
+        !*text_)
+        goto done;
+    old = record_file(c->root, "previous", name, &old_raw, &old_n, &code);
+    if (!old)
+        goto done;
+    code = APKG_INVALID;
+    if (!mj_text(mj_get(old, "version")) || copy_text(version, 256, mj_text(mj_get(old, "version"))) ||
+        !sha_valid(mj_text(mj_get(old, "archive_sha256"))) ||
+        (mj_get(old, "subdir") && copy_text(subdir, sizeof subdir, mj_text(mj_get(old, "subdir")))) ||
+        (*subdir && !ak_valid_path(subdir))) {
+        *why = "the record of the earlier version is damaged";
+        goto done;
+    }
+    strcpy(want, mj_text(mj_get(old, "archive_sha256")));
+    /* The archive by the path 0.8 wrote, or by its name in this drawer when
+     * the volume has another name now. */
+    leaf = strrchr(text_, '/');
+    if (!leaf)
+        leaf = strrchr(text_, ':');
+    leaf = leaf ? leaf + 1 : text_;
+    code = APKG_NOT_FOUND;
+    if (strlen(leaf) >= 256 || snprintf(path, sizeof path, "cache/previous/%s", leaf) >= (int)sizeof path ||
+        ak_path(archive, c->root, path))
+        goto done;
+    if (ak_exists(archive) != 1) {
+        if (strlen(text_) >= sizeof archive || ak_exists(text_) != 1) {
+            *why = "the archive of the earlier version is not there any more";
+            goto done;
+        }
+        strcpy(archive, text_);
+    }
+    code = APKG_OK;
+    if (!record)
+        goto done;
+    apkg_unpack_fn unpack = ak_client_unpacker();
+    if (!unpack) {
+        code = APKG_UNSUPPORTED;
+        *why = "this program cannot read the archive of the earlier version";
+        goto done;
+    }
+    if (ak_stream_hash(archive, &size, sha, head, &head_n) || strcmp(sha, want)) {
+        code = APKG_INTEGRITY;
+        *why = "the archive of the earlier version does not match its record";
+        goto done;
+    }
+    /* Below a draft's name, which a prune removes when this is cut off. */
+    {
+        char at[48];
+        ak_layout L;
+        if (pkg_fs_random(random, sizeof random) || ak_layout_resolve(c->root, &L)) {
+            code = APKG_IO;
+            goto done;
+        }
+        ak_tohex(random, sizeof random, id);
+        snprintf(at, sizeof at, "prepare.%s", id);
+        if (ak_layout_path(&L, at, draft) || mkdir(draft, 0700)) {
+            *draft = 0;
+            code = APKG_IO;
+            goto done;
+        }
+    }
+    char reason[160] = "";
+    if (unpack(archive, draft, reason)) {
+        code = APKG_INVALID;
+        *why = "the archive of the earlier version cannot be unpacked";
+        goto done;
+    }
+    m = calloc(1, sizeof *m);
+    set = calloc(s->nrows, sizeof *set);
+    code = m && set ? APKG_OK : APKG_NOMEM;
+    for (; !code && nset < s->nrows; nset++) {
+        const char *other = s->rows[nset].name.value.data;
+        set[nset] = malloc(strlen(other) + 6);
+        if (!set[nset])
+            code = APKG_NOMEM;
+        else
+            sprintf(set[nset], "%s.json", other);
+    }
+    if (code)
+        goto done;
+    rows.max = out.max = AK_MAX;
+    snprintf(file, sizeof file, "%s.json", name);
+    code = register_row(m, c->root, s->target, MG_ARCHIVE "/db/previous", 1, file, set, nset, &rows, NULL);
+    if (code) {
+        *why = "the record of the earlier version cannot be used";
+        goto done;
+    }
+    if (rows.bad || (parsed = ak_json_parse(rows.data, rows.size, &made))) {
+        code = rows.bad ? (apkg_status)rows.bad : parsed == -2 ? APKG_NOMEM : APKG_INVALID;
+        goto done;
+    }
+    int files = ak_member(&made, ak_member(&made, ak_member(&made, 0, "descriptor"), "body"), "files");
+    ak_blob_batch_begin(c, &batch);
+    for (size_t i = (size_t)files + 1; !code && i < made.tokens[files].next; i = made.tokens[i].next) {
+        char inside[AK_PATH];
+        int blob = ak_member(&made, (int)i, "blob");
+        if (blob < 0)
+            continue;
+        if (ak_string(&made, blob, sha, sizeof sha) || ak_u64(&made, ak_member(&made, (int)i, "size"), &size) ||
+            ak_string(&made, ak_member(&made, (int)i, "path"), inside, sizeof inside) ||
+            ak_path(path, draft, *subdir ? subdir : inside) || (*subdir && ak_path(from, path, inside)))
+            code = APKG_INVALID;
+        else
+            code = ak_blob_retain(c, sha, size, *subdir ? from : path);
+    }
+    code = ak_blob_batch_end(c, code);
+    if (code) {
+        *why = "the archive of the earlier version lacks a file of its record";
+        goto done;
+    }
+    {
+        int adoption = ak_member(&entry, 0, "adoption");
+        char *preserve = ak_slice(&entry, ak_member(&entry, adoption, "preserve")),
+             *unowned = ak_slice(&entry, ak_member(&entry, adoption, "unowned")),
+             *because = ak_slice(&entry, ak_member(&entry, 0, "reason")),
+             *evidence = ak_slice(&made, ak_member(&made, 0, "evidence")),
+             *descriptor = ak_slice(&made, ak_member(&made, 0, "descriptor"));
+        if (!preserve || !unowned || !because || !evidence || !descriptor)
+            code = APKG_NOMEM;
+        else
+            ak_buf_add(&out, "{\"adoption\":{\"evidence\":%s,\"preserve\":%s,\"unowned\":%s},\"descriptor\":%s,"
+                             "\"reason\":%s,\"signature\":null}", evidence, preserve, unowned, descriptor, because);
+        free(preserve);
+        free(unowned);
+        free(because);
+        free(evidence);
+        free(descriptor);
+        if (!code)
+            code = (apkg_status)out.bad;
+    }
+    if (!code) {
+        *record = out.data;
+        out.data = NULL;
+    }
+done:
+    if (*draft)
+        (void)ak_remove_tree(draft);
+    for (size_t i = 0; set && i < nset; i++)
+        free(set[i]);
+    free(set);
+    free(m);
+    free(rows.data);
+    free(out.data);
+    free(now_raw);
+    free(old_raw);
+    mj_free(now);
+    mj_free(old);
+    ak_json_free(&entry);
+    ak_json_free(&made);
+    return code;
+}
 static apkg_status tk_register(mg *m, const char *root, const ak_buf *rows,
                                const apkg_observer *observer, apkg_error **e) {
     char manifest[AK_PATH];

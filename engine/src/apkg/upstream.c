@@ -45,6 +45,7 @@ apkg_status apkg_client_unpacker(apkg_unpack_fn fn) {
     unpacker = fn;
     return APKG_OK;
 }
+int (*ak_client_unpacker(void))(const char *, const char *, char[160]) { return unpacker; }
 
 /* A member path of the author's archive as the reader writes it below the
  * unpack drawer: relative, '/'-separated, no volume, no "..", no controls. */

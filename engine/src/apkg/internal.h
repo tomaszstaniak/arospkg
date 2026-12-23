@@ -364,6 +364,13 @@ apkg_status ak_history_prune(apkg_ctx *, const apkg_snapshot *, int everything, 
 /* After a committed change of applications: history and objects nothing can
  * go back to are removed. Failing leaves a larger store, nothing else. */
 void ak_retention(apkg_ctx *, const apkg_plan *);
+/* The reader set by apkg_client_unpacker (an apkg_unpack_fn), or NULL. */
+int (*ak_client_unpacker(void))(const char *, const char *, char[160]);
+/* The version arospkg 0.8 kept of an imported package that nobody changed
+ * since (migrate.c). NOT_FOUND: none. With `record`, its installed entry,
+ * its files being objects of the store then; *why may say more. */
+apkg_status ak_legacy_previous(apkg_ctx *, const apkg_snapshot *, size_t row, char version[256], char **record,
+                               const char **why);
 int ak_system_path_reserved(const char *);
 int ak_policy_system(const ak_json *, const char *, const char *);
 int ak_policy_permission(const ak_json *, const char *);

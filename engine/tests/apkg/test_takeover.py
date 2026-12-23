@@ -113,6 +113,44 @@ class Takeover(unittest.TestCase):
         self.ok(cli('remove', self.root, 'newer', '--yes'))
         self.assertEqual(sorted(p.name for p in d.iterdir()), ['.hidden', 'scores'])
 
+    def test_the_version_08_kept_is_still_a_way_back(self):
+        import zipfile
+        record = self.root / 'db/installed/newer.json'
+        now = json.loads(record.read_text())
+        archive = self.root / 'cache/previous/newer.zip'
+        archive.parent.mkdir(parents=True)
+        files = {'program': b'newer 0.9', '.hidden': b'hidden', 'help/old.txt': b'old'}
+        with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as z:
+            for name, data in files.items():
+                z.writestr('Drawer/' + name, data)
+        old = dict(now, version='0.9', archive_sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),
+                   archive_size=archive.stat().st_size,
+                   contents=[dict(path=n, sha256=hashlib.sha256(d).hexdigest(), size=len(d)) for n, d in files.items()])
+        (self.root / 'db/previous').mkdir()
+        (self.root / 'db/previous/newer.json').write_text(json.dumps(old))
+        now['previous'] = dict(registry='SYS:Packages/db/previous/newer.json',
+                               archive='SYS:Packages/cache/previous/newer.zip')
+        record.write_text(json.dumps(now))
+        self.ok(self.take())
+        good = archive.read_bytes()
+        archive.write_bytes(good + b'x')
+        r = cli('rollback-package', self.root, 'newer')
+        self.assertIn('does not match its record', r.stderr)
+        archive.write_bytes(good)
+        self.assertIn('roll back:    possible', self.ok(cli('--root', self.root, 'show', 'newer')).stdout)
+        self.ok(cli('--root', self.root, 'rollback', 'newer'))
+        self.assertEqual((self.root / 'newer/program').read_bytes(), b'newer 0.9')
+        self.assertEqual((self.root / 'newer/help/old.txt').read_bytes(), b'old')
+        self.assertFalse((self.root / 'newer/gone').exists())
+        self.assertEqual((self.root / 'newer/.hidden').read_bytes(), b'my setting')
+        self.assertEqual((self.root / 'newer/scores').read_bytes(), b'100')
+        self.assertEqual(self.installed()['newer']['descriptor']['body']['version'], '0.9')
+        # And forward again, as in 0.8.
+        self.ok(cli('--root', self.root, 'rollback', 'newer'))
+        self.assertEqual((self.root / 'newer/program').read_bytes(), b'newer 1.0')
+        self.assertEqual((self.root / 'newer/gone').read_bytes(), b'gone')
+        self.assertIn('no upgrade of this package', cli('rollback-package', self.root, 'same').stderr)
+
     def test_a_program_named_like_its_drawer_stays_where_it_is(self):
         """Folio/Folio: the usual form. Its data beside it must stay beside it."""
         self.s.offer(self.s.main, 'twin', '2.0', b'twin 2.0')

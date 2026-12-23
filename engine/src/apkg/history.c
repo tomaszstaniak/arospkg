@@ -320,9 +320,15 @@ apkg_status apkg_rollback_version(apkg_ctx *c, const apkg_snapshot *s, apkg_text
         code = history_read(c, s, wanted, &h);
     if (code)
         return code;
-    if (!h.points[row].generation)
-        code = APKG_NOT_FOUND;
-    else if (strlen(h.points[row].version) >= size)
+    if (!h.points[row].generation) {
+        const char *why;
+        char kept[256];
+        code = ak_legacy_previous(c, s, row, kept, NULL, &why);
+        if (!code && strlen(kept) >= size)
+            code = APKG_LIMIT;
+        if (!code)
+            strcpy(version, kept);
+    } else if (strlen(h.points[row].version) >= size)
         code = APKG_LIMIT;
     else
         strcpy(version, h.points[row].version);
@@ -356,17 +362,21 @@ apkg_status apkg_plan_rollback_package(apkg_ctx *c, const apkg_snapshot *s, apkg
         code = history_read(c, s, wanted, &h);
     if (code)
         return code;
-    const point *p = &h.points[row];
+    point *p = &h.points[row];
     if (!p->generation) {
-        ak_json row_json = {0};
-        int system = !ak_json_parse(s->records[row], strlen(s->records[row]), &row_json) && system_entry(&row_json, 0);
-        ak_json_free(&row_json);
-        history_free(&h);
-        if (system)
-            return ak_fail(e, APKG_UNSUPPORTED, "changes to a system package cannot be rolled back", wanted);
-        return ak_fail(e, APKG_NOT_FOUND, "no upgrade of this package is recorded, or its record is gone", wanted);
-    }
-    code = point_verify(c, p);
+        const char *why = NULL;
+        char version[256];
+        ak_json entry = {0};
+        int system = !ak_json_parse(s->records[row], strlen(s->records[row]), &entry) && system_entry(&entry, 0);
+        ak_json_free(&entry);
+        code = system ? APKG_UNSUPPORTED : ak_legacy_previous(c, s, row, version, &p->record, &why);
+        if (code) {
+            history_free(&h);
+            return ak_fail(e, code, system ? "changes to a system package cannot be rolled back"
+                           : why ? why : "no upgrade of this package is recorded, or its record is gone", wanted);
+        }
+    } else
+        code = point_verify(c, p);
     if (code == APKG_INTEGRITY)
         ak_fail(e, code, "the record of the earlier version is damaged", p->path);
     if (!code) {
