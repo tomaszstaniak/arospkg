@@ -21,6 +21,7 @@
 #include "pm_plan.h"
 #include "pm_present.h"
 #include "pm_media.h"
+#include "pm_news.h"
 #include "pm_selfup.h"
 #include "../libpkg/util.h"
 #include <dos/dostags.h>
@@ -147,7 +148,7 @@ static int view_state;
 static pm_sources srcs;
 static pm_apps apps;
 static pm_system_source sys_src;
-static char cat_line[400];        /* the catalogue's state, first on the status line */
+static char cat_line[1000];       /* the catalogue's state, first on the status line */
 
 #define MAXJOBS 32
 static rx_job jobs[MAXJOBS];
@@ -170,20 +171,29 @@ static void logline(const char *fmt, ...)
 }
 
 /* The views at the top of the side list, then the categories. */
-enum { ST_ALL, ST_INSTALLED, ST_UPDATES, ST_RECENT };
+enum { ST_ALL, ST_INSTALLED, ST_UPDATES, ST_RECENT, ST_LAST };
 /* How many of the newest rows "New and updated" lists, as arospkg 0.8. */
 #define RECENT_ROWS 25
 
 /* ------------------------------------------------------------ list display */
 
 /* Each row's pictures, as the list's own images (MUIM_List_CreateImage):
-   its small icon, and its button, what a click in the Action column does.
+   its small icon, and its button, what a click in the last column does.
    Made by refill, freed before the rows. */
 static APTR   *row_mark, *row_img;
 static Object **row_markobj, **row_imgobj;
 static int     row_n;
-#define ACTION_COLUMN 4
-#define ROW_WIDEST_ACTION "Needs restart"
+/* The columns: icon, name, version, the source when there is a choice of
+   them, summary, button. */
+static int row_sources;
+#define ACTION_COLUMN (row_sources ? 5 : 4)
+/* A list's column is as wide as its widest cell, so a long summary would
+   push the button after it out of sight. The summary column is held to what
+   the others leave by its heading (pic_heading) and its texts are cut to
+   it; the name and the version may take a part of the width at most. */
+static int row_room, name_room, version_room;
+static APTR row_head;
+static Object *row_headobj;
 
 static const char *const glyph_back[12] = {
     "............", ".....#......", "....##......", "...###......", "..##########", ".###########",
@@ -198,6 +208,50 @@ static const char *const glyph_off[12] = {
     "#..........#", "#..........#", "#..........#", "#..........#", "#..........#", "############",
 };
 
+/* How wide the rows are: the list is a group of the area that shows them and
+   its own scroller, so its width is not theirs. 0 before the window is open. */
+static int list_rows_width(void)
+{
+    struct List *kids = NULL;
+    Object *state, *kid;
+    if (!lst_list) return 0;
+    GetAttr(MUIA_Group_ChildList, lst_list, (IPTR *)&kids);
+    if (!kids) return 0;
+    state = (Object *)kids->lh_Head;
+    kid = NextObject(&state);
+    return kid && _mwidth(kid) > 0 ? _mwidth(kid) : 0;
+}
+
+static int text_width(struct RastPort *rp, const char *text)
+{
+    return TextLength(rp, (CONST_STRPTR)text, strlen(text));
+}
+
+/* `text` cut to `room` pixels, ending in "..." when it was. */
+static void text_fit(char *text, int room)
+{
+    struct RastPort rp;
+    struct TextExtent te;
+    int len = (int)strlen(text), fit;
+    if (!lst_list || !_font(lst_list) || room < 40) return;
+    InitRastPort(&rp);
+    SetFont(&rp, _font(lst_list));
+    if (TextLength(&rp, (CONST_STRPTR)text, len) <= room) return;
+    room -= TextLength(&rp, (CONST_STRPTR)"...", 3);
+    fit = (int)TextFit(&rp, (CONST_STRPTR)text, len, &te, NULL, 1, room > 0 ? room : 1, 32767);
+    if (fit < 0) fit = 0;
+    if (fit + 4 < len) snprintf(text + fit, 4, "...");
+}
+
+/* 1 once the list's width is known: a summary without room is then left out. */
+static int row_list_width;
+static int row_list_known(void) { return row_list_width > 0; }
+
+static const char *source_words_of(const pm_app *a)
+{
+    return a->source[0] ? a->source : a->installed ? "(installed only)" : "-";
+}
+
 AROS_UFH3S(void, display_func,
     AROS_UFHA(struct Hook *, hook,  A0),
     AROS_UFHA(char **,       array, A2),
@@ -206,30 +260,42 @@ AROS_UFH3S(void, display_func,
     AROS_USERFUNC_INIT
     (void)hook;
     if (!a) {
+        static char headimg[24];
+        int c = 3;
         array[0] = (char *)""; array[1] = (char *)"\33bApplication"; array[2] = (char *)"\33bVersion";
-        array[3] = (char *)"\33bRepository"; array[4] = (char *)"\33bAction";
+        if (row_sources) array[c++] = (char *)"\33bSource";
+        array[c] = (char *)"\33bSummary";
+        if (row_head) { snprintf(headimg, sizeof headimg, "\33O[%08lx]", (unsigned long)(IPTR)row_head); array[c] = headimg; }
+        array[c + 1] = (char *)"";
     } else {
         /* One row at a time, drawn before the next: one buffer serves all. */
-        static char mark[24], img[24], ver[240];
+        static char mark[32], img[24], name[260], ver[240], sum[320];
         long at = (long)(a - apps.v);
-        size_t k;
+        int c = 3;
+        const char *word = view_state == ST_LAST ? pm_last_word(a)
+                         : view_state != ST_RECENT ? "" : a->news_kind == 1 ? "new" : a->news_kind ? "updated" : "";
         mark[0] = img[0] = 0;
         if (at >= 0 && at < row_n && row_mark && row_mark[at])
             snprintf(mark, sizeof mark, "\33O[%08lx]", (unsigned long)(IPTR)row_mark[at]);
-        else snprintf(mark, sizeof mark, "%s", pm_action_label(a->action));
+        else snprintf(mark, sizeof mark, "%s", pm_row_label(a));
         if (at >= 0 && at < row_n && row_img && row_img[at])
             snprintf(img, sizeof img, "\33O[%08lx]", (unsigned long)(IPTR)row_img[at]);
-        if ((a->action == PM_ACT_UPDATE || a->action == PM_ACT_RESTART) && a->installed_version[0])
-            k = (size_t)snprintf(ver, sizeof ver, "%s -> %s", a->installed_version, a->version);
-        else k = (size_t)snprintf(ver, sizeof ver, "%s", a->installed && a->installed_version[0] ? a->installed_version : a->version);
-        /* In "New and updated" the version says what is new, and since when. */
-        if (view_state == ST_RECENT && a->news_kind && k < sizeof ver)
-            snprintf(ver + k, sizeof ver - k, "  \33b%s %s\33n", a->news_kind == 1 ? "new" : "updated", a->news_day);
+        snprintf(name, sizeof name, "%s", pm_app_title(a));
+        text_fit(name, name_room);
+        pm_app_version(a, ver, sizeof ver);
+        text_fit(ver, version_room);
+        /* In the two news views the summary starts with what is new about
+           the row, and since when. */
+        if (word[0]) snprintf(sum, sizeof sum, "\33b%s%s%s\33n  %s", word, a->news_day[0] ? " " : "", a->news_day, a->summary);
+        else snprintf(sum, sizeof sum, "%s", a->summary);
+        if (row_room >= 40) text_fit(sum, row_room);
+        else if (row_list_known()) sum[0] = 0;
         array[0] = img;
-        array[1] = a->name;
+        array[1] = name;
         array[2] = ver;
-        array[3] = a->source[0] ? a->source : (char *)(a->installed ? "(installed only)" : "-");
-        array[4] = mark;
+        if (row_sources) array[c++] = (char *)source_words_of(a);
+        array[c] = sum;
+        array[c + 1] = mark;
     }
     AROS_USERFUNC_EXIT
 }
@@ -238,6 +304,9 @@ static struct Hook display_hook;
 static void row_images_free(void)
 {
     int i;
+    if (row_head) DoMethod(lst_list, MUIM_List_DeleteImage, (IPTR)row_head);
+    if (row_headobj) MUI_DisposeObject(row_headobj);
+    row_head = NULL; row_headobj = NULL;
     for (i = 0; i < row_n; i++) {
         if (row_mark && row_mark[i]) DoMethod(lst_list, MUIM_List_DeleteImage, (IPTR)row_mark[i]);
         if (row_markobj && row_markobj[i]) MUI_DisposeObject(row_markobj[i]);
@@ -248,9 +317,58 @@ static void row_images_free(void)
     row_mark = NULL; row_markobj = NULL; row_img = NULL; row_imgobj = NULL; row_n = 0;
 }
 
-static void row_images_make(void)
+static int passes_filters(const pm_app *a, const char *term);
+
+/* What the columns take, from the rows the list will show: the summary has
+   what is left. `button` is the widest word on a button. */
+static void columns_measure(const char *term, const char *button)
 {
-    int i;
+    struct RastPort rp;
+    int i, w, namew, verw, srcw = 0, icons = 0, other;
+    row_room = name_room = version_room = 0;
+    row_list_width = list_rows_width();
+    if (!_font(lst_list) || row_list_width <= 0) return;
+    InitRastPort(&rp);
+    SetFont(&rp, _font(lst_list));
+    SetSoftStyle(&rp, FSF_BOLD, AskSoftStyle(&rp));
+    namew = text_width(&rp, "Application");
+    verw = text_width(&rp, "Version");
+    if (row_sources) srcw = text_width(&rp, "Source");
+    SetSoftStyle(&rp, FS_NORMAL, AskSoftStyle(&rp));
+    name_room = row_list_width * 2 / 5;
+    version_room = row_list_width * 3 / 10;
+    for (i = 0; i < apps.n; i++) {
+        char ver[240];
+        if (!passes_filters(&apps.v[i], term)) continue;
+        if ((w = text_width(&rp, pm_app_title(&apps.v[i]))) > namew) namew = w;
+        pm_app_version(&apps.v[i], ver, sizeof ver);
+        if ((w = text_width(&rp, ver)) > verw) verw = w;
+        if (row_sources && (w = text_width(&rp, source_words_of(&apps.v[i]))) > srcw) srcw = w;
+        if (row_img && row_img[i]) icons = 1;
+    }
+    if (namew > name_room) namew = name_room;
+    if (verw > version_room) verw = version_room;
+    /* The button's frame, and the gap and the bar between columns. */
+    other = (icons ? PM_ICON_SMALL_W : 0) + namew + verw + srcw + text_width(&rp, button) + 10 + (row_sources ? 62 : 51);
+    row_room = row_list_width - other;
+    logline("list columns: rows %d wide, icons %d, name %d, version %d, source %d, summary %d", row_list_width, icons,
+            namew, verw, srcw, row_room);
+    if (row_room >= 40 && (row_headobj = pic_heading("Summary", row_room)) != NULL) {
+        row_head = (APTR)DoMethod(lst_list, MUIM_List_CreateImage, (IPTR)row_headobj, 0);
+        if (!row_head) { MUI_DisposeObject(row_headobj); row_headobj = NULL; }
+    }
+}
+
+/* After the rows are read and before they are inserted, while the list is
+   empty: it may have one column more or less than before. */
+static void row_images_make(const char *term, int enabled_sources)
+{
+    int i, sources = pm_apps_show_source(&apps, enabled_sources);
+    const char *widest = "Install";
+    if (sources != row_sources) {
+        row_sources = sources;
+        SetAttrs(lst_list, MUIA_List_Format, (IPTR)(sources ? ",BAR,BAR,BAR,BAR," : ",BAR,BAR,BAR,"), TAG_DONE);
+    }
     if (apps.n <= 0) return;
     row_mark = (APTR *)calloc((size_t)apps.n, sizeof *row_mark);
     row_markobj = (Object **)calloc((size_t)apps.n, sizeof *row_markobj);
@@ -262,20 +380,28 @@ static void row_images_make(void)
         return;
     }
     row_n = apps.n;
+    /* The buttons are as wide as the longest word on one in this view. */
+    for (i = 0; i < apps.n; i++)
+        if (passes_filters(&apps.v[i], term) && strlen(pm_row_label(&apps.v[i])) > strlen(widest)) widest = pm_row_label(&apps.v[i]);
     for (i = 0; i < apps.n; i++) {
         char path[PKG_MAXPATH];
+        const char *label = pm_row_label(&apps.v[i]);
         Object *o;
-        if (apps.v[i].action != PM_ACT_NONE && (o = pic_label_button(pm_action_label(apps.v[i].action), ROW_WIDEST_ACTION))) {
+        if (!passes_filters(&apps.v[i], term)) continue;
+        if (label[0] && (o = pic_label_button(label, widest))) {
             row_mark[i] = (APTR)DoMethod(lst_list, MUIM_List_CreateImage, (IPTR)o, 0);
             if (row_mark[i]) row_markobj[i] = o; else MUI_DisposeObject(o);
         }
-        /* The catalogue's small icon of the application, when it is here. */
-        if (!pm_media_icon_small(root, apps.v[i].name, path, sizeof path)) continue;
+        /* The catalogue's small icon, or the one the installed program came
+           with. */
+        if (!pm_media_icon_small(root, apps.v[i].name, path, sizeof path) &&
+            !pm_media_own_icon(apps.v[i].program, path, sizeof path)) continue;
         if (!(o = pic_new(PM_ICON_SMALL_W, PM_ICON_SMALL_H, 0, 1, 0))) continue;
         if (pic_set(o, path, NULL, 0) != 0) { MUI_DisposeObject(o); continue; }
         row_img[i] = (APTR)DoMethod(lst_list, MUIM_List_CreateImage, (IPTR)o, 0);
         if (row_img[i]) row_imgobj[i] = o; else MUI_DisposeObject(o);
     }
+    columns_measure(term, widest);
 }
 
 static Object *main_button(void)
@@ -385,8 +511,8 @@ static int   cat_count;
 static char  cat_chosen[32];
 static char upd_label[48] = "Updates";
 static STRPTR state_entries[] = { (STRPTR)"All applications", (STRPTR)"Installed", (STRPTR)upd_label,
-                                  (STRPTR)"New and updated", NULL };
-#define SIDE_VIEWS 4
+                                  (STRPTR)"New and updated", (STRPTR)"Last refresh", NULL };
+#define SIDE_VIEWS 5
 #define SIDE_FIRST_CAT (SIDE_VIEWS + 1)
 static int only_installed;
 static Object *chk_inst;
@@ -466,6 +592,7 @@ static int passes_filters(const pm_app *a, const char *term)
     if (view_state == ST_INSTALLED && !a->installed) return 0;
     if (view_state == ST_UPDATES && a->action != PM_ACT_UPDATE && a->action != PM_ACT_RESTART) return 0;
     if (view_state == ST_RECENT && !a->news_rank) return 0;
+    if (view_state == ST_LAST && !a->last_rank) return 0;
     return pm_app_matches(a, term);
 }
 
@@ -576,6 +703,7 @@ static void present_apply(void)
         int exact = 0;
         const pm_prec *r = pm_present_find(&pres, a->name, a->source[0] ? a->version : a->installed_version, &exact);
         if (!r) continue;
+        if (r->name[0]) snprintf(a->title, sizeof a->title, "%s", r->name);
         if (exact) a->news_kind = pm_present_news(r, a->news_day);
         if (!a->summary[0]) snprintf(a->summary, sizeof a->summary, "%s", r->summary);
         if (!a->category[0]) snprintf(a->category, sizeof a->category, "%s", r->category);
@@ -595,6 +723,31 @@ static void present_load(void)
     else logline("pictures and dates: %d records for %s %s", pres.n, pm_present_arch(), pm_present_abi());
 }
 
+/* Which installed applications can be started, and their own names: the
+   button in the row says Run only where it works. */
+static void start_apply(void)
+{
+    char *lines = NULL;
+    apkg_error *e = NULL;
+    apkg_status code = apkg_client_startable(root, NULL, &lines, &e);
+    if (code == APKG_OK) pm_start_apply(&apps, lines);
+    else if (code != APKG_NOT_FOUND) logline("start states: not read (status %d)", (int)code);
+    apkg_client_text_free(lines); apkg_error_free(e);
+}
+
+/* What the last refresh brought, and the sources it could not read. */
+static pm_last last;
+static pm_trouble trouble;
+static void last_read(void)
+{
+    char *json = NULL;
+    apkg_error *e = NULL;
+    apkg_client_last_update(root, &json, &e);
+    pm_last_apply(json, &apps, &last);
+    apkg_client_text_free(json); apkg_error_free(e);
+}
+
+static int sources_enabled;
 static void catalogue_read(void)
 {
     char *json = NULL, *inst;
@@ -617,13 +770,20 @@ static void catalogue_read(void)
         logline("catalogue: the search answer could not be read");
         pm_apps_build(NULL, inst, &apps);
     }
+    start_apply();
     present_apply();
+    pm_apps_sort(&apps);
+    last_read();
+    sources_enabled = enabled;
     if (!strcmp(apps_state, "absent"))
         snprintf(cat_line, sizeof cat_line, "\33bapkg is not set up for applications yet.\33n Choose Settings > Set up AROS Packages.");
     else if (!strcmp(apps_state, "legacy"))
         snprintf(cat_line, sizeof cat_line, "\33b%s has applications from arospkg 0.8.\33n To import them, choose Settings > Set up AROS Packages.", root);
-    else if (!strcmp(apps_state, "pending"))
-        snprintf(cat_line, sizeof cat_line, "\33bRecovery required for %s.\33n In a Shell, run: apkg recover %s", root, root);
+    else if (!strcmp(apps_state, "pending")) {
+        char again[PKG_MAXPATH + 64];
+        pm_recover_command(root, again, sizeof again);
+        snprintf(cat_line, sizeof cat_line, "\33bRecovery required for %s.\33n In a Shell, run: %s", root, again);
+    }
     else if (!strcmp(apps_state, "invalid"))
         snprintf(cat_line, sizeof cat_line, "\33bThe apkg records of %s are damaged%s%s.\33n For details, run in a Shell: apkg inspect %s",
                  root, apps_diag[0] ? ": " : "", apps_diag, root);
@@ -645,6 +805,13 @@ static void catalogue_read(void)
         if (newest_at >= 0) pm_source_freshness(&srcs.v[newest_at], now_utc(), age, sizeof age);
         k = (size_t)snprintf(cat_line, sizeof cat_line, "%d of %d source%s enabled%s%s. ", enabled, srcs.n,
                              srcs.n == 1 ? "" : "s", age[0] ? ", last refreshed " : "", age);
+        {
+            /* A source that failed stays named until it answers again. */
+            char bad[500];
+            pm_trouble_words(&trouble, &srcs, bad, sizeof bad);
+            if (bad[0] && k < sizeof cat_line) k += (size_t)snprintf(cat_line + k, sizeof cat_line - k, "\33b%s\33n ", bad);
+            if (k >= sizeof cat_line) k = sizeof cat_line - 1;
+        }
         if (!apps.updates) k += (size_t)snprintf(cat_line + k, sizeof cat_line - k, "Installed applications are up to date.");
         else k += (size_t)snprintf(cat_line + k, sizeof cat_line - k, "\33b%d update%s available\33n: Update all installs %s.",
                                    apps.updates, apps.updates == 1 ? "" : "s", apps.updates == 1 ? "it" : "them");
@@ -663,7 +830,7 @@ static void catalogue_read(void)
 
 static void status_list(const char *msg)
 {
-    static char both[700];
+    static char both[1400];
     snprintf(both, sizeof both, "%s  %s", cat_line, msg);
     status(both);
 }
@@ -681,13 +848,15 @@ static void refill(const char *term, const char *keep, const char *why)
     row_images_free();
     det_name[0] = 0;                /* the kept indexes may have changed */
     catalogue_read();
-    row_images_make();
     rebuild_categories();
+    row_images_make(term, sources_enabled);
     for (i = 0; i < apps.n; i++) if (apps.v[i].installed) inst++;
-    /* "New and updated" lists by day, newest first; the others by name. */
-    for (rank = view_state == ST_RECENT ? 1 : 0; rank <= (view_state == ST_RECENT ? RECENT_ROWS : 0); rank++)
+    /* "New and updated" lists by day, newest first; "Last refresh" what is
+       new, then the updates, as recorded; the others by name. */
+    for (rank = view_state == ST_RECENT || view_state == ST_LAST ? 1 : 0;
+         rank <= (view_state == ST_RECENT ? RECENT_ROWS : view_state == ST_LAST ? last.listed : 0); rank++)
         for (i = 0; i < apps.n; i++) {
-            if (rank && apps.v[i].news_rank != rank) continue;
+            if (rank && (view_state == ST_LAST ? apps.v[i].last_rank : apps.v[i].news_rank) != rank) continue;
             if (!passes_filters(&apps.v[i], term)) continue;
             DoMethod(lst, MUIM_List_InsertSingle, (IPTR)&apps.v[i], MUIV_List_Insert_Bottom);
             if (keep && !strcmp(apps.v[i].name, keep)) again = shown;
@@ -695,7 +864,8 @@ static void refill(const char *term, const char *keep, const char *why)
         }
     logline("refill (%s) term=\"%s\" rows=%d shown=%d installed=%d keep=%s", why, term ? term : "",
             apps.n, shown, inst, keep ? keep : "-");
-    if (!apps.n) snprintf(msg, sizeof msg, "nothing to list");
+    if (view_state == ST_LAST) pm_last_line(&last, shown, msg, sizeof msg);
+    else if (!apps.n) snprintf(msg, sizeof msg, "nothing to list");
     else if (shown == 0 && view_state == ST_UPDATES) snprintf(msg, sizeof msg, "%s", inst ? "no updates" : "nothing is installed");
     else if (shown == 0 && view_state == ST_RECENT)
         snprintf(msg, sizeof msg, "%s", pres.n ? "nothing new with a known date" :
@@ -745,20 +915,24 @@ static struct { int install, run, upgrade, rollback, verify, open, remove, resta
 static void show_actions(int off)
 {
     pm_app *a = selected();
-    const char *label = can.upgrade ? "Update" : can.restart ? "Needs restart" : can.install ? "Install" : can.run ? "Run"
-                      : a && a->installed ? "Run" : "Install";
-    main_action = can.upgrade ? ID_UPGRADE : can.restart ? 0 : can.install ? ID_INSTALL : can.run ? ID_RUN : 0;
+    pm_rowdoes does = a ? pm_row_does(a) : PM_ROW_NONE;
+    /* The word on the row's button; Open folder is then the main button and
+       not beside it again. */
+    const char *label = a && pm_row_label(a)[0] ? pm_row_label(a) : "Install";
+    int open_too = can.open && does != PM_ROW_OPEN;
+    main_action = can.upgrade ? ID_UPGRADE : can.restart ? 0 : can.install ? ID_INSTALL : does == PM_ROW_RUN && can.run ? ID_RUN
+                : does == PM_ROW_OPEN ? ID_OPEN : 0;
     {
         /* The page's header is laid out again when its buttons change. */
         static int was_open = -1, was_remove = -1;
         static const char *was_label;
-        int change = was_open != !!can.open || was_remove != !!can.remove || was_label != label;
+        int change = was_open != open_too || was_remove != !!can.remove || was_label != label;
         if (change) DoMethod(grp_head, MUIM_Group_InitChange);
         SetAttrs(btn_main2, MUIA_Text_Contents, (IPTR)label, MUIA_Disabled, off || !main_action, TAG_DONE);
-        SetAttrs(btn_open2,   MUIA_ShowMe, can.open, MUIA_Disabled, off, TAG_DONE);
+        SetAttrs(btn_open2,   MUIA_ShowMe, open_too, MUIA_Disabled, off, TAG_DONE);
         SetAttrs(btn_remove2, MUIA_ShowMe, can.remove, MUIA_Disabled, off, TAG_DONE);
         if (change) DoMethod(grp_head, MUIM_Group_ExitChange);
-        was_open = !!can.open; was_remove = !!can.remove; was_label = label;
+        was_open = open_too; was_remove = !!can.remove; was_label = label;
     }
     SetAttrs(btn_open,    MUIA_ShowMe, can.open, MUIA_Disabled, off, TAG_DONE);
     SetAttrs(btn_details, MUIA_Disabled, !a, TAG_DONE);
@@ -823,7 +997,11 @@ static void show_media(const pm_app *a)
     else pm_media_get(root, a->name, present_of(a, NULL), &media_now);
     if (!same) shot_now = 0;
     snprintf(media_id, sizeof media_id, "%s", a ? a->name : "");
-    pic_set(pic_icon2, media_now.icon, NULL, 0);
+    if (pic_set(pic_icon2, media_now.icon, NULL, 0) != 0 && a) {
+        /* No picture in the catalogue: the icon the program came with. */
+        char own[PKG_MAXPATH];
+        if (pm_media_own_icon(a->program, own, sizeof own)) pic_set(pic_icon2, own, NULL, 0);
+    }
     /* The strip holds the pictures there are; without any it is not in the
        page and the text below has the room. */
     DoMethod(virt_car, MUIM_Group_InitChange);
@@ -898,15 +1076,57 @@ static void tb_add(text_buf *b, const char *fmt, ...)
     if (w > 0) b->k = (size_t)w >= b->n - b->k ? b->n - 1 : b->k + (size_t)w;
 }
 
-/* Under the list one line for the selected application; on its page "About"
+/* What the selected application needs: the offered build when it would be
+   installed or updated, else the installed one. */
+static pm_needs needs_now;
+static void needs_read_for(const pm_app *a)
+{
+    char *json = NULL;
+    memset(&needs_now, 0, sizeof needs_now);
+    if (a->source[0] && (!a->installed || a->action == PM_ACT_UPDATE)) {
+        if (offer_of(a)) needs_now = det.needs;
+    } else if (a->installed) {
+        if (apkg_client_installed_needs(root, a->name, &json, NULL) == APKG_OK) pm_needs_parse(json, &needs_now);
+        apkg_client_text_free(json);
+    }
+}
+
+/* Whether the selected installed program can be started now: the list knows
+   what its drawer says, this also looks for the libraries it needs. */
+static void start_read_for(pm_app *a)
+{
+    char *line = NULL;
+    if (!a->installed || a->start == PM_START_UNKNOWN) return;
+    if (apkg_client_startable(root, a->name, &line, NULL) == APKG_OK) pm_start_apply(&apps, line);
+    apkg_client_text_free(line);
+}
+
+/* The one thing to know before pressing the button: why it cannot be
+   started, installed or updated, or what the state means. "" when nothing. */
+static void attention_of(const pm_app *a, char *out, size_t n)
+{
+    out[0] = 0;
+    if (needs_now.missing && (!a->installed || a->action == PM_ACT_UPDATE))
+        snprintf(out, n, "\33bCannot be %s:\33n this system does not have %s.", a->installed ? "updated" : "installed", needs_now.missing_text);
+    else if (a->installed && a->start == PM_START_BROKEN)
+        snprintf(out, n, "\33bCannot be started:\33n %s.", a->why[0] ? a->why : "its description cannot be used");
+    else if (a->action == PM_ACT_NONE || a->action == PM_ACT_RESTART || !strcmp(a->state, "system") || !strcmp(a->state, "older")
+             || !strcmp(a->state, "other-authority") || !strcmp(a->state, "conflict"))
+        snprintf(out, n, "%s", pm_state_text(a->state));
+    else if (needs_now.undetermined && !a->installed)
+        snprintf(out, n, "Some requirements could not be checked; see Details.");
+}
+
+/* Under the list the selected application's name, its facts and its
+   description; on its page "About"
  * (what it is, its version, size, licence and links, where it comes from,
  * who signed it, whether it is built for this system, and the catalogue's
  * dates and notes) and "Details" (the engine's inspection of the installed
  * package, as apkg info prints it). */
 static void show_detail(void)
 {
-    static char head[900], about[6000], phead[800], name[260], sum[220];
-    char ver[240], size[32] = "";
+    static char head[900], about[8000], phead[1200], name[260], sum[220], under[900];
+    char ver[240], size[32] = "", attention[500];
     pm_app *a = selected();
     const pm_source *s;
     const pm_offer *o = NULL;
@@ -922,6 +1142,7 @@ static void show_detail(void)
         SetAttrs(txt_sum2,  MUIA_Text_Contents, (IPTR)"", TAG_DONE);
         SetAttrs(txt_facts2, MUIA_Text_Contents, (IPTR)"\n", TAG_DONE);
         lk_show1(LK_PKGABOUT, "");
+        lk_show1(LK_SELECTED, "");
         lk_show1(LK_DETAIL, "");
         show_media(NULL);
         show_actions(busy_now());
@@ -930,27 +1151,36 @@ static void show_detail(void)
     s = source_of(a);
     r = present_of(a, &exact);
     if (page) o = offer_of(a);
-    if (o && o->archive_bytes) pm_size_text(o->archive_bytes, size, sizeof size);
+    needs_read_for(a);
+    start_read_for(a);
+    attention_of(a, attention, sizeof attention);
+    if (a->archive_bytes) pm_size_text(a->archive_bytes, size, sizeof size);
+    else if (o && o->archive_bytes) pm_size_text(o->archive_bytes, size, sizeof size);
     else if (r && exact && r->size > 0) pm_size_text((unsigned long long)r->size, size, sizeof size);
     if (a->action == PM_ACT_UPDATE) snprintf(ver, sizeof ver, "%s, %s available", a->installed_version, a->version);
     else if (a->action == PM_ACT_RESTART)
         snprintf(ver, sizeof ver, "%s, %s available from a newer AROS ISO", a->installed_version, a->version);
     else snprintf(ver, sizeof ver, "%s", a->installed && a->installed_version[0] ? a->installed_version : a->version);
-    snprintf(head, sizeof head, "%s \267 %s%s%s", ver, a->installed ? "installed" : "not installed",
-             a->source[0] ? " \267 from " : "", a->source);
+    /* The source is said where the list has a column for it. */
+    snprintf(head, sizeof head, "%s \267 %s%s%s%s%s", ver, a->installed ? "installed" : "not installed",
+             size[0] ? " \267 download " : "", size, row_sources && a->source[0] ? " \267 from " : "", row_sources ? a->source : "");
     snprintf(phead, sizeof phead, "%s \267 %s%s%s\n%s", ver, a->installed ? "installed" : "not installed",
-             size[0] ? " \267 download " : "", size, pm_state_text(a->state));
-    snprintf(name, sizeof name, "%s", a->name);
+             size[0] ? " \267 download " : "", size, attention[0] ? attention : pm_state_text(a->state));
+    snprintf(under, sizeof under, "%s%s%s", attention, attention[0] && a->summary[0] ? "\n" : "", a->summary);
+    snprintf(name, sizeof name, "%s", pm_app_title(a));
     snprintf(sum, sizeof sum, "%s", a->summary);
     SetAttrs(txt_name,  MUIA_Text_Contents, (IPTR)name, TAG_DONE);
     SetAttrs(txt_name2, MUIA_Text_Contents, (IPTR)name, TAG_DONE);
     SetAttrs(txt_facts, MUIA_Text_Contents, (IPTR)head, TAG_DONE);
     SetAttrs(txt_sum2,  MUIA_Text_Contents, (IPTR)sum, TAG_DONE);
     SetAttrs(txt_facts2, MUIA_Text_Contents, (IPTR)phead, TAG_DONE);
+    lk_show1(LK_SELECTED, under);
     if (page) show_media(a);
 
     b.out = about; b.n = sizeof about; b.k = 0; about[0] = 0;
     if (a->summary[0]) tb_add(&b, "%s\n\n", a->summary);
+    if (attention[0]) tb_add(&b, "%s\n\n", attention);
+    if (strcmp(pm_app_title(a), a->name)) tb_add(&b, "\33bPackage:\33n %s\n", a->name);
     tb_add(&b, "\33bVersion:\33n %s", a->version[0] ? a->version : a->installed_version);
     if (a->revision) tb_add(&b, " (revision %llu)", a->revision);
     if (a->action == PM_ACT_UPDATE) tb_add(&b, "; installed: %s, update available", a->installed_version);
@@ -966,6 +1196,19 @@ static void show_detail(void)
     if (!strcmp(a->state, "unavailable")) tb_add(&b, "\33bCompatibility:\33n no build for this system\n");
     else if (o) tb_add(&b, "\33bCompatibility:\33n %s (%s)\n", o->target_matches ? "built for this system" : "built for another system", o->target);
     else if (a->source[0] || a->installed) tb_add(&b, "\33bCompatibility:\33n built for this system (see Details)\n");
+    if (needs_now.known) {
+        if (needs_now.depends[0]) tb_add(&b, "\33bNeeds:\33n %s\n", needs_now.depends);
+        if (needs_now.recommends[0]) tb_add(&b, "\33bRecommends:\33n %s\n", needs_now.recommends);
+        if (needs_now.conflicts[0]) tb_add(&b, "\33bConflicts with:\33n %s\n", needs_now.conflicts);
+        if (needs_now.replaces[0]) tb_add(&b, "\33bReplaces:\33n %s\n", needs_now.replaces);
+        if (needs_now.needed_by[0]) tb_add(&b, "\33bNeeded by:\33n %s\n", needs_now.needed_by);
+        tb_add(&b, "\33bSystem requirements:\33n %s\n",
+               !needs_now.system[0] ? "none stated" : needs_now.missing ? "not met (see Details)"
+               : needs_now.undetermined ? "could not all be checked (see Details)" : "met");
+    }
+    if (a->installed && a->start != PM_START_UNKNOWN)
+        tb_add(&b, "\33bStart:\33n %s\n", a->start == PM_START_READY ? "from Run" : a->start == PM_START_NONE
+               ? "it has no program to start; use Open folder" : a->why);
     if (r && exact && (r->runs_on[0] || r->not_on[0]))
         tb_add(&b, "\33bTested on:\33n %s%s%s\n", r->runs_on[0] ? r->runs_on : "-", r->not_on[0] ? "; does not run on " : "", r->not_on);
     if (r && exact && r->tested[0]) tb_add(&b, "\33bRuntime test:\33n %s\n", r->tested);
@@ -989,7 +1232,7 @@ static void show_detail(void)
         tb_add(&b, "\n");
     }
     if (r && exact && r->review[0]) tb_add(&b, "\33bReview:\33n %s\n", r->review);
-    if (pm_state_text(a->state)[0]) tb_add(&b, "\n%s\n", pm_state_text(a->state));
+    if (!attention[0] && pm_state_text(a->state)[0]) tb_add(&b, "\n%s\n", pm_state_text(a->state));
     if (r && exact && r->notes[0]) tb_add(&b, "\n\33bNotes\33n\n%s\n", r->notes);
     if (r) tb_add(&b, "\nPictures, dates, notes, reviews and test reports come from the AROS Packages catalogue, "
                       "not from the signed package.\n");
@@ -999,6 +1242,11 @@ static void show_detail(void)
     lk_begin(LK_DETAIL);
     if (a->installed && last_verify.text && !strcmp(last_verify.name, a->name)) {
         lk_add_report(LK_DETAIL, last_verify.text);
+        lk_add_plain(LK_DETAIL, "\n\n");
+    }
+    if (needs_now.known && needs_now.system[0]) {
+        lk_add_plain(LK_DETAIL, "System requirements, checked now:\n");
+        lk_add_plain(LK_DETAIL, needs_now.system);
         lk_add_plain(LK_DETAIL, "\n\n");
     }
     if (a->installed && apkg_client_info(root, a->name, NULL, &info, NULL) == APKG_OK && info)
@@ -1016,10 +1264,11 @@ static void show_detail(void)
     lk_end(LK_DETAIL);
     apkg_client_text_free(info);
 
-    can.install = a->action == PM_ACT_INSTALL;
-    can.upgrade = a->action == PM_ACT_UPDATE;
+    can.install = a->action == PM_ACT_INSTALL && !needs_now.missing;
+    can.upgrade = a->action == PM_ACT_UPDATE && !needs_now.missing;
     can.restart = a->action == PM_ACT_RESTART;
-    can.run = can.open = can.verify = can.remove = can.rollback = a->installed;
+    can.open = can.verify = can.remove = can.rollback = a->installed;
+    can.run = a->installed && (a->start == PM_START_READY || a->start == PM_START_UNKNOWN);
     show_actions(busy_now());
 }
 
@@ -1114,11 +1363,17 @@ static void finish(rx_job *j, rx_jobstate st, const char *error, const char *mes
    source or the update of arospkg its address and channel id; for the
    screenshots of an application, its version. */
 typedef struct { const char *id, *endpoint, *channel, *version; } job_args;
+static const pm_app *app_named(const char *name);
+static int was_installed;         /* the job's package, when it began */
 
 static int start(job_kind kind, const job_args *ja)
 {
     if (in_flight) return -1;
     memset(&cur, 0, sizeof cur);
+    {
+        const pm_app *was = ja && ja->id ? app_named(ja->id) : NULL;
+        was_installed = was && was->installed;
+    }
     cur.seq = active ? active->id : 0;
     if (ja && ja->id && strlen(ja->id) >= sizeof cur.id) return -1;
     snprintf(cur.id, sizeof cur.id, "%s", ja && ja->id ? ja->id : "");
@@ -1289,7 +1544,6 @@ static void confirm_close(void)
     confirming = 0;
 }
 
-static const pm_app *app_named(const char *name);
 static const char *installed_version_of(void *user, const char *name)
 {
     const pm_app *a = app_named(name);
@@ -1308,6 +1562,27 @@ static const char *source_with_channel(void *user, const char *id)
 /* The plan as the user reads it, from the engine's text (pm_plan.c); the
  * engine's text itself stays behind "Technical details". A plan that cannot
  * be read here is shown as the engine wrote it. */
+static const char *title_of(const char *name)
+{
+    const pm_app *a = app_named(name);
+    return a ? pm_app_title(a) : name;
+}
+
+/* What the button that accepts the plan does, on the button. */
+static const char *confirm_word(void)
+{
+    const pm_app *a = app_named(cur.id);
+    switch (cur.kind) {
+    case JOB_COMMON_UPGRADE_ALL: return "Update all";
+    case JOB_COMMON_SELF_UPDATE: return "Update";
+    case JOB_COMMON_INSTALL: return cur.common_action == APKG_CLIENT_REMOVE ? "Remove" : "Roll back";
+    case JOB_COMMON_SOURCE_INSTALL: return a && a->installed ? "Update" : "Install";
+    case JOB_COMMON_SOURCE_REMOVE: return "Remove source";
+    case JOB_COMMON_SOURCE_ADD: return "Add source";
+    default: return "Proceed";
+    }
+}
+
 static void confirm_build(void)
 {
     static char title[300];
@@ -1325,8 +1600,8 @@ static void confirm_build(void)
     if (cur.kind == JOB_COMMON_UPGRADE_ALL) snprintf(title, sizeof title, "Update all");
     else if (cur.kind == JOB_COMMON_SELF_UPDATE) snprintf(title, sizeof title, "Update apkg");
     else if (cur.kind == JOB_COMMON_INSTALL)
-        snprintf(title, sizeof title, "%s %s", cur.common_action == APKG_CLIENT_REMOVE ? "Remove" : "Roll back", cur.id);
-    else snprintf(title, sizeof title, "%s %s", a && a->installed ? "Update" : "Install", cur.id);
+        snprintf(title, sizeof title, "%s %s", cur.common_action == APKG_CLIENT_REMOVE ? "Remove" : "Roll back", title_of(cur.id));
+    else snprintf(title, sizeof title, "%s %s", a && a->installed ? "Update" : "Install", title_of(cur.id));
     memset(&c, 0, sizeof c);
     c.installed_version = installed_version_of;
     c.channel_source = source_with_channel;
@@ -1349,10 +1624,18 @@ static void confirm_show(void)
     lk_show1(LK_CONFIRM, tech ? (common_preview_text ? common_preview_text : "") : confirm_readable);
     SetAttrs(btn_tech, MUIA_Text_Contents, (IPTR)(tech ? "Summary" : "Technical details"),
              MUIA_Disabled, !confirm_readable, TAG_DONE);
-    SetAttrs(btn_proceed, MUIA_Disabled, confirm_blocked, TAG_DONE);
+    SetAttrs(btn_proceed, MUIA_Text_Contents, (IPTR)confirm_word(), MUIA_Disabled, confirm_blocked, TAG_DONE);
 }
 
 static void su_proceed(void);
+/* After a no or a cancel. The answer about C:apkg is kept once given. */
+static int su_recorded;
+static const char *su_unchanged(void)
+{
+    return su_recorded ? "Update cancelled. No program was changed. Your choice about C:apkg was saved."
+                       : "Update cancelled. Nothing was changed.";
+}
+
 static void su_decline(const char *how);
 
 static void proceed(const char *how)
@@ -1443,7 +1726,7 @@ static void su_decline(const char *how)
     su_confirming = 0;
     u_deltree(sujob.stage_dir);
     logline("self-update: %s", how);
-    su_say("Update cancelled. Nothing was changed.", NULL);
+    su_say(su_unchanged(), NULL);
     busy(0);
 }
 
@@ -1460,6 +1743,7 @@ static void su_begin(void)
     memset(&sujob.in, 0, sizeof sujob.in);
     memset(&sujob.st, 0, sizeof sujob.st);
     sujob.stage_dir[0] = 0;
+    su_recorded = 0;
     begin(JOB_SU_LOCATE, NULL, "window");
 }
 
@@ -1472,7 +1756,7 @@ static void su_done(job_kind kind, int code, const char *why)
     if (code != APKG_OK) {
         if (kind == JOB_SU_STAGE && sujob.stage_dir[0]) u_deltree(sujob.stage_dir);
         busy(0);
-        if (code == APKG_CANCELLED) su_say("Update cancelled. Nothing was changed.", NULL);
+        if (code == APKG_CANCELLED) su_say(su_unchanged(), NULL);
         else su_show_failure(why);
         return;
     }
@@ -1503,6 +1787,7 @@ static void su_done(job_kind kind, int code, const char *why)
                 snprintf(line, sizeof line, "Cannot read %s.", sujob.c_path);
                 busy(0); su_show_failure(line); return;
             }
+            su_recorded = 1;
             logline("self-update: %s recorded as %s", sujob.c_path, a == 1 ? "part of this installation" : "on its own");
         }
         snprintf(sujob.stage_dir, sizeof sujob.stage_dir, "%sarospkg-update-%s", u_exists("T:") ? "T:" : "RAM:", self.nonce);
@@ -1523,9 +1808,9 @@ static void su_done(job_kind kind, int code, const char *why)
         logline("self-update: plan to %s, %d file(s)%s, waits for confirmation", sujob.st.version,
                 sujob.st.nreplace, sujob.st.managed ? " and the package" : "");
         su_confirming = confirming = 1;
-        status("Waiting for confirmation.");
+        status("");
         if (auto_yes) { su_proceed(); return; }
-        SetAttrs(btn_proceed, MUIA_Disabled, FALSE, TAG_DONE);
+        SetAttrs(btn_proceed, MUIA_Text_Contents, (IPTR)"Update", MUIA_Disabled, FALSE, TAG_DONE);
         SetAttrs(btn_tech, MUIA_Disabled, TRUE, TAG_DONE);
         SetAttrs(win_confirm, MUIA_Window_Open, TRUE, TAG_DONE);
         lk_show1(LK_CONFIRM, text);
@@ -2064,34 +2349,6 @@ static void progress_show(void)
 }
 
 /* Returns 1 when the window should now quit. */
-/* What a refresh report (NAME RESULT FETCHED PUBLISHED SEQUENCE DETAIL)
-   says beyond "refreshed": sources that were offline or refused. */
-static void refresh_words(const char *report, char *line, size_t n)
-{
-    char offline[200] = "", refused[200] = "", row[600];
-    const char *p = report;
-    size_t k = strlen(line);
-    while (p && *p) {
-        const char *e = strchr(p, '\n');
-        size_t len = e ? (size_t)(e - p) : strlen(p);
-        char *t;
-        if (len >= sizeof row) len = sizeof row - 1;
-        memcpy(row, p, len); row[len] = 0;
-        p = e ? e + 1 : NULL;
-        if (!(t = strchr(row, '\t'))) continue;
-        *t++ = 0;
-        t[strcspn(t, "\t")] = 0;
-        if (!strcmp(t, "offline") && strlen(offline) + strlen(row) + 3 < sizeof offline)
-            snprintf(offline + strlen(offline), sizeof offline - strlen(offline), "%s%s", offline[0] ? ", " : "", row);
-        if (!strcmp(t, "refused") && strlen(refused) + strlen(row) + 3 < sizeof refused)
-            snprintf(refused + strlen(refused), sizeof refused - strlen(refused), "%s%s", refused[0] ? ", " : "", row);
-    }
-    if (offline[0] && k < n)
-        k += (size_t)snprintf(line + k, n - k, " Could not reach %s; using its last downloaded catalogue.", offline);
-    if (refused[0] && k < n)
-        snprintf(line + k, n - k, " %s was refused: its signature or key does not match this system's trust policy.", refused);
-}
-
 /* TEXT in lines of about WIDTH characters: broken at spaces, and a word
    longer than that, an address, after one of its slashes. */
 static void wrap_text(const char *text, int width, char *out, size_t n)
@@ -2130,8 +2387,9 @@ static int on_message(pm_msg *m)
         common_waiting = confirming = 1;
         rx_common_confirmation(active, 0);
         snprintf(last_phase, sizeof last_phase, "confirm"); last_can_cancel = 1;
-        SetAttrs(gauge, MUIA_Gauge_InfoText, (IPTR)"Waiting for confirmation", TAG_DONE);
-        status("Waiting for confirmation.");
+        /* Said once: the confirmation itself is in front. */
+        SetAttrs(gauge, MUIA_Gauge_Current, 0, MUIA_Gauge_InfoText, (IPTR)"Waiting for confirmation", TAG_DONE);
+        status("");
         confirm_build();
         logline("plan shown: %s, %d package%s%s", confirm_readable ? "summarised" : "as the engine wrote it", plan_shown.n,
                 plan_shown.n == 1 ? "" : "s", confirm_blocked ? ", changes the running system: cannot be accepted here" : "");
@@ -2164,8 +2422,9 @@ static int on_message(pm_msg *m)
         int from_window = j && !strcmp(j->origin, "window");
         pm_restart restart = PM_RESTART_NONE;
         static char line[1000];
-        char why[700], todo[700] = "", name[256];
+        char why[700], todo[700] = "", name[256], shown[256];
         snprintf(name, sizeof name, "%s", cur.id);
+        snprintf(shown, sizeof shown, "%s", title_of(name));
         /* As the Shell says it, and what to do about it. */
         if (!ok && code != APKG_CANCELLED)
             restart = pm_explain(code, m->err.summary, m->err.subject, root, why, sizeof why, todo, sizeof todo);
@@ -2234,8 +2493,8 @@ static int on_message(pm_msg *m)
                 snprintf(line, sizeof line, "Checked the files of %s. See Details.", name);
             } else snprintf(line, sizeof line, "Could not check %s: %s", name, why);
         } else if (kind == JOB_RUN) {
-            if (ok) snprintf(line, sizeof line, "Started %s.", name);
-            else snprintf(line, sizeof line, "Could not start %s: %s", name, why);
+            if (ok) snprintf(line, sizeof line, "Started %s.", shown);
+            else snprintf(line, sizeof line, "Could not start %s: %s", shown, why);
         } else if (kind == JOB_PRESENT_FETCH || kind == JOB_PRESENT_GALLERY) {
             /* Pictures and dates are optional: a failure is said, not shown
                as an error of the catalogue. */
@@ -2258,9 +2517,10 @@ static int on_message(pm_msg *m)
             else if (code == APKG_CANCELLED) snprintf(line, sizeof line, "Nothing was changed.");
             else snprintf(line, sizeof line, "Could not set up apkg: %s", why);
         } else if (kind == JOB_COMMON_SOURCES_REFRESH) {
-            if (ok) snprintf(line, sizeof line, "Refreshed %s.", *name ? name : "the Software Sources");
+            /* What it brought is said once the new record is read, below. */
+            if (ok) snprintf(line, sizeof line, "Refreshed %s", *name ? name : "the Software Sources");
             else snprintf(line, sizeof line, "Could not refresh: %s", why);
-            refresh_words(m->common_record, line, sizeof line);
+            pm_trouble_note(&trouble, m->common_record);
             logline("refresh report: %s", m->common_record ? m->common_record : "-");
         } else if (kind == JOB_COMMON_UPGRADE_ALL) {
             size_t k;
@@ -2291,17 +2551,17 @@ static int on_message(pm_msg *m)
             else if (code == APKG_CANCELLED) snprintf(line, sizeof line, "Update cancelled. Nothing was changed.");
             else snprintf(line, sizeof line, "Could not update apkg: %s", why);
         } else {
-            const char *verb = kind == JOB_COMMON_SOURCE_INSTALL ? "install" : kind == JOB_COMMON_SOURCE_ADD ? "add the source"
+            const char *verb = kind == JOB_COMMON_SOURCE_INSTALL ? (was_installed ? "update" : "install") : kind == JOB_COMMON_SOURCE_ADD ? "add the source"
                              : kind == JOB_COMMON_SOURCE_REMOVE ? "remove the source"
                              : cur.common_action == APKG_CLIENT_REMOVE ? "remove" : "roll back";
-            const char *past = kind == JOB_COMMON_SOURCE_INSTALL ? "Installed"
+            const char *past = kind == JOB_COMMON_SOURCE_INSTALL ? (was_installed ? "Updated" : "Installed")
                              : kind == JOB_COMMON_SOURCE_ADD ? "Added the source" : kind == JOB_COMMON_SOURCE_REMOVE ? "Removed the source"
                              : cur.common_action == APKG_CLIENT_REMOVE ? "Removed" : "Rolled back";
             if (ok && kind == JOB_COMMON_SOURCE_INSTALL && m->common_outcome == APKG_UNCHANGED)
-                snprintf(line, sizeof line, "%s is already up to date.", name);
-            else if (ok) snprintf(line, sizeof line, "%s %s.", past, name);
+                snprintf(line, sizeof line, "%s is already up to date.", shown);
+            else if (ok) snprintf(line, sizeof line, "%s %s.", past, shown);
             else if (code == APKG_CANCELLED) snprintf(line, sizeof line, "Cancelled. Nothing was changed.");
-            else snprintf(line, sizeof line, "Could not %s %s: %s", verb, name, why);
+            else snprintf(line, sizeof line, "Could not %s %s: %s", verb, shown, why);
         }
         if (kind == JOB_COMMON_SOURCE_ADD && (code == APKG_TRUST || code == APKG_SIGNATURE)) {
             snprintf(line, sizeof line, "%s was not added: this system does not trust its publisher's key.", name);
@@ -2312,8 +2572,12 @@ static int on_message(pm_msg *m)
         if (m->common_outcome == APKG_NEEDS_RECOVERY) {
             snprintf(line, sizeof line, "The operation was interrupted. Recovery is required before further changes.");
             restart = PM_RESTART_RECOVER;
-            snprintf(todo, sizeof todo, "In a Shell, run: apkg recover %s\nIf it reports that a file is in use, restart AROS "
-                     "first.", root);
+            {
+                char again[PKG_MAXPATH + 64];
+                pm_recover_command(root, again, sizeof again);
+                snprintf(todo, sizeof todo, "In a Shell, run: %s\nIf it reports that a file is in use, restart AROS "
+                         "first.", again);
+            }
         }
         if (j) {
             rx_jobstate st = kind == JOB_COMMON_UPGRADE_ALL
@@ -2352,6 +2616,13 @@ static int on_message(pm_msg *m)
             }
         } else if (kind == JOB_COMMON_SOURCE_ADD || kind == JOB_COMMON_SOURCE_REMOVE || kind == JOB_COMMON_SOURCES_REFRESH) {
             sources_changed(name, "sources");
+            if (kind == JOB_COMMON_SOURCES_REFRESH && ok) {
+                char done[200];
+                snprintf(done, sizeof done, "%s", line);
+                pm_last_done(&last, done, line, sizeof line);
+                logline("last refresh: recorded=%d first=%d new=%d builds=%d updated=%d installed=%d", last.recorded, last.first,
+                        last.apps, last.builds, last.updated, last.updated_installed);
+            }
             /* A new source has no index yet: it is fetched at once. */
             if (kind == JOB_COMMON_SOURCE_ADD && ok && !no_auto) {
                 status(line);
@@ -2936,6 +3207,7 @@ static int real_main(int argc, char **argv)
                                         Child, VSpace(0),
                                     End),
                                 End),
+                                Child, lk_view(LK_SELECTED, 3, LK_V_FRAME, 64),
                             End),
                         End),
                     End),
@@ -3042,7 +3314,7 @@ static int real_main(int argc, char **argv)
             WindowContents, (VGroup,
                 Child, lk_view(LK_CONFIRM, 16, LK_V_SCROLL, 64),
                 Child, (HGroup,
-                    Child, (btn_proceed = SimpleButton("_Proceed")),
+                    Child, (btn_proceed = SimpleButton("Proceed")),
                     Child, (btn_tech = SimpleButton("_Technical details")),
                     Child, (btn_decline = SimpleButton("_Cancel")),
                 End),
@@ -3133,7 +3405,7 @@ static int real_main(int argc, char **argv)
 
     lk_owner(LK_ABOUT, win_about); lk_owner(LK_RELEASE, win_about);
     lk_owner(LK_DETAIL, win); lk_owner(LK_PKGABOUT, win);
-    lk_owner(LK_STATUS, win); lk_owner(LK_CONFIRM, win_confirm);
+    lk_owner(LK_STATUS, win); lk_owner(LK_SELECTED, win); lk_owner(LK_CONFIRM, win_confirm);
     lk_owner(LK_PREFS, win_prefs);
     lk_begin(LK_ABOUT);
     lk_add(LK_ABOUT, "\33bPkgManager " PM_VERSION "\33n\n"
@@ -3308,8 +3580,11 @@ static int real_main(int argc, char **argv)
             GetAttr(MUIA_Listview_ClickColumn, lst_list, &col);
             if ((LONG)col == ACTION_COLUMN && selected() && !busy_now()) {
                 show_detail();
-                if (selected()->action == PM_ACT_INSTALLED || selected()->action == PM_ACT_RESTART) page_open(-1);
+                /* An installed application is started; without a program to
+                   start its drawer is opened. */
+                if (pm_row_does(selected()) == PM_ROW_PAGE) page_open(-1);
                 else if (main_action) DoMethod(app, MUIM_Application_ReturnID, main_action);
+                else page_open(0);      /* its page says why it cannot */
             }
         } break;
         case ID_BACK:    page_close(); break;
@@ -3357,6 +3632,12 @@ static int real_main(int argc, char **argv)
             }
             if (sigs & rxsig) rexx_poll(rexx_command);
             if (sigs & lk_signal()) lk_poll();
+        }
+        /* The summary column is sized to the list's width, so a window that
+           changed size has its rows made again, once for each size. */
+        if (row_list_width && list_rows_width() > 0 && list_rows_width() != row_list_width && !busy_now()) {
+            refill_keep("resize");
+            row_list_width = list_rows_width();
         }
         if (rexx_quit && !busy_now()) break;
     }

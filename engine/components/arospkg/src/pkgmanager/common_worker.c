@@ -391,8 +391,8 @@ pkg_status pm_common_install(job *j, pkg_err *error) {
         /* id: one source, or "" for every enabled source. The report is
          * the window's record of what each source gave. */
         char *report = NULL;
-        status = apkg_client_source_refresh(j->root, *j->id ? j->id : NULL, 0,
-                                            &observer, &report, &detail);
+        status = apkg_client_refresh(j->root, *j->id ? j->id : NULL, 0,
+                                     &observer, &report, &detail);
         if (report) {
             size_t size = strlen(report) + 1;
             j->done->common_record = AllocVec(size, MEMF_PUBLIC);
