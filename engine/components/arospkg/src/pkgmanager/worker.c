@@ -279,7 +279,7 @@ int job_start(job *j)
        back to the window. Both require that runtime before the first call. */
     rc = pthread_attr_init(&attr);
     if (!rc) {
-        rc = pthread_attr_setstacksize(&attr, 262144);
+        rc = pthread_attr_setstacksize(&attr, PKG_STACK_WANT);
         if (!rc) rc = pthread_create(&worker_thread, &attr, worker_main, j);
         pthread_attr_destroy(&attr);
     }

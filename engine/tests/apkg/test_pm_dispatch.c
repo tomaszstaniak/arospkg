@@ -5,8 +5,10 @@
 #include <errno.h>
 #include <pthread.h>
 static int fail_thread;
+static size_t stack_asked;
 static int create_worker(pthread_t *thread, const pthread_attr_t *attr,
                          void *(*entry)(void *), void *arg) {
+    assert(pthread_attr_getstacksize(attr, &stack_asked) == 0);
     return fail_thread ? EAGAIN : pthread_create(thread, attr, entry, arg);
 }
 #define pthread_create create_worker
@@ -59,10 +61,12 @@ int main(void) {
         job j = {0}; j.kind = (job_kind)kind; j.seq = kind + 1;
         memset(j.id, 'x', 255); j.id[255] = 0;
         strcpy(j.root, "must-not-open-an-imported-root"); active_job = &j;
-        posts = common_calls = net_ends = 0;
+        posts = common_calls = net_ends = 0; stack_asked = 0;
         assert(job_start(&j) == 0);
         assert(job_wait_gone(100, NULL) == 0);
         assert(posts == 1 && net_ends == 1 && allocations == 0);
+        /* An AROS stack has no guard page: a short one overwrites what lies under it. */
+        assert(stack_asked >= PKG_STACK_WANT);
     }
     job j = {0}; active_job = &j; fail_thread = 1;
     assert(job_start(&j) == -1 && !j.running && !j.done && allocations == 0);
