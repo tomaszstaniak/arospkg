@@ -416,7 +416,7 @@ test-system-staging: build/apkg build/libapkg-test.dylib
 	cd tests/apkg && APKG_TEST_REPLACE_ASIDE=1 python3 -m unittest -v test_system_staging
 
 .PHONY: test-apkg
-test-apkg: build/test_preparation_memory build/test_channel_memory build/libapkg-test.dylib build/apkg build/apkg-core build/test_pm_common build/test_pm_rexx build/test_pm_dispatch build/test_pm_sources build/test_pm_present build/libapkg.a check-common-symbols
+test-apkg: build/test_preparation_memory build/test_channel_memory build/libapkg-test.dylib build/apkg build/apkg-core build/test_pm_common build/test_pm_rexx build/test_pm_dispatch build/test_pm_sources build/test_pm_present build/test_pm_view build/libapkg.a check-common-symbols
 	./build/test_pm_rexx
 	./build/test_pm_sources
 	./build/test_pm_present
@@ -459,6 +459,12 @@ build/test_pm_present: tests/apkg/test_pm_present.c $(PM_PRESENT_SOURCES) compon
 	@mkdir -p build
 	$(CC) -std=c99 -Wall -Wextra -Werror -O1 -Iinclude tests/apkg/test_pm_present.c $(PM_PRESENT_SOURCES) -o $@
 
+# PkgManager's ARexx answers from the same reading of the root as apkg show.
+PM_VIEW_SOURCES = components/arospkg/src/pkgmanager/pm_view.c components/arospkg/src/pkgmanager/rexxcmd.c $(filter-out src/apkg/classic.c,$(APKG_CLI))
+build/test_pm_view: tests/apkg/test_pm_view.c $(PM_VIEW_SOURCES) components/arospkg/src/pkgmanager/pm_view.h components/arospkg/src/pkgmanager/rexxcmd.h src/apkg/view.h src/apkg/everyday.h $(APKG_ENGINE) $(APKG_SERVICES) $(APKG_UNPACK) include/apkg_client.h
+	@mkdir -p build
+	$(CC) -std=gnu99 -Wall -Wextra -Werror -O1 -DAPKG_FUSION -DPKG_FS_LOCAL_ONLY $(APKG_UNPACK_FLAGS) -Iinclude -Isrc/apkg $(APKG_CLI_FLAGS) tests/apkg/test_pm_view.c $(PM_VIEW_SOURCES) $(APKG_ENGINE) $(APKG_SERVICES) $(APKG_UNPACK) -lz -o $@
+
 PM_REXX_SOURCES = components/arospkg/tests/test_rexxcmd.c components/arospkg/src/pkgmanager/rexxcmd.c $(addprefix components/arospkg/src/libpkg/,updates.c entries.c app.c json.c listing.c req.c upgrade.c err.c)
 build/test_pm_rexx: include/apkg.h $(PM_REXX_SOURCES) components/arospkg/src/pkgmanager/rexxcmd.h $(wildcard components/arospkg/src/libpkg/*.h)
 	@mkdir -p build
@@ -480,9 +486,14 @@ build/apkg-core: src/apkg/main.c src/apkg/view.h src/apkg/everyday.h src/apkg/cl
 	@mkdir -p build
 	$(CC) -std=c99 -Wall -Wextra -Werror -O2 -DPKG_FS_LOCAL_ONLY -DPKG_BUILD_ID='"$(COMMIT)"' $(APKG_UNPACK_FLAGS) -Iinclude -Isrc/apkg $(APKG_CLI_FLAGS) src/apkg/main.c $(APKG_CLI) $(APKG_ENGINE) $(APKG_SERVICES) $(APKG_UNPACK) -lz -o $@
 
-build/test_pm_common: tests/apkg/test_pm_worker.c components/arospkg/src/pkgmanager/common_worker.c components/arospkg/src/pkgmanager/common_browser.c components/arospkg/src/pkgmanager/pm_plan.c components/arospkg/src/pkgmanager/pm_plan.h $(APKG_ENGINE) $(APKG_SERVICES) include/apkg.h include/apkg_client.h include/pkg_ameta.h components/arospkg/src/pkgmanager/job.h components/arospkg/src/pkgmanager/common_catalogue.h components/arospkg/src/pkgmanager/rexxcmd.h src/apkg/changes.inc src/apkg/internal.h
+# A refresh by the worker writes the record apkg recent reads (everyday.c).
+PM_EVERYDAY = $(filter-out src/apkg/classic.c src/apkg/view.c src/apkg/host_shell.c components/arospkg/src/pkg/% %/pm_plan.c,$(APKG_CLI))
+.PHONY: print-pm-everyday-sources
+print-pm-everyday-sources:
+	@echo $(PM_EVERYDAY)
+build/test_pm_common: $(PM_EVERYDAY) tests/apkg/test_pm_worker.c components/arospkg/src/pkgmanager/common_worker.c components/arospkg/src/pkgmanager/common_browser.c components/arospkg/src/pkgmanager/pm_plan.c components/arospkg/src/pkgmanager/pm_plan.h $(APKG_ENGINE) $(APKG_SERVICES) include/apkg.h include/apkg_client.h include/pkg_ameta.h components/arospkg/src/pkgmanager/job.h components/arospkg/src/pkgmanager/common_catalogue.h components/arospkg/src/pkgmanager/rexxcmd.h src/apkg/changes.inc src/apkg/internal.h
 	@mkdir -p build
-	$(CC) -std=c99 -Wall -Wextra -Werror -O1 -DPKG_FS_LOCAL_ONLY -DAPKG_FUSION -Iinclude -Isrc/apkg -Itests/pm_stubs -Icomponents/arospkg/src/pkgmanager tests/apkg/test_pm_worker.c components/arospkg/src/pkgmanager/common_worker.c components/arospkg/src/pkgmanager/common_browser.c components/arospkg/src/pkgmanager/pm_plan.c $(APKG_ENGINE) $(APKG_SERVICES) -o $@
+	$(CC) -std=c99 -Wall -Wextra -Werror -O1 -DPKG_FS_LOCAL_ONLY -DAPKG_FUSION -Iinclude -Isrc/apkg -Itests/pm_stubs -Icomponents/arospkg/src/pkgmanager $(PM_EVERYDAY) tests/apkg/test_pm_worker.c components/arospkg/src/pkgmanager/common_worker.c components/arospkg/src/pkgmanager/common_browser.c components/arospkg/src/pkgmanager/pm_plan.c $(APKG_ENGINE) $(APKG_SERVICES) -o $@
 
 build/test_channel_memory: tests/apkg/test_channel_memory.c $(APKG_ENGINE) $(APKG_SERVICES) include/apkg.h include/apkg_client.h src/apkg/internal.h src/apkg/changes.inc
 	@mkdir -p build

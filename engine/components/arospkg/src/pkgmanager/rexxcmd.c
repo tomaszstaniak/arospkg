@@ -401,7 +401,8 @@ int rx_format_entry(const pkg_entry *e, int can_upgrade, int can_rollback,
 void rx_common_progress(rx_job *j, int phase, uint64_t done, uint64_t total,
                         int total_known, int cancellable)
 {
-    static const char *names[] = {"check", "fetch", "stage", "apply", "commit", "recover"};
+    /* The words scripts know from arospkg 0.8. */
+    static const char *names[] = {"verify", "download", "extract", "publish", "publish", "recover"};
     if (!j || rx_final(j->state) || j->state == RXJ_CONFIRM) return;
     j->state = RXJ_RUNNING;
     snprintf(j->phase, sizeof j->phase, "%s",
@@ -415,7 +416,7 @@ void rx_common_confirmation(rx_job *j, int decision)
 {
     if (!j || rx_final(j->state)) return;
     j->state = decision ? RXJ_RUNNING : RXJ_CONFIRM;
-    snprintf(j->phase, sizeof j->phase, "%s", decision > 0 ? "check" : decision < 0 ? "declining" : "confirm");
+    snprintf(j->phase, sizeof j->phase, "%s", decision > 0 ? "verify" : decision < 0 ? "declining" : "confirm");
     j->done = j->total = 0;
     j->total_known = 0;
     j->can_cancel = decision == 0;
@@ -441,8 +442,8 @@ static const char *job_get(const void *obj, const char *f, char *tmp, size_t n)
 #ifdef APKG_FUSION
     if (!strcmp(f, "done")) { snprintf(tmp, n, "%" PRIu64, j->done); return tmp; }
     if (!strcmp(f, "total")) {
-        if (!j->total_known) return "unknown";
-        snprintf(tmp, n, "%" PRIu64, j->total); return tmp;
+        /* 0 when it is not known: scripts compare it as a number. */
+        snprintf(tmp, n, "%" PRIu64, j->total_known ? j->total : 0); return tmp;
     }
 #else
     if (!strcmp(f, "done")) { snprintf(tmp, n, "%lu", j->done); return tmp; }

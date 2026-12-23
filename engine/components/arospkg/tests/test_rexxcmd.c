@@ -187,10 +187,10 @@ int main(void)
         rx_common_progress(&j, APKG_PHASE_FETCH, UINT64_MAX - 1, UINT64_MAX, 1, 1);
         CHECK(rx_format_job(&j, "done", out, sizeof out) == 0 && !strcmp(out, "18446744073709551614"));
         CHECK(rx_format_job(&j, "total", out, sizeof out) == 0 && !strcmp(out, "18446744073709551615"));
-        CHECK(!strcmp(j.phase, "fetch") && j.can_cancel);
+        CHECK(!strcmp(j.phase, "download") && j.can_cancel);
         rx_common_progress(&j, APKG_PHASE_APPLY, 7, 999, 0, 0);
-        CHECK(j.done == 7 && !j.can_cancel && !strcmp(j.phase, "apply"));
-        CHECK(rx_format_job(&j, "total", out, sizeof out) == 0 && !strcmp(out, "unknown"));
+        CHECK(j.done == 7 && !j.can_cancel && !strcmp(j.phase, "publish"));
+        CHECK(rx_format_job(&j, "total", out, sizeof out) == 0 && !strcmp(out, "0"));
         rx_common_progress(&j, APKG_PHASE_COMMIT, 0, 0, 1, 0);
         CHECK(rx_format_job(&j, "total", out, sizeof out) == 0 && !strcmp(out, "0"));
         rx_common_confirmation(&j, 0);
@@ -200,7 +200,7 @@ int main(void)
         rx_common_confirmation(&j, 1);
         CHECK(j.state == RXJ_RUNNING && !j.can_cancel);
         rx_common_progress(&j, APKG_PHASE_STAGE, 1, 2, 1, 1);
-        CHECK(j.done == 1 && j.can_cancel && !strcmp(j.phase, "stage"));
+        CHECK(j.done == 1 && j.can_cancel && !strcmp(j.phase, "extract"));
         rx_common_confirmation(&j, -1);
         CHECK(j.state == RXJ_RUNNING && !j.can_cancel && !strcmp(j.phase, "declining"));
         CHECK(rx_common_result(APKG_CANCELLED, APKG_UNCHANGED, -1) == RXJ_DECLINED);

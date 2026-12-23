@@ -22,6 +22,7 @@
 #include "pm_present.h"
 #include "pm_media.h"
 #include "pm_news.h"
+#include "pm_view.h"
 #include "pm_selfup.h"
 #include "../libpkg/util.h"
 #include <dos/dostags.h>
@@ -1509,6 +1510,45 @@ static int upgrade_all_gate(rx_job *j)
     return 0;
 }
 
+/* What a script asked for and the rows already answer, with the code
+ * arospkg 0.8 gave: the job ends here and nothing is started. */
+static int script_gate(rx_job *j, job_kind kind)
+{
+    const pm_app *a = app_named(j->package);
+    const char *code = NULL;
+    char why[400];
+    if (!a) return 0;
+    if (kind == JOB_COMMON_SOURCE_INSTALL && a->installed) {
+        code = "EXISTS";
+        snprintf(why, sizeof why, "%s is already installed (version %s).", pm_app_title(a), a->installed_version);
+    } else if (kind != JOB_COMMON_SOURCE_INSTALL && !a->installed) {
+        code = "NOTFOUND";
+        snprintf(why, sizeof why, "%s is not installed.", pm_app_title(a));
+    } else if (kind == JOB_UPGRADE && a->action != PM_ACT_UPDATE) {
+        code = "NOTALLOWED";
+        snprintf(why, sizeof why, "%s", pm_state_text(a->state)[0] ? pm_state_text(a->state) : "There is nothing newer to update to.");
+    }
+    if (!code) return 0;
+    finish(j, RXJ_FAILED, code, why);
+    status(why);
+    return 1;
+}
+
+/* An install or a removal a script asked for runs unattended, as in arospkg
+ * 0.8, when it changes that package alone. What it brings along or takes
+ * away is the user's to accept, and so is every update and rollback. */
+static int script_unattended(void)
+{
+    int i, changed = 0, own = 0;
+    if (!active || strcmp(active->origin, "arexx") || !confirm_readable || confirm_blocked || plan_shown.overflow
+        || plan_shown.req_missing) return 0;
+    if (!(cur.kind == JOB_COMMON_SOURCE_INSTALL && !was_installed && !strcmp(active->op, "install"))
+        && !(cur.kind == JOB_COMMON_INSTALL && cur.common_action == APKG_CLIENT_REMOVE)) return 0;
+    for (i = 0; i < plan_shown.n; i++)
+        if (plan_shown.v[i].changed) { changed++; own += !strcmp(plan_shown.v[i].name, cur.id); }
+    return changed == 1 && own == 1;
+}
+
 /* Every operation starts here, from a button or from a script. */
 static rx_job *begin_args(job_kind kind, const job_args *ja, const char *origin)
 {
@@ -1524,6 +1564,7 @@ static rx_job *begin_args(job_kind kind, const job_args *ja, const char *origin)
     active = j;
     logline("job %ld %s %s from %s", j->id, j->op, j->package[0] ? j->package : "-", origin);
     if (kind == JOB_COMMON_UPGRADE_ALL && upgrade_all_gate(j)) return j;
+    if (!strcmp(origin, "arexx") && script_gate(j, kind)) return j;
     if (start(kind, ja) != 0) finish(j, RXJ_FAILED, "CANNOTSTART", "Could not start the operation.");
     return j;
 }
@@ -2398,6 +2439,7 @@ static int on_message(pm_msg *m)
             else proceed("confirmed automatically (--yes)");
             return 0;
         }
+        if (script_unattended()) { proceed("started by a script, and nothing else changes"); return 0; }
         SetAttrs(win_confirm, MUIA_Window_Open, TRUE, TAG_DONE);
         /* Floattext lays its text out only in an open window. */
         confirm_show();
@@ -2490,8 +2532,13 @@ static int on_message(pm_msg *m)
             if (ok && m->common_record) {
                 snprintf(last_verify.name, sizeof last_verify.name, "%s", name);
                 FreeVec(last_verify.text); last_verify.text = m->common_record; m->common_record = NULL;
-                snprintf(line, sizeof line, "Checked the files of %s. See Details.", name);
-            } else snprintf(line, sizeof line, "Could not check %s: %s", name, why);
+                {
+                    char counts[200];
+                    if (pm_view_verified(last_verify.text, counts, sizeof counts) == 0)
+                        snprintf(line, sizeof line, "Checked %s: %s. See Details.", shown, counts);
+                    else snprintf(line, sizeof line, "Checked the files of %s. See Details.", shown);
+                }
+            } else snprintf(line, sizeof line, "Could not check %s: %s", shown, why);
         } else if (kind == JOB_RUN) {
             if (ok) snprintf(line, sizeof line, "Started %s.", shown);
             else snprintf(line, sizeof line, "Could not start %s: %s", shown, why);
@@ -2583,8 +2630,9 @@ static int on_message(pm_msg *m)
             rx_jobstate st = kind == JOB_COMMON_UPGRADE_ALL
                 ? (declined ? RXJ_DECLINED : m->all_failed ? RXJ_FAILED : m->all_stopped ? RXJ_CANCELLED : RXJ_DONE)
                 : rx_common_result(code, m->common_outcome, cur.cancel ? 0 : cur.common_decision);
-            finish(j, st, ok ? "" : code == APKG_CONFLICT ? "CONFLICT" : code == APKG_NETWORK ? "NETWORK" :
-                   code == APKG_NOT_FOUND ? "NOTFOUND" : code == APKG_CANCELLED ? "" : "FAILED", line);
+            finish(j, st, ok ? "" : kind == JOB_COMMON_UPGRADE_ALL && code == APKG_OK ? "FAILED"
+                   : m->common_outcome == APKG_NEEDS_RECOVERY ? "UNRESOLVED"
+                   : pm_view_error_code(code, m->err.summary, kind == JOB_RUN), line);
         }
         {
             char *record = m->common_record; m->common_record = NULL;
@@ -2714,6 +2762,13 @@ static void log_command(const char *line)
     logline("arexx> %s", line);
 }
 
+static const char *self_sha(void)
+{
+    static char sha[65];
+    if (!sha[0] && pkg_self_sha256(sha) != 0) snprintf(sha, sizeof sha, "unknown");
+    return sha;
+}
+
 static void rx_ok(rexx_msg *m, const char *result)
 {
     if (rexx_reply(m, RX_RC_OK, result, NULL) != RX_RC_OK)
@@ -2755,11 +2810,12 @@ static void rx_rows(void)
 /* LIST [INSTALLED] [MATCH m]: names, from the same rows as the window. */
 static void rx_list(rexx_msg *m, const rx_req *r)
 {
-    size_t k = 0; int i, over = 0;
+    size_t k = 0; int i, over = 0, offered = 0;
     rx_rows();
     rxout[0] = 0;
     for (i = 0; i < apps.n && !over; i++) {
         size_t n = strlen(apps.v[i].name);
+        offered += apps.v[i].source[0] != 0;
         if (r->installed && !apps.v[i].installed) continue;
         if (!r->installed && !apps.v[i].source[0]) continue;
         if (r->match[0] && !pm_app_matches(&apps.v[i], r->match)) continue;
@@ -2767,68 +2823,89 @@ static void rx_list(rexx_msg *m, const rx_req *r)
         if (k) rxout[k++] = ' ';
         memcpy(rxout + k, apps.v[i].name, n + 1); k += n;
     }
-    if (over) rx_fail(m, RX_RC_ERROR, "TOOLONG the list does not fit in one ARexx result; narrow it with MATCH");
+    if (!r->installed && !offered) rx_fail(m, RX_RC_ERROR, "NOINDEX there is no catalogue yet; UPDATE fetches it");
+    else if (over) rx_fail(m, RX_RC_ERROR, "TOOLONG the list does not fit in one ARexx result; narrow it with MATCH");
     else rx_ok(m, rxout);
 }
 
-static const char app_fields[] = "name version revision source publisher state action installed installedversion summary";
+/* INFO beside the fields of arospkg 0.8 (pm_view.h): what a system with
+   several sources adds. `offer` is what the engine makes of the offer. */
+static const char app_fields[] = "name source publisher offer action installed";
 
 static int app_field(const pm_app *a, const char *f, char *out, size_t n)
 {
     if (!strcmp(f, "name")) snprintf(out, n, "%s", a->name);
-    else if (!strcmp(f, "version")) snprintf(out, n, "%s", a->version);
-    else if (!strcmp(f, "revision")) snprintf(out, n, "%llu", a->revision);
     else if (!strcmp(f, "source")) snprintf(out, n, "%s", a->source);
     else if (!strcmp(f, "publisher")) snprintf(out, n, "%s", a->authority);
-    else if (!strcmp(f, "state")) snprintf(out, n, "%s", a->state);
+    else if (!strcmp(f, "offer")) snprintf(out, n, "%s", a->state);
     else if (!strcmp(f, "action")) snprintf(out, n, "%s", pm_action_label(a->action));
     else if (!strcmp(f, "installed")) snprintf(out, n, "%s", a->installed ? "yes" : "no");
-    else if (!strcmp(f, "installedversion")) snprintf(out, n, "%s", a->installed_version);
-    else if (!strcmp(f, "summary")) snprintf(out, n, "%s", a->summary);
     else return -1;
     return 0;
 }
 
-/* INFO: an installed package as apkg info shows it, with the catalogue's
-   fields beside; one the sources offer by the catalogue's fields. */
+/* The engine's own fields of an installed package that are not above. */
+static size_t info_more(const char *text, size_t k)
+{
+    const char *p;
+    for (p = text; *p;) {
+        size_t len = strcspn(p, "\n"), word = strcspn(p, " \n");
+        if (word && !pm_view_has_field(p, word) && k + len + 2 < sizeof rxout) {
+            rxout[k++] = '\n';
+            memcpy(rxout + k, p, len); k += len;
+            rxout[k] = 0;
+        }
+        p += len;
+        if (*p) p++;
+    }
+    return k;
+}
+
 static void rx_info(rexx_msg *m, const rx_req *r)
 {
     const pm_app *a;
+    char *text = NULL;
+    size_t k;
+    int rc = pm_view_info(root, r->package, r->field, rxout, sizeof rxout);
+    if (rc > 0) { rx_fail(m, rc, "%s", rxout); return; }
+    if (rc == 0 && r->field[0]) { rx_ok(m, rxout); return; }
     rx_rows();
     a = app_named(r->package);
-    if (!a) { rx_fail(m, RX_RC_ERROR, "NOTFOUND %s is neither offered by an enabled source nor installed", r->package); return; }
-    if (r->field[0] && app_field(a, r->field, rxout, sizeof rxout) == 0) { rx_ok(m, rxout); return; }
-    if (a->installed) {
-        char *text = NULL;
-        apkg_status code = pm_common_rexx_info(root, r->package, r->field[0] ? r->field : NULL, &text);
-        if (code == APKG_INVALID) rx_fail(m, RX_RC_FAIL, "BADARGS fields: %s; %s", apkg_info_fields(), app_fields);
-        else if (code == APKG_LIMIT) rx_fail(m, RX_RC_ERROR, "TOOLONG ask for one FIELD at a time");
-        else if (code) rx_fail(m, RX_RC_ERROR, "FAILED inspection refused (status %d)", (int)code);
-        else rx_ok(m, text);
+    if (rc < 0) {
+        apkg_status code = APKG_INVALID;
+        if (!a) { rx_fail(m, RX_RC_ERROR, "NOTFOUND %s is neither in the catalogue nor installed", r->package); return; }
+        if (app_field(a, r->field, rxout, sizeof rxout) == 0) { rx_ok(m, rxout); return; }
+        if (a->installed) code = pm_common_rexx_info(root, r->package, r->field, &text);
+        if (code == APKG_OK) rx_ok(m, text);
+        else if (code == APKG_INVALID)
+            rx_fail(m, RX_RC_FAIL, "BADARGS unknown field \"%s\"; fields: %s %s", r->field, pm_view_fields(), app_fields);
+        else rx_fail(m, RX_RC_ERROR, "%s the package could not be read", pm_view_error_code(code, NULL, 0));
         apkg_client_text_free(text);
         return;
     }
-    if (r->field[0]) { rx_fail(m, RX_RC_FAIL, "BADARGS fields: %s", app_fields); return; }
-    snprintf(rxout, sizeof rxout, "name %s\nversion %s\nrevision %llu\nsource %s\npublisher %s\nstate %s\naction %s\ninstalled %s",
-             a->name, a->version, a->revision, a->source, a->authority, a->state, pm_action_label(a->action),
-             a->installed ? "yes" : "no");
+    k = strlen(rxout);
+    if (a) {
+        const char *f = app_fields;
+        while (*f && k + 400 < sizeof rxout) {
+            char name[24], value[300];
+            size_t len = strcspn(f, " ");
+            snprintf(name, sizeof name, "%.*s", (int)len, f);
+            app_field(a, name, value, sizeof value);
+            k += (size_t)snprintf(rxout + k, sizeof rxout - k, "\n%s %s", name, value);
+            f += len;
+            while (*f == ' ') f++;
+        }
+        if (a->installed && pm_common_rexx_info(root, r->package, NULL, &text) == APKG_OK && text) info_more(text, k);
+        apkg_client_text_free(text);
+    }
     rx_ok(m, rxout);
 }
 
 static void rx_requirements(rexx_msg *m, const rx_req *r)
 {
-    const pm_source *s;
-    char *text = NULL;
-    apkg_error *e = NULL;
-    apkg_status code;
-    rx_rows();
-    s = source_of(app_named(r->package));
-    if (!s) { rx_fail(m, RX_RC_ERROR, "NOTFOUND %s is not offered by an enabled source", r->package); return; }
-    code = apkg_client_requirements(root, s->endpoint, s->channel, r->package, &text, &e);
-    if (code) { char t[500]; err_line("FAILED", e, code, t, sizeof t); rx_fail(m, RX_RC_ERROR, "%s", t); }
-    else if (strlen(text) > RX_MAXRESULT) rx_fail(m, RX_RC_ERROR, "TOOLONG the answer does not fit in one ARexx result");
-    else rx_ok(m, text);
-    apkg_client_text_free(text); apkg_error_free(e);
+    int rc = pm_view_requirements(root, r->package, rxout, sizeof rxout);
+    if (rc) rx_fail(m, rc, "%s", rxout);
+    else rx_ok(m, rxout);
 }
 
 static void window_front(void)
@@ -2856,24 +2933,30 @@ static void rx_show(rexx_msg *m, const rx_req *r)
     filters_clear(ST_ALL);
     refill("", r->package, "arexx show");
     sel = selected();
-    if (!sel || strcmp(sel->name, r->package)) { rx_fail(m, RX_RC_ERROR, "NOTFOUND %s is not in the list", r->package); return; }
+    if (!sel || strcmp(sel->name, r->package)) { rx_fail(m, RX_RC_ERROR, "NOTFOUND %s is not in the catalogue", r->package); return; }
     DoMethod(lst, MUIM_List_Jump, MUIV_List_Jump_Active);
     window_front();
     rx_ok(m, "");
 }
 
-/* OUTDATED [SHOW] [FIELD count|names]: the updates the window lists; without
-   a field the count, then the names. */
+/* OUTDATED [SHOW]: the counts and the names as apkg outdated has them. With
+   FIELD count or names, only the number or the names of the updates the
+   window lists. */
 static void rx_outdated(rexx_msg *m, const rx_req *r)
 {
-    size_t k;
-    int i, names = r->field[0] && !strcmp(r->field, "names"), count = r->field[0] && !strcmp(r->field, "count");
-    if (r->field[0] && !names && !count) { rx_fail(m, RX_RC_FAIL, "BADARGS fields: count names"); return; }
+    size_t k = 0;
+    int i, rc, names = !strcmp(r->field, "names"), count = !strcmp(r->field, "count");
+    if (r->field[0] && !names && !count) { rx_fail(m, RX_RC_FAIL, "BADARGS unknown field \"%s\"; fields: count names", r->field); return; }
     if (r->show && !busy_now()) { filters_clear(ST_UPDATES); refill("", NULL, "arexx outdated show"); window_front(); }
-    else rx_rows();
-    k = names ? 0 : (size_t)snprintf(rxout, sizeof rxout, "%d", apps.updates);
-    rxout[k] = 0;
-    for (i = 0; i < apps.n && !count; i++) {
+    else if (r->field[0]) rx_rows();
+    if (!r->field[0]) {
+        rc = pm_view_outdated(root, rxout, sizeof rxout);
+        if (rc) rx_fail(m, rc, "%s", rxout); else rx_ok(m, rxout);
+        return;
+    }
+    if (count) { snprintf(rxout, sizeof rxout, "%d", apps.updates); rx_ok(m, rxout); return; }
+    rxout[0] = 0;
+    for (i = 0; i < apps.n; i++) {
         size_t n = strlen(apps.v[i].name);
         if (apps.v[i].action != PM_ACT_UPDATE) continue;
         if (k + n + 2 > sizeof rxout) { rx_fail(m, RX_RC_ERROR, "TOOLONG the answer does not fit in one ARexx result"); return; }
@@ -2902,17 +2985,16 @@ static void rx_start(rexx_msg *m, const rx_req *r)
         const pm_app *a;
         rx_rows();
         a = app_named(r->package);
-        if (!a || (kind == JOB_COMMON_SOURCE_INSTALL && !a->source[0])
-            || (kind != JOB_COMMON_SOURCE_INSTALL && kind != JOB_UPGRADE && !a->installed)) {
+        if (!a || (kind == JOB_COMMON_SOURCE_INSTALL && !a->source[0])) {
             rx_fail(m, RX_RC_ERROR, "NOTFOUND %s %s", r->package,
-                    kind == JOB_COMMON_SOURCE_INSTALL ? "is not offered by an enabled source" : "is not installed");
+                    kind == JOB_COMMON_SOURCE_INSTALL ? "is not in the catalogue" : "is neither in the catalogue nor installed");
             return;
         }
     }
     snprintf(rxout, sizeof rxout, "%ld", next_job);
     if (!rexx_prepare(m, rxout)) { rx_fail(m, RX_RC_ERROR, "NOMEM no memory for the answer; nothing was started"); return; }
     j = begin(kind, r->package[0] ? r->package : NULL, "arexx");
-    if (!j || j->state == RXJ_FAILED) { rx_fail(m, RX_RC_ERROR, "CANNOTSTART could not start the worker"); return; }
+    if (!j || (j->state == RXJ_FAILED && !strcmp(j->error, "CANNOTSTART"))) { rx_fail(m, RX_RC_ERROR, "CANNOTSTART could not start the worker"); return; }
     rx_ok(m, rxout);
 }
 
@@ -2968,7 +3050,7 @@ static void rexx_dispatch(rexx_msg *m, const char *line)
     if (rx_parse(line, &r, err, sizeof err) != RX_RC_OK) { rx_fail(m, RX_RC_FAIL, "%s", err); return; }
     switch (r.cmd) {
     case RXC_VERSION:
-        snprintf(rxout, sizeof rxout, "PkgManager %s ARexx %d", PM_VERSION, RX_INTERFACE);
+        snprintf(rxout, sizeof rxout, "PkgManager %s ARexx %d sha256 %s", PM_VERSION, RX_INTERFACE, self_sha());
         rx_ok(m, rxout); break;
     case RXC_HELP:         rx_ok(m, rx_help()); break;
     case RXC_LIST:         rx_list(m, &r); break;
