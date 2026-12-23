@@ -319,6 +319,7 @@ typedef struct {
     char source[AK_PATH], destination[AK_PATH], selfupdate[AK_PATH];
     const char *envarc, *env;
     int quiescent, json;
+    int agreed; /* back: the listed differences are accepted */
     void (*left_out)(void *, const char *, const char *); /* see mg_walk */
     void *left_user;
     mg_package *packages;
@@ -3418,6 +3419,103 @@ out:
     free(app);
     return code;
 }
+/* What 0.8 will not know, or know wrongly: its records are those of the
+ * import, the drawers are of today. One line for each application. */
+static int record_files_there(const char *root, const char *name, const mj *record) {
+    const mj *list = mj_get(record, "contents");
+    char drawer[AK_PATH], path[AK_PATH];
+    if (ak_path(drawer, root, name))
+        return 0;
+    for (const mj *f = list ? list->child : NULL; f; f = f->next) {
+        const char *file = mj_text(mj_get(f, "path"));
+        if (file && !ak_path(path, drawer, file) && ak_exists(path) == 1)
+            return 1;
+    }
+    return 0;
+}
+static apkg_status tk_differences(mg *m, const char *root, ak_buf *b, size_t *count) {
+    apkg_open_options config = {0};
+    apkg_ctx *c = NULL;
+    apkg_snapshot *s = NULL;
+    char path[AK_PATH], **names = NULL;
+    size_t n = 0;
+    apkg_status code;
+    *count = 0;
+    if (ak_path(path, root, ".apkg/state") || ak_exists(path) != 1)
+        return APKG_OK; /* a takeover that did not get so far */
+    config.contract_version = APKG_CONTRACT_VERSION;
+    config.struct_size = sizeof config;
+    config.root.data = root;
+    config.root.size = strlen(root);
+    config.mode = APKG_READ;
+    code = apkg_open(&config, &c, NULL);
+    if (!code)
+        code = apkg_snapshot_read(c, &s, NULL);
+    if (code) {
+        apkg_close(c);
+        return refuse(m, code, "the list of installed applications cannot be read", root);
+    }
+    if (ak_path(path, root, MG_ARCHIVE "/db/installed"))
+        code = APKG_LIMIT;
+    else
+        code = names_read(path, &names, &n);
+    if (code == APKG_NOT_FOUND)
+        code = APKG_OK;
+    for (size_t i = 0; i < s->nrows && !code; i++) {
+        const char *name = s->rows[i].name.value.data;
+        unsigned char *raw = NULL;
+        size_t size = 0;
+        mj *record = record_file(root, "installed", name, &raw, &size, &code);
+        ak_json entry = {0};
+        if (code == APKG_NOT_FOUND) {
+            ak_buf_add(b, "  %s was installed since. arospkg 0.8 will not know it; its files stay.\n"
+                          "      To avoid that, remove it first: apkg remove %s\n", name, name);
+            ++*count;
+            code = APKG_OK;
+        } else if (!code && ak_json_parse(s->records[i], strlen(s->records[i]), &entry)) {
+            code = errno == ENOMEM ? APKG_NOMEM : APKG_INVALID;
+        } else if (!code && !evidence_is(&entry, raw, size)) {
+            const char *was = mj_text(mj_get(record, "version"));
+            char is[256];
+            if (ak_string(&entry, ak_member(&entry, ak_member(&entry, ak_member(&entry, 0, "descriptor"), "body"),
+                                            "version"), is, sizeof is))
+                *is = 0;
+            ak_buf_add(b, "  %s is %s now. arospkg 0.8 will list %s and see changed files.\n"
+                          "      To avoid that, go back first: apkg rollback %s\n", name, is, was ? was : "?", name);
+            ++*count;
+        }
+        ak_json_free(&entry);
+        mj_free(record);
+        free(raw);
+    }
+    for (size_t i = 0; i < n && !code; i++) {
+        size_t length = strlen(names[i]), k = 0;
+        char name[256];
+        if (length < 6 || length - 5 >= sizeof name || strcmp(names[i] + length - 5, ".json"))
+            continue;
+        snprintf(name, sizeof name, "%.*s", (int)(length - 5), names[i]);
+        while (k < s->nrows && strcmp(s->rows[k].name.value.data, name))
+            k++;
+        if (k < s->nrows || !strcmp(name, "arospkg"))
+            continue;
+        unsigned char *raw = NULL;
+        size_t size = 0;
+        mj *record = record_file(root, "installed", name, &raw, &size, &code);
+        /* One the import left alone has its files; so has 0.8 then. */
+        if (!code && !record_files_there(root, name, record)) {
+            ak_buf_add(b, "  %s was removed since. arospkg 0.8 will still list it; remove it there too.\n", name);
+            ++*count;
+        }
+        mj_free(record);
+        free(raw);
+    }
+    names_free(names, n);
+    apkg_snapshot_free(s);
+    apkg_close(c);
+    if (!code && b->bad)
+        code = (apkg_status)b->bad;
+    return code ? refuse(m, code, "the changes since the import cannot be listed", root) : APKG_OK;
+}
 /* The registry of 0.8 back in its place; this engine's state goes aside. */
 static apkg_status tk_back(mg *m, const char *typed, int quiet) {
     char root[AK_PATH], db[AK_PATH], old[AK_PATH], state[AK_PATH],
@@ -3434,7 +3532,28 @@ static apkg_status tk_back(mg *m, const char *typed, int quiet) {
                       "this drawer holds no registry of arospkg 0.8 set aside "
                       "by a takeover",
                       root);
-    apkg_status code = tk_own_record(m, root, old);
+    apkg_status code = APKG_OK;
+    if (!quiet) {
+        ak_buf said = {0};
+        size_t count = 0;
+        said.max = 1048576;
+        code = tk_differences(m, root, &said, &count);
+        if (code && m->agreed) {
+            /* A state that cannot be read is a reason to go back. */
+            printf("note: %s\n", m->why);
+            m->code = code = APKG_OK;
+            *m->why = 0;
+        }
+        if (!code && count) {
+            printf("Changed since the import from arospkg 0.8:\n%s", said.data);
+            if (!m->agreed)
+                code = refuse(m, APKG_CANCELLED,
+                              "nothing was changed yet; to go back to arospkg 0.8 all the same, add --yes", "");
+        }
+        free(said.data);
+    }
+    if (!code)
+        code = tk_own_record(m, root, old);
     if (code)
         return code;
     for (unsigned i = 1; ak_exists(state) == 1; i++) {
@@ -3466,7 +3585,7 @@ int ak_migrate_main(int argc, char **argv) {
         "Usage: apkg migrate move ROOT --policy FILE [--target T] [--address URL] [--yes]\n"
         "       apkg migrate undo ROOT\n"
         "       apkg migrate takeover ROOT [--target T]\n"
-        "       apkg migrate back ROOT\n"
+        "       apkg migrate back ROOT [--yes]\n"
         "       apkg migrate check ROOT [--json]\n"
         "       apkg migrate copy ROOT NEW-DRAWER --quiescent [--json]\n"
         "move turns a drawer of arospkg 0.8 into one of this apkg: it builds "
@@ -3474,7 +3593,8 @@ int ak_migrate_main(int argc, char **argv) {
         "stays, unchanged, as ROOT.old. undo exchanges them back.\n"
         "takeover goes on managing a drawer of arospkg 0.8 where it is: no "
         "program is moved or downloaded. PkgManager\ndoes it by itself when it "
-        "starts. back returns the drawer to arospkg 0.8.\n"
+        "starts. back returns the drawer to arospkg 0.8; when applications were installed, "
+        "updated or removed since,\nit lists them and asks for --yes.\n"
         "check and copy accept --legacy-envarc DRAWER and --legacy-env DRAWER: copies of "
         "ENVARC:arospkg and ENV:arospkg\n(on AROS the drawers themselves are "
         "read when no copy is named).\n"
@@ -3526,6 +3646,8 @@ int ak_migrate_main(int argc, char **argv) {
     for (int i = 1; i < argc; i++) {
         if (moving && !strcmp(argv[i], "--yes"))
             v->yes = 1;
+        else if (argc > 1 && !strcmp(argv[1], "back") && !strcmp(argv[i], "--yes"))
+            m->agreed = 1;
         else if (moving && !strcmp(argv[i], "--policy") && i + 1 < argc)
             v->policy = argv[++i];
         else if (moving && !strcmp(argv[i], "--target") && i + 1 < argc)

@@ -221,6 +221,37 @@ class Takeover(unittest.TestCase):
         self.ok(self.take())
         self.assertEqual(sorted(self.installed()), ['local', 'newer', 'same'])
 
+    def test_back_first_lists_what_changed_since(self):
+        self.ok(self.take())
+        self.confirmed('policy', self.root, self.policy)
+        self.ok(cli('source-add', self.root, 'main', self.s.main, CHANNEL, '--yes'))
+        self.s.offer(self.s.main, 'fresh', '1.0', b'fresh')
+        cli('--root', self.root, 'update')
+        for args in (['install', 'fresh'], ['upgrade', 'newer'], ['remove', 'local']):
+            self.ok(cli('--root', self.root, *args))
+        before = tree(self.root)
+        r = cli('migrate', 'back', self.root)
+        self.assertEqual(r.returncode, 15, r.stdout + r.stderr)
+        self.assertEqual(tree(self.root), before)
+        for said in ('fresh was installed since', 'newer is 2.0 now. arospkg 0.8 will list 1.0', 'local was removed since'):
+            self.assertIn(said, r.stdout)
+        self.assertNotIn('same', r.stdout)
+        # The advice it gives leads to a clean return, but for the removed one.
+        self.ok(cli('--root', self.root, 'rollback', 'newer'))
+        self.ok(cli('--root', self.root, 'remove', 'fresh'))
+        r = cli('migrate', 'back', self.root)
+        self.assertNotIn('newer', r.stdout)
+        self.assertNotIn('fresh', r.stdout)
+        self.ok(cli('migrate', 'back', self.root, '--yes'))
+        self.assertTrue((self.root / 'db/installed/newer.json').exists())
+
+    def test_back_from_a_state_nobody_can_read(self):
+        self.ok(self.take())
+        (self.root / '.apkg/state').write_bytes(b'{')
+        self.assertNotEqual(cli('migrate', 'back', self.root).returncode, 0)
+        self.ok(cli('migrate', 'back', self.root, '--yes'))
+        self.assertTrue((self.root / 'db/installed/same.json').exists())
+
     def test_back_after_the_package_manager_updated_itself(self):
         """Its record names what is in the drawer; nothing else in it changes."""
         def files(version):
