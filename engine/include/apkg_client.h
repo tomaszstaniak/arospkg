@@ -295,6 +295,10 @@ apkg_status apkg_client_run(const char *, const char *, apkg_error **);
  * at too. System packages are "none". Free with apkg_client_text_free. */
 apkg_status apkg_client_startable(const char *root, const char *name,
                                   char **text, apkg_error **);
+/* The "needs" object of apkg_client_source_details for an installed package,
+ * from its installed descriptor. Free with apkg_client_text_free. */
+apkg_status apkg_client_installed_needs(const char *root, const char *name,
+                                        char **json, apkg_error **);
 apkg_status apkg_client_query(const char *root, const char *match, char **,
                               apkg_error **);
 /* Exact installed name, read-only inspection. NULL/empty field emits all
@@ -396,8 +400,9 @@ apkg_status apkg_client_source_install(const char *root, const char *name,
  * and a state: install, upgrade, current, older, other-authority, conflict,
  * system or unavailable. Text: NAME VERSION SOURCE STATE ALSO SUMMARY, ALSO
  * a comma-separated SOURCE=VERSION list or -. JSON: {"results":[{"also":
- * [{"revision","source","version"}],"authority","name","revision","source",
- * "state","summary","version"}],"sources":[as list_format]}. Reads no
+ * [{"revision","source","version"}],"archive_bytes","authority","category",
+ * "name","revision","source","state","summary","target","version"}],
+ * "sources":[as list_format]}. Reads no
  * network.
  *
  * import: add the sources of a distribution file that the root does not list
@@ -432,12 +437,16 @@ apkg_status apkg_client_source_search(const char *root, const char *text,
  * package name, for a client's page of it; reads no network and changes
  * nothing. One canonical JSON object: {"name","offers":[{"app_first_added",
  * "archive_bytes","authority","category","chosen","first_added","license",
- * "repository","revision","signature","source","summary","system","target",
+ * "needs","repository","revision","signature","source","summary","system","target",
  * "target_matches","trust","version"}],"state"}, one offer per build in
  * source order; "chosen" marks the build search reports and "state" is its
  * search state. signature is valid, invalid, absent or unknown; trust is
- * accepted, rejected or unknown; absent text facts are null. APKG_NOT_FOUND
- * when no enabled source with a kept index offers the name. */
+ * accepted, rejected or unknown; absent text facts are null. "needs" is
+ * null except for the chosen build: {"conflicts","depends","recommends",
+ * "replaces"}, each a list of {"min_version","name"}, and "requires_system",
+ * a list of {"detail","id","min_version","state","type"} with state
+ * satisfied, missing or undetermined, looked at now. APKG_NOT_FOUND when no
+ * enabled source with a kept index offers the name. */
 apkg_status apkg_client_source_details(const char *root, const char *name,
     char **result, apkg_error **);
 apkg_status apkg_client_source_import(const char *root, const char *file,

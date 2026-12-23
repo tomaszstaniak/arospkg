@@ -7,9 +7,13 @@ from pathlib import Path
 from support import *
 import test_client as clients
 from test_author import author_fixture, build, key_fixture
+from test_system import plan_install, req, wanting
+from test_operations import run_plan
 
 lib.apkg_client_startable.argtypes = [C.c_char_p, C.c_char_p, C.POINTER(C.c_void_p), C.c_void_p]
 lib.apkg_client_startable.restype = C.c_int
+lib.apkg_client_installed_needs.argtypes = [C.c_char_p, C.c_char_p, C.POINTER(C.c_void_p), C.c_void_p]
+lib.apkg_client_installed_needs.restype = C.c_int
 lib.apkg_client_text_free.argtypes = [C.c_void_p]
 
 
@@ -61,6 +65,28 @@ class Startable(unittest.TestCase):
             root = self.installed(Path(t).resolve(), False)
             self.assertEqual(startable(root), (0, 'demo\tnone\t\t\tthe installed package does not say how to '
                                                   'start it (no application.json)\n'))
+
+    def test_system_requirements_of_an_installed_package(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t).resolve() / 'root'
+            c = init(root)
+            try:
+                lib.apkg_test_system(b'a.library=3,b.library=5')
+                code, p = plan_install(c, wanting([req('a.library', 2), req('b.library', 4)]))
+                self.assertEqual(code, 0)
+                self.assertEqual(run_plan(c, p), (0, 1))
+                lib.apkg_plan_free(p)
+                # What was there at the installation may be gone now.
+                lib.apkg_test_system(b'a.library=3')
+                out = C.c_void_p()
+                self.assertEqual(lib.apkg_client_installed_needs(str(root).encode(), b'demo', C.byref(out), None), 0)
+                value = json.loads(C.string_at(out))
+                lib.apkg_client_text_free(out)
+                self.assertEqual([(r['id'], r['min_version'], r['state']) for r in value['requires_system']],
+                                 [('a.library', '2', 'satisfied'), ('b.library', '4', 'missing')])
+            finally:
+                lib.apkg_test_system(None)
+                lib.apkg_close(c)
 
     def test_unknown_name_and_empty_root(self):
         with tempfile.TemporaryDirectory() as t:

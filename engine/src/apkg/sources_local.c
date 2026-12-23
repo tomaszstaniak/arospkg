@@ -338,6 +338,9 @@ static void json_text(ak_buf *b, const char *s, size_t n) {
     }
     ak_buf_add(b, "\"");
 }
+void ak_put_text(ak_buf *b, const char *s, size_t n) {
+    json_text(b, s, n);
+}
 /* One text column: tabs and line ends would split the row. */
 static void column(ak_buf *b, const char *s, size_t n) {
     if (!n) {
@@ -844,6 +847,15 @@ static apkg_status collect(const apkg_snapshot *s, apkg_channel *channel,
     }
     return APKG_OK;
 }
+/* One optional presentation field as a JSON value: its text, or null. */
+static void field_json(ak_buf *b, apkg_bytes presentation, const char *field) {
+    char *text = NULL;
+    if (!apkg_presentation_field(presentation, field, &text, NULL) && text)
+        json_text(b, text, strlen(text));
+    else
+        ak_buf_add(b, "null");
+    apkg_client_text_free(text);
+}
 static void emit_group(ak_buf *b, int json, const ak_source *rows,
                        const hit *group, size_t n, size_t emitted) {
     size_t chosen, also = 0;
@@ -885,8 +897,11 @@ static void emit_group(ak_buf *b, int json, const ak_source *rows,
         also++;
     }
     if (json) {
-        ak_buf_add(b, "],\"authority\":");
+        ak_buf_add(b, "],\"archive_bytes\":\"%" PRIu64 "\",\"authority\":",
+                   h->row->archive_bytes);
         json_text(b, h->row->authority.data, h->row->authority.size);
+        ak_buf_add(b, ",\"category\":");
+        field_json(b, h->row->presentation, "category");
         ak_buf_add(b, ",\"name\":");
         json_text(b, h->row->name.data, h->row->name.size);
         ak_buf_add(b,
@@ -897,6 +912,8 @@ static void emit_group(ak_buf *b, int json, const ak_source *rows,
             json_text(b, summary, slen);
         else
             ak_buf_add(b, "null");
+        ak_buf_add(b, ",\"target\":");
+        json_text(b, h->row->target.data, h->row->target.size);
         ak_buf_add(b, ",\"version\":");
         json_text(b, h->row->version.data, h->row->version.size);
         ak_buf_add(b, "}");
@@ -977,15 +994,6 @@ apkg_status apkg_client_source_search(const char *root, const char *text,
     return code;
 }
 
-/* One optional presentation field as a JSON value: its text, or null. */
-static void field_json(ak_buf *b, apkg_bytes presentation, const char *field) {
-    char *text = NULL;
-    if (!apkg_presentation_field(presentation, field, &text, NULL) && text)
-        json_text(b, text, strlen(text));
-    else
-        ak_buf_add(b, "null");
-    apkg_client_text_free(text);
-}
 static void day_json(ak_buf *b, apkg_text day) {
     if (day.size)
         json_text(b, day.data, day.size);
@@ -1069,6 +1077,16 @@ apkg_status apkg_client_source_details(const char *root, const char *name,
             day_json(&b, r->first_added);
             ak_buf_add(&b, ",\"license\":");
             field_json(&b, r->presentation, "license");
+            /* Of the build that would be installed: the others' would only
+             * be looked up on this machine for nothing. */
+            ak_buf_add(&b, ",\"needs\":");
+            ak_json descriptor = {0};
+            if (i == chosen && !ak_json_parse(r->descriptor.data,
+                                              r->descriptor.size, &descriptor))
+                ak_needs_json(&b, &descriptor);
+            else
+                ak_buf_add(&b, "null");
+            ak_json_free(&descriptor);
             ak_buf_add(&b, ",\"repository\":");
             field_json(&b, r->presentation, "repository");
             ak_buf_add(&b,

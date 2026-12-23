@@ -527,6 +527,10 @@ apkg_status ak_bundle_inspect(const char *folder, const char *target, int quick,
 /* One system requirement, looked at now: 0 met, 1 missing, 2 undetermined. */
 int ak_requirement_now(const char *type, const char *id, uint64_t min_version,
                        char detail[160]);
+/* A quoted, escaped JSON string. */
+void ak_put_text(ak_buf *, const char *, size_t);
+/* A descriptor's relations and system requirements (needs.c). */
+void ak_needs_json(ak_buf *, const ak_json *descriptor);
 int ak_entry_unsigned(const ak_json *, int);
 int ak_authority_reserved(const char *);
 int ak_unsigned_descriptor(const ak_json *);

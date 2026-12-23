@@ -186,6 +186,8 @@ class Search(unittest.TestCase):
             self.assertEqual(sorted(results), ['client', 'tool'])
             self.assertEqual((results['tool']['source'], results['tool']['version']), ('extra', '2.0'))
             self.assertEqual(results['tool']['also'], [dict(source='main', version='1.0', revision='3')])
+            self.assertEqual((results['tool']['target'], results['tool']['category']), ('x86_64-aros-v11-native', 'util'))
+            self.assertGreater(int(results['tool']['archive_bytes']), 0)
             self.assertEqual([x['name'] for x in everything['sources']], ['main', 'extra'])
             self.assertEqual(confirmed('source-install', s.root, 'tool').returncode, 0)
             self.assertEqual(by_name(cli('source-search', s.root, 'tool'))['tool'][3], 'current')
