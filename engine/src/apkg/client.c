@@ -157,11 +157,25 @@ apkg_status apkg_plan_format(const apkg_plan *p, char **out) {
         goto limit;
     for (i = 0; i < p->view.effect_count; i++) {
         const apkg_effect_view *effect = &p->effects[i];
-        if (append(text, cap, &used, "%s %.*s\n",
+        ak_buf shown = {0};
+        shown.max = 4 * AK_PATH + 1;
+        char *at = ak_copy(effect->destination.data, effect->destination.size);
+        if (at)
+            ak_buf_shown(&shown, at);
+        free(at);
+        if (!at || shown.bad) {
+            free(shown.data);
+            ak_json_free(&j);
+            free(text);
+            return APKG_NOMEM;
+        }
+        int full = append(text, cap, &used, "%s %s\n",
                    effect->kind == APKG_EFFECT_TRUST      ? "Trust grants"
                    : effect->kind == APKG_EFFECT_DATABASE ? "Commit database"
                                                           : "Create",
-                   (int)effect->destination.size, effect->destination.data))
+                   shown.data ? shown.data : "");
+        free(shown.data);
+        if (full)
             goto limit;
         if (i >= 2) {
             ak_json f = {0};

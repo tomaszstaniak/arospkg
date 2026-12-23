@@ -4,13 +4,14 @@
 import json
 import os
 import re
+import subprocess
 import sys
 import tarfile
 import tempfile
 import unittest
 import unittest.mock
 from support import *
-from test_client import cli
+from test_client import cli, CLI
 from test_payload import archive, desc
 
 def said(result):return result.stderr+result.stdout
@@ -122,9 +123,10 @@ class Lifecycle(unittest.TestCase):
    self.commit('rollback-last',root,'demo');self.assertEqual(on_disk(demo),{**files,mine:b'personal'})
    self.commit('remove',root,'demo');self.assertEqual(on_disk(demo),{mine:b'personal'})
  def test_an_install_cut_off_anywhere_is_whole_or_absent_after_recovery(self):
-  files=samples('utf-8')
-  for point in range(1,8):
-   with self.subTest(point=point),tempfile.TemporaryDirectory() as d:
+  parts=('utf-8',) if sys.platform=='darwin' else ('utf-8','latin-1','latin-2')
+  for part,point in ((part,point) for part in parts for point in range(1,8)):
+   files=samples(part)
+   with self.subTest(part=part,point=point),tempfile.TemporaryDirectory() as d:
     root=Path(d)/'root';c=init(root);p,a=prepared_install(c,files=rows(files));pid=os.fork()
     if pid==0:lib.apkg_test_fault(point,2);execute(c,p,a);os._exit(98)
     os.waitpid(pid,0);self.assertEqual(recover(c)[0],0);there=on_disk(root/'demo') if (root/'demo').exists() else {};self.assertIn(there,({},files));lib.apkg_close(c)
@@ -172,5 +174,37 @@ class RawBytes(unittest.TestCase):
     self.assertIn('unknown m\\xefne',cli('verify',root,'demo').stdout);commit(self,'repair',root,'demo');self.assertEqual(on_disk(demo),{**files,b'm\xefne':b'personal'})
     commit(self,'upgrade',root,archive(Path(d)/'2.pkg',versioned(rows(newer),'2.0')));self.assertEqual(on_disk(demo),{**newer,b'm\xefne':b'personal'})
     commit(self,'rollback-last',root,'demo');commit(self,'remove',root,'demo');self.assertEqual(on_disk(demo),{b'm\xefne':b'personal'})
+
+class AuthorTools(unittest.TestCase):
+ def drawer(self,d,files,config=()):
+  source=Path(d)/'Demo';source.mkdir()
+  for name,data in files.items():
+   path=Path(os.fsdecode(os.fsencode(source)+b'/'+name));path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(data)
+  source.with_name('Demo.arospkg.toml').write_text('id = "demo"\nversion = "1.0"\nsummary = "Names"\ncategory = "util"\nlicense = "MIT"\nkind = "data"\narch = "x86_64"\nabi = "v11"\nsubdir = "Demo"\ndepends = []\ndepends_checked = true\nconfig = ['+', '.join(config)+']\n')
+  return source
+ def packed(self,d,files,config=()):
+  from test_author import build,key_fixture,members
+  source=self.drawer(d,files,config);out=Path(d)/'demo.pkg';key=key_fixture(Path(d)/'key');result=build(source,out,key)
+  return result,out,key,(json.loads(members(out)['descriptor.json'])['body']['files'] if not result.returncode else None)
+ def test_author_drawer_and_channel_with_utf8_names(self):
+  files=samples('utf-8')
+  with tempfile.TemporaryDirectory() as d:
+   catalog=sorted(n for n in files if n.endswith(b'.catalog'))[0]
+   result,out,key,listed=self.packed(d,{**files,b'.ameta':b'ameta 1\nfile '+b''.join(b'%%%02X'%c for c in b'\xc5\xbb\xc3\xb3\xc5\x82w.guide')+b'\ncomment x\n'} if b'\xc5\xbb\xc3\xb3\xc5\x82w.guide' in files else files,['"'+catalog.decode()+'"'])
+   self.assertEqual(result.returncode,0,result.stderr);self.assertIn('needs apkg 1.1 or later',result.stderr)
+   self.assertEqual([r['path'] for r in listed if r.get('config')],['Demo/'+catalog.decode()]);self.assertLessEqual({'Demo/'+n.decode() for n in files},{r['path'] for r in listed})
+   channel=[sys.executable,str(ROOT/'tools/apkg-channel'),str(out),'--directory',str(Path(d)/'channel'),'--id','ab'*16,'--sign',str(key),'--engine',str(CLI)]
+   refused=subprocess.run(channel,capture_output=True,text=True);self.assertEqual(refused.returncode,1);self.assertIn('names are not plain ASCII',refused.stderr);self.assertFalse((Path(d)/'channel').exists())
+   given=subprocess.run(channel+['--file-names'],capture_output=True,text=True);self.assertEqual(given.returncode,0,given.stderr)
+ def test_config_takes_the_byte_form_only_for_bytes(self):
+  for entry in ('{ encoding = "hex", value = "61" }','{ encoding = "hex", value = "E9" }','{ value = "e9" }','3'):
+   with self.subTest(entry=entry),tempfile.TemporaryDirectory() as d:
+    result,out,_,_=self.packed(d,{b'a':b'x'},[entry]);self.assertEqual(result.returncode,1);self.assertIn('config must be a list',result.stderr);self.assertFalse(out.exists())
+ @unittest.skipIf(sys.platform=='darwin','needs a volume that keeps any bytes')
+ def test_author_drawer_with_raw_names(self):
+  files=samples('latin-1');catalog=sorted(n for n in files if n.endswith(b'.catalog'))[0]
+  with tempfile.TemporaryDirectory() as d:
+   result,_,_,listed=self.packed(d,files,['{ encoding = "hex", value = "'+catalog.hex()+'" }']);self.assertEqual(result.returncode,0,result.stderr)
+   self.assertEqual([r['path'] for r in listed if r.get('config')],[wire_path(b'Demo/'+catalog)]);self.assertLessEqual({(b'Demo/'+n).hex() for n in files if not n.isascii()},{r['path']['value'] for r in listed if isinstance(r['path'],dict)})
 
 if __name__=='__main__':unittest.main()

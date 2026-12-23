@@ -93,7 +93,7 @@ static int inventory_stage(apkg_ctx *c, const char *tree, const char *raw,
         char rel[AK_PATH], path[AK_PATH];
         if (!ak_equal(&j, ak_member(&j, (int)i, "type"), "directory"))
             continue;
-        if (ak_string(&j, ak_member(&j, (int)i, "path"), rel, sizeof rel) ||
+        if (ak_path_string(&j, ak_member(&j, (int)i, "path"), rel, sizeof rel) ||
             !ak_valid_path(rel) || ak_path(path, tree, rel) ||
             ak_u64(&j, ak_member(&j, (int)i, "mode"), &mode) || mode > 0777 ||
             chmod(path, (mode_t)mode) ||
@@ -523,7 +523,7 @@ static apkg_status execute_changes_locked(apkg_ctx *c, const apkg_plan *p,
                     uint64_t size;
                     if (!ak_equal(&j, ak_member(&j, (int)file, "type"), "file"))
                         continue;
-                    if (ak_string(&j, ak_member(&j, (int)file, "path"), rel,
+                    if (ak_path_string(&j, ak_member(&j, (int)file, "path"), rel,
                                   sizeof rel) ||
                         ak_path(source, origin, rel) ||
                         ak_string(&j, ak_member(&j, (int)file, "sha256"), sha,

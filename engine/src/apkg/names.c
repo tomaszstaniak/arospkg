@@ -10,6 +10,7 @@
  * A name is shown as it is when that is safe to print, and with every byte
  * outside printable ASCII as \xNN beside it, so that two names that look
  * alike, or a name in another character set, can be told apart. */
+#define _POSIX_C_SOURCE 200809L
 #include "internal.h"
 #include "pkg_ameta.h"
 #include <dirent.h>
