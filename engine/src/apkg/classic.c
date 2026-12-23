@@ -828,6 +828,12 @@ int apkg_classic_main(int argc, char **argv) {
     int change_ = !strcmp(c, "install") || !strcmp(c, "upgrade") || !strcmp(c, "remove") || !strcmp(c, "rollback");
     int one = !strcmp(c, "show") || !strcmp(c, "info") || !strcmp(c, "verify") || !strcmp(c, "run") ||
               !strcmp(c, "open") || !strcmp(c, "rollback");
+    /* --all stands for every name, so it goes with no name and only where it
+     * means something. Checked before anything reads or changes the drawer. */
+    if (l.all && ((strcmp(c, "outdated") && strcmp(c, "upgrade")) || l.nnames)) {
+        fprintf(stderr, "apkg %s: --all goes only with outdated and upgrade, and without a name. Nothing was changed.\n", c);
+        return 5;
+    }
     if ((one && l.nnames != 1) || (change_ && !one && !l.nnames && !(l.all && !strcmp(c, "upgrade"))) ||
         (!strcmp(c, "search") ? l.nnames > 1 : !one && !change_ && l.nnames) ||
         (l.since && !ak_day_valid((apkg_text){l.since, strlen(l.since)}))) {

@@ -12,6 +12,11 @@ from test_migrate_move import TARGET_V11
 from test_sources import cli
 
 
+def everything(root):
+    """Every file under root with its bytes."""
+    return {str(p.relative_to(root)): p.read_bytes() for p in sorted(root.rglob('*')) if p.is_file()}
+
+
 class Classic(test_takeover.Takeover):
     def setUp(self):
         super().setUp()
@@ -62,6 +67,30 @@ class Classic(test_takeover.Takeover):
         self.run_('list', '--nonsense', code=5)
         self.assertEqual(sorted(x.split()[0] for x in self.run_('list').splitlines()), ['same'])
 
+    def test_all_with_a_name_is_refused_and_changes_nothing(self):
+        # "remove same --all" once removed every package that had an update.
+        self.ok(cli('source-add', self.root, 'main', self.s.main, CHANNEL, '--yes'))
+        self.run_('remove', 'local')
+        self.assertIn('newer', self.run_('outdated'))
+        before = everything(self.root)
+        for command in ('remove', 'install', 'rollback', 'upgrade'):
+            for extra in ([], ['--dry-run'], ['--yes']):
+                for args in ([command, 'same', '--all'], [command, '--all', 'same'], ['--all', command, 'same']):
+                    with self.subTest(args=args + extra):
+                        said = self.run_(*args, *extra, code=5)
+                        self.assertIn('--all', said)
+                        self.assertEqual(everything(self.root), before)
+        for command in ('remove', 'install', 'rollback', 'list', 'search', 'recent', 'verify', 'doctor', 'update'):
+            with self.subTest(command=command):
+                self.run_(command, '--all', code=5)
+                self.assertEqual(everything(self.root), before)
+        # The two forms that mean something.
+        self.assertIn('same', self.run_('outdated', '--all'))
+        self.run_('upgrade', '--all', '--dry-run')
+        self.assertEqual((self.root / 'newer/program').read_bytes(), b'newer 1.0')
+        self.assertIn('Updated newer 2.0', self.run_('upgrade', '--all'))
+        self.assertEqual((self.root / 'same/program').read_bytes(), b'same 1.0')
+
     def test_the_form_with_the_drawer_named_is_unchanged(self):
         self.assertIn('Confirmation required', cli('remove', self.root, 'local').stderr)
         self.assertTrue((self.root / 'local/tool').exists())
@@ -69,10 +98,24 @@ class Classic(test_takeover.Takeover):
         self.assertIn('local', self.run_('remove', 'same', code=10))
 
 
+class BeforeImport(test_takeover.Takeover):
+    """A wrong command line is refused before a 0.8 root is imported."""
+
+    def test_wrong_options_do_not_import(self):
+        before = everything(self.root)
+        for args in (['remove', 'same', '--all'], ['install', 'same', '--all'], ['rollback', 'arospkg', '--all'],
+                     ['upgrade', 'same', '--all', '--dry-run'], ['list', '--all']):
+            with self.subTest(args=args):
+                r = cli(*args, '--root', self.root)
+                self.assertEqual(r.returncode, 5, r.stdout + r.stderr)
+                self.assertEqual(everything(self.root), before)
+
+
 # Only this class's own tests; the takeover's run in test_takeover.
-for name in dir(test_takeover.Takeover):
-    if name.startswith('test_') and name not in Classic.__dict__:
-        setattr(Classic, name, None)
+for case in (Classic, BeforeImport):
+    for name in dir(test_takeover.Takeover):
+        if name.startswith('test_') and name not in case.__dict__:
+            setattr(case, name, None)
 
 
 if __name__ == '__main__':
