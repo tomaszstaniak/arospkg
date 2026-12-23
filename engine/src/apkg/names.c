@@ -148,13 +148,13 @@ const char *ak_path_problem(const char *s) {
     for (size_t i = 0; i < n; i++) {
         unsigned char c = (unsigned char)s[i];
         levels += c == '/';
-        if (c < 32 || c == 127)
+        if (c < 32 || c == 127 || (c == 0xc2 && (unsigned char)s[i + 1] < 0xa0))
             return "the name has a control character";
         if (c == ':' || c == '"' || c == '\\')
             return "a name cannot hold \\ : or \"";
-        if (c > 127)
-            return "the name has characters outside ASCII";
     }
+    if (!ak_text_path_valid(s, n))
+        return "the name is not UTF-8 text";
     if (levels > 32)
         return "it lies deeper than 32 drawers";
     return "\".\" and \"..\" are not names";

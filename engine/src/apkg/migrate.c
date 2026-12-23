@@ -845,13 +845,13 @@ static apkg_status walk_in(mg_walk *w, const char *rel, unsigned depth,
         }
         if (w->left_out && !ak_valid_path(sub)) {
             line(w, 'X', 0, 0, "-", NULL, sub);
-            w->left_out(w->left_user, sub, "its name is not plain ASCII");
+            w->left_out(w->left_user, sub, ak_path_problem(sub));
             continue;
         }
         if (!ak_valid_path(sub)) {
             code = refuse(w->m, APKG_UNSUPPORTED,
-                          "a name the common engine cannot represent (only "
-                          "ASCII without \\ : \" is supported)",
+                          "a name the common engine cannot represent (it "
+                          "holds \\ : \" or a control character)",
                           sub);
             break;
         }
@@ -2115,7 +2115,7 @@ static apkg_status mv_personal(mover *v, mg_package *p, const mv_choice *c,
             (!S_ISDIR(st.st_mode) && !S_ISREG(st.st_mode))) {
             mv_left(v, whole,
                     ak_valid_path(sub) ? "it is a link or special file"
-                                       : "its name is not plain ASCII");
+                                       : ak_path_problem(sub));
             continue;
         }
         if (S_ISDIR(st.st_mode)) {
@@ -2199,7 +2199,7 @@ static apkg_status mv_top(mover *v, const mv_choice *choices) {
             (!S_ISDIR(st.st_mode) && !S_ISREG(st.st_mode))) {
             mv_left(v, names[i],
                     ak_valid_path(names[i]) ? "it is a link or special file"
-                                            : "its name is not plain ASCII");
+                                            : ak_path_problem(names[i]));
             continue;
         }
         if (S_ISREG(st.st_mode)) {

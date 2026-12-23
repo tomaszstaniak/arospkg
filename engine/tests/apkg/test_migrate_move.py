@@ -235,10 +235,17 @@ class Move(unittest.TestCase):
             self.assertEqual(self.move(url).returncode, POLICY)
 
     def test_names_the_engine_cannot_hold_are_reported_and_stay_behind(self):
+        (self.root / 'same/zaż"łć').write_bytes(b'mine')
+        result = self.moved()
+        self.assertIn('not carried over: same/zaż"łć (a name cannot hold \\ : or ")', result.stdout)
+        self.assertEqual((self.old / 'same/zaż"łć').read_bytes(), b'mine')
+
+    def test_personal_files_with_names_beyond_ascii_are_carried_over(self):
         (self.root / 'same/zażółć').write_bytes(b'mine')
         result = self.moved()
-        self.assertIn('not carried over: same/zażółć (its name is not plain ASCII)', result.stdout)
-        self.assertEqual((self.old / 'same/zażółć').read_bytes(), b'mine')
+        self.assertNotIn('not carried over: same/', result.stdout)
+        found = [p for p in self.root.rglob('zażółć')]
+        self.assertEqual([p.read_bytes() for p in found], [b'mine'])
 
     def test_old_paths_in_startup_files_are_named_with_the_new_place(self):
         look = self.d / 'S'

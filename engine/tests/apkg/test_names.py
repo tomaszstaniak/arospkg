@@ -3,6 +3,8 @@
 """A refusal names the entry, the reason and the bytes of an unusual name."""
 import json
 import os
+import re
+import tarfile
 import tempfile
 import unittest
 import unittest.mock
@@ -72,5 +74,64 @@ class Volumes(unittest.TestCase):
      before=sorted(Path(d).rglob('*'));pkg=archive(Path(d)/'p.pkg',descriptor(files=[dict(entry,path=name)]))
      result=cli('install',root,pkg);pkg.unlink();self.assertEqual(result.returncode,2,said(result));self.assertIn(name+': a FAT volume',said(result));self.assertIn(why,said(result))
      self.assertEqual(sorted(Path(d).rglob('*')),before)
+
+SAMPLES=ROOT/'tests/fixtures/names/names.tar'
+def samples(part):
+ """{path bytes: content} of one part of the fixture, read from the tar."""
+ prefix=f'names/{part}/'.encode()
+ with tarfile.open(SAMPLES,encoding='utf-8',errors='surrogateescape') as tar:
+  return {os.fsencode(m.name)[len(prefix):]:tar.extractfile(m).read() for m in tar if os.fsencode(m.name).startswith(prefix)}
+def wire_path(name):
+ try:return name.decode()
+ except UnicodeDecodeError:return dict(encoding='hex',value=name.hex())
+def rows(files):
+ """Descriptor entries for {path bytes: content} and the drawers above them,
+ in byte order, as the engine lists them."""
+ drawers={name[:i] for name in files for i in range(len(name)) if name[i:i+1]==b'/'}
+ return [dict(mode='493',path=wire_path(n),type='directory') if n in drawers else
+         dict(data=files[n].hex(),mode='420',path=wire_path(n),sha256=hashlib.sha256(files[n]).hexdigest(),size=str(len(files[n])),type='file')
+         for n in sorted(drawers|set(files))]
+def on_disk(root):
+ base=os.fsencode(root);out={}
+ for where,_,names in os.walk(base):
+  for n in names:
+   path=os.path.join(where,n);out[path[len(base)+1:]]=Path(os.fsdecode(path)).read_bytes()
+ return out
+def versioned(files,version):
+ value=json.loads(descriptor(files=files));value['body']['version']=version;return json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()
+
+class Lifecycle(unittest.TestCase):
+ def commit(self,*args):
+  preview=cli(*args);self.assertEqual(preview.returncode,16,said(preview));done=cli(*args,'--confirm',re.search('Approved plan: ([a-f0-9]{64})',preview.stdout).group(1))
+  self.assertEqual(done.returncode,0,said(done));return done
+ def test_utf8_names_install_verify_update_repair_roll_back_and_go(self):
+  import test_client as clients
+  files=samples('utf-8');self.assertIn('Catalogs/français/names.catalog'.encode(),files)
+  with tempfile.TemporaryDirectory() as d:
+   root,_=clients.Clients().setup_root_package(d,'root');demo=root/'demo'
+   one=archive(Path(d)/'1.pkg',versioned(rows(files),'1.0'));newer=dict(files);newer['Żółw'.encode()]=b'second\n';del newer['català.guide'.encode()];newer['Žlutý kůň.guide'.encode()]=b'new\n'
+   two=archive(Path(d)/'2.pkg',versioned(rows(newer),'2.0'));mine='Własne żółwie'.encode()
+   preview=cli('install',root,one);self.assertIn('Create demo/Catalogs/français/names.catalog',preview.stdout);self.assertFalse(demo.exists())
+   self.commit('install',root,one);self.assertEqual(on_disk(demo),files)
+   checked=cli('verify',root,'demo');self.assertEqual(checked.returncode,0,said(checked));self.assertIn('ok Żółw.info',checked.stdout)
+   (demo/'Español.guide').write_text('mine');(demo/'Własne żółwie').write_text('personal')
+   checked=cli('verify',root,'demo');self.assertIn('changed Español.guide',checked.stdout);self.assertIn('unknown Własne żółwie',checked.stdout)
+   self.commit('repair',root,'demo');self.assertEqual(on_disk(demo),{**files,mine:b'personal'})
+   self.commit('upgrade',root,two);self.assertEqual(on_disk(demo),{**newer,mine:b'personal'})
+   self.commit('rollback-last',root,'demo');self.assertEqual(on_disk(demo),{**files,mine:b'personal'})
+   self.commit('remove',root,'demo');self.assertEqual(on_disk(demo),{mine:b'personal'})
+ def test_an_install_cut_off_anywhere_is_whole_or_absent_after_recovery(self):
+  files=samples('utf-8')
+  for point in range(1,8):
+   with self.subTest(point=point),tempfile.TemporaryDirectory() as d:
+    root=Path(d)/'root';c=init(root);p,a=prepared_install(c,files=rows(files));pid=os.fork()
+    if pid==0:lib.apkg_test_fault(point,2);execute(c,p,a);os._exit(98)
+    os.waitpid(pid,0);self.assertEqual(recover(c)[0],0);there=on_disk(root/'demo') if (root/'demo').exists() else {};self.assertIn(there,({},files));lib.apkg_close(c)
+ def test_names_that_are_one_name_on_aros_are_refused(self):
+  with tempfile.TemporaryDirectory() as d:
+   key=Path(d)/'key';cli('keygen',key);path=Path(d)/'descriptor.json'
+   for names,refused in [(['Żółw','żółw'],False),(['Année','ANNée'],True),(['a\u0085b'],True),(['x\u009bm'],True),(['e\u0301','é'],False)]:
+    with self.subTest(names=names):
+     path.write_bytes(descriptor(files=rows({n.encode():b'x' for n in names})));self.assertEqual(cli('sign-object',key,'descriptor',path).returncode,2 if refused else 0)
 
 if __name__=='__main__':unittest.main()
