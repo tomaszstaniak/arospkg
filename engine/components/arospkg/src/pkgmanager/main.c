@@ -162,6 +162,7 @@ static struct { rexx_msg *m; long job; char field[24]; } waits[MAXWAITS];
 
 /* Set when the worker starts, cleared only when its PM_DONE was handled. */
 static int in_flight;
+static void wrap_text(const char *text, int width, char *out, size_t n);
 static int busy_now(void) { return in_flight || confirming; }
 
 static FILE *logf;
@@ -2131,6 +2132,24 @@ static void su_at_start(void)
             snprintf(none.dir, sizeof none.dir, "%sarospkg-repair-%s", u_exists("T:") ? "T:" : "RAM:", self.nonce);
             if (u_mkdir(none.dir) == 0) su_leave(&none);
         } else status("An earlier update was interrupted. Restart PkgManager to repair it.");
+        return;
+    }
+    {
+        /* The self-update of arospkg 0.8 replaced a file of the system: it can
+           be put back, when all of it is proved (apkg self-update --repair). */
+        static char said[1200], wide[1500];
+        int doubt = 0, hits = su_system_copies(0, said, sizeof said, &doubt);
+        if (hits || doubt) logline("system copies: %d to put back, %d in doubt: %s", hits, doubt, said);
+        if (!hits || auto_yes) return;
+        wrap_text(said, 72, wide, sizeof wide);
+        if (MUI_Request(app, win, 0, (STRPTR)"Repair the system's apkg", (STRPTR)"_Put it back|_Not now",
+                        (STRPTR)"%s\nThe system's own file can be put back from the copy the update kept.\n"
+                                "Until then the system reports a changed file and its next update may stop.\n"
+                                "PkgManager and your applications stay as they are.", (IPTR)wide) != 1) return;
+        hits = su_system_copies(1, said, sizeof said, &doubt);
+        logline("system copies put back: %d, %d in doubt: %s", hits, doubt, said);
+        wrap_text(said[0] ? said : "Nothing had to be put back.", 72, wide, sizeof wide);
+        MUI_Request(app, win, 0, (STRPTR)"Repair the system's apkg", (STRPTR)"OK", (STRPTR)"%s", (IPTR)wide);
     }
 }
 
@@ -3484,6 +3503,26 @@ static int real_main(int argc, char **argv)
     ak_legacy_describe = ak_day_describe;
 
     self.wb = argc == 0;
+    {
+        /* A newer PkgManager in the package "apkg" runs instead of the
+           system's (src/apkg/handover.c), as with apkg in a Shell. */
+        char newer[PKG_MAXPATH];
+        int here = 0, rc = 0;
+        for (i = 1; i < argc; i++) here |= !strcmp(argv[i], "--system") || !strcmp(argv[i], "--root") || !strcmp(argv[i], "--after-update");
+        if (!here && !self.wb && apkg_client_hand_over("SYS:Packages", "PkgManager", PM_VERSION, &rc)) return rc;
+        if (!here && self.wb && apkg_client_newer_program("SYS:Packages", "PkgManager", PM_VERSION, newer, sizeof newer)) {
+            struct Library *WorkbenchBase;
+            BOOL opened = FALSE;
+            BPTR at = Lock((CONST_STRPTR)newer, SHARED_LOCK), in = at ? ParentDir(at) : BNULL;
+            /* Never itself, whatever the record says. */
+            int self_again = !in || (GetProgramDir() && SameLock(in, GetProgramDir()) == LOCK_SAME);
+            if (in) UnLock(in);
+            if (at) UnLock(at);
+            WorkbenchBase = self_again ? NULL : OpenLibrary((CONST_STRPTR)"workbench.library", 0);
+            if (WorkbenchBase) { opened = OpenWorkbenchObjectA((STRPTR)newer, NULL); CloseLibrary(WorkbenchBase); }
+            if (opened) return RETURN_OK;
+        }
+    }
     for (i = 1; i < argc; i++) if (!strcmp(argv[i], "--after-update")) after_update = 1;
     for (i = 1; i < argc; i++)
         if (!strcmp(argv[i], "--log") && i + 1 < argc) {
