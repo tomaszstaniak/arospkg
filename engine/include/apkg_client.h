@@ -515,6 +515,15 @@ typedef struct {
 } apkg_file_owner;
 apkg_status apkg_client_owners(const char *const *file, size_t count,
                                apkg_file_owner *out, apkg_error **error);
+/* newer_program: LEAF ("apkg", "PkgManager") of the application package
+ * "apkg" in ROOT, when it is newer than VERSION and as it was installed:
+ * 1 with its path. 0 in every other case, and on any doubt. */
+int apkg_client_newer_program(const char *root, const char *leaf, const char *version, char *path, size_t);
+#ifdef __AROS__
+/* hand_over: runs that program in this Shell process, with the arguments
+ * this one got; 1 with its return code. */
+int apkg_client_hand_over(const char *root, const char *leaf, const char *version, int *result);
+#endif
 /* program_restore: FILE of a system package, replaced by the self-update of
  * arospkg 0.8, goes back to what the package installed, from FILE.old. Only
  * when everything is proved (src/apkg/program_restore.c); GIVEN are programs

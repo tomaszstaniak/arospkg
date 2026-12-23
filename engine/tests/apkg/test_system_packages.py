@@ -656,6 +656,38 @@ class SystemPackages(unittest.TestCase):
                     self.assertIn(word, ('restored', 'whole'))
                     self.assertEqual({f.name: f.read_text() for f in file.parent.iterdir()}, {'apkg': 'one'})
 
+    def test_a_newer_apkg_installed_as_a_package(self):
+        """The system's program gives way only to a newer, whole one."""
+        find = lib.apkg_client_newer_program
+        find.argtypes = [C.c_char_p, C.c_char_p, C.c_char_p, C.c_char_p, C.c_size_t]
+
+        def newer(root, version, leaf='hello'):
+            out = C.create_string_buffer(1024)
+            return find(str(root).encode(), leaf.encode(), version.encode(), out, 1024), out.value.decode()
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / 'Packages'
+            self.assertEqual(newer(root, '1.0'), (0, ''))
+            c = init(root)
+            self.assertEqual(newer(root, '1.0'), (0, ''))
+            data = json.loads(descriptor(name='apkg'))
+            data['body']['version'] = '1.2'
+            install_bundle(self, c, json.dumps(data, sort_keys=True, separators=(',', ':')).encode())
+            self.assertEqual(newer(root, '1.1'), (1, str(root / 'apkg/hello')))
+            self.assertEqual(newer(root, '1.1.0-dev')[0], 1)
+            for own in ('1.2', '1.10', '2.0'):
+                self.assertEqual(newer(root, own)[0], 0, own)
+            self.assertEqual(newer(root, '1.1', 'other')[0], 0)
+            held = (root / 'apkg/hello').read_bytes()
+            (root / 'apkg/hello').write_text('changed')
+            self.assertEqual(newer(root, '1.1')[0], 0, 'a changed program is not run')
+            (root / 'apkg/hello').write_bytes(held)
+            state = (root / '.apkg/state').read_bytes()
+            (root / '.apkg/state').write_bytes(b'no')
+            self.assertEqual(newer(root, '1.1')[0], 0)
+            (root / '.apkg/state').write_bytes(state)
+            self.assertEqual(newer(root, '1.1')[0], 1)
+            lib.apkg_close(c)
+
     def test_owners_where_no_root_is_managed(self):
         """An ordinary AROS, and a drawer arospkg 0.8 still manages."""
         with tempfile.TemporaryDirectory() as d:

@@ -290,6 +290,8 @@ void apkg_classic_drawer_help(FILE *out) {
             "                the plan lists each one\n"
             "  --store DIR   keep the drawer's objects and archives in DIR (any command)\n"
             "  --memory MIB  the working-memory budget in MiB, default 64 (any command)\n"
+            "  --system      first of all: run this apkg even when a newer one is\n"
+            "                installed as the package apkg\n"
             "  --version [--details]\n", out);
 }
 #ifdef APKG_UNPACK
@@ -1483,8 +1485,21 @@ struct entry_args {
     int argc;
     char **argv;
 };
+static int apkg_start(int argc, char **argv) {
+    int rc;
+    /* apkg --system ...: this very program, whatever is installed. The
+     * system's own update steps always run the program they were given. */
+    if (argc > 1 && !strcmp(argv[1], "--system")) {
+        argv[1] = argv[0];
+        return apkg_main(argc - 1, argv + 1);
+    }
+    if (!(argc > 1 && !strncmp(argv[1], "system-", 7)) &&
+        apkg_client_hand_over("SYS:Packages", "apkg", APKG_RELEASE, &rc))
+        return rc;
+    return apkg_main(argc, argv);
+}
 static IPTR on_own_stack(struct entry_args *a) {
-    return (IPTR)apkg_main(a->argc, a->argv);
+    return (IPTR)apkg_start(a->argc, a->argv);
 }
 int main(int argc, char **argv) {
     struct Task *me = FindTask(NULL);
@@ -1494,7 +1509,7 @@ int main(int argc, char **argv) {
     UBYTE *stack;
     int rc;
     if ((IPTR)me->tc_SPUpper - (IPTR)me->tc_SPLower >= APKG_STACK_BYTES)
-        return apkg_main(argc, argv);
+        return apkg_start(argc, argv);
     stack = AllocVec(APKG_STACK_BYTES, MEMF_ANY);
     if (!stack) {
         fputs("apkg: not enough memory for its stack\n", stderr);
@@ -1511,5 +1526,11 @@ int main(int argc, char **argv) {
     return rc;
 }
 #else
-int main(int argc, char **argv) { return apkg_main(argc, argv); }
+int main(int argc, char **argv) {
+    if (argc > 1 && !strcmp(argv[1], "--system")) {
+        argv[1] = argv[0];
+        argc--, argv++;
+    }
+    return apkg_main(argc, argv);
+}
 #endif

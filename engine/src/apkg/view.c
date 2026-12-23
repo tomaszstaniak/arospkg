@@ -1025,7 +1025,8 @@ static pkg_status upgrade_refused(pkg_ctx *c, const char *index_path, const char
     state = view_state(c, id);
     /* Only what is current or older is refused here: the engine says best
      * why any other offer cannot be taken. */
-    if (st == PKG_OK && (!strcmp(state, "current") || !strcmp(state, "older"))) {
+    if (st == PKG_OK && (!strcmp(state, "current") || !strcmp(state, "older") ||
+                         (V(c)->day.legacy && !pkg_can_upgrade(&d->e, why, sizeof why)))) {
         if (pkg_can_upgrade(&d->e, why, sizeof why))
             snprintf(why, sizeof why, "the installed one is %s", strcmp(state, "older") ? "the one the index offers" : "newer");
         st = pkg_fail(e, PKG_E_CONFLICT, "nothing to upgrade to", why, id);
