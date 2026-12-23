@@ -258,8 +258,12 @@ int pm_apps_show_source(const pm_apps *a, int enabled)
 
 void pm_app_version(const pm_app *a, char *out, size_t n)
 {
-    if ((a->action == PM_ACT_UPDATE || a->action == PM_ACT_RESTART) && a->installed_version[0])
-        snprintf(out, n, "%s -> %s", a->installed_version, a->version);
+    if ((a->action == PM_ACT_UPDATE || a->action == PM_ACT_RESTART) && a->installed_version[0]) {
+        /* The same version built again: only the revision tells them apart. */
+        if (!strcmp(a->installed_version, a->version) && a->installed_revision && a->revision)
+            snprintf(out, n, "%s, revision %llu -> %llu", a->version, a->installed_revision, a->revision);
+        else snprintf(out, n, "%s -> %s", a->installed_version, a->version);
+    }
     else snprintf(out, n, "%s", a->installed && a->installed_version[0] ? a->installed_version : a->version);
 }
 
@@ -384,6 +388,12 @@ int pm_apps_build(const char *json, const char *installed, pm_apps *out)
         jcopy(json, t, nt, e, "target", a->target, sizeof a->target);
         jcopy(json, t, nt, e, "archive_bytes", rev, sizeof rev);
         a->archive_bytes = strtoull(rev, NULL, 10);
+        also = js_member(json, t, nt, e, "requires_system");
+        if (also >= 0 && t[also].type == JS_ARR && t[also].size) {
+            int size = t[also].end - t[also].start;
+            if (size < (int)sizeof a->requires) snprintf(a->requires, sizeof a->requires, "%.*s", size, json + t[also].start);
+            else a->requires_long = 1;
+        }
         also = js_member(json, t, nt, e, "also");
         for (k = 0; also >= 0 && t[also].type == JS_ARR && k < t[also].size; k++) {
             int o = js_elem(t, nt, also, k);
@@ -419,6 +429,15 @@ int pm_apps_build(const char *json, const char *installed, pm_apps *out)
                 continue;
             } else a = &out->v[at];
             a->installed = 1;
+            {
+                /* The engine lists "VERSION (revision N)". */
+                char *at_rev = strstr(version, " (revision ");
+                if (at_rev && at_rev[strlen(at_rev) - 1] == ')') {
+                    a->installed_revision = strtoull(at_rev + 11, NULL, 10);
+                    *at_rev = 0;
+                    if (!a->source[0]) { snprintf(a->version, sizeof a->version, "%s", version); a->revision = a->installed_revision; }
+                }
+            }
             snprintf(a->installed_version, sizeof a->installed_version, "%s", version);
             if (!a->summary[0]) snprintf(a->summary, sizeof a->summary, "%s", summary);
             if (!a->category[0]) snprintf(a->category, sizeof a->category, "%s", category);
@@ -432,7 +451,8 @@ int pm_apps_build(const char *json, const char *installed, pm_apps *out)
         /* A system package the sources offer in another version than the
            installed one: an update that waits for a restart. */
         if (!strcmp(a->state, "system") && a->installed && a->installed_version[0] && a->version[0]
-            && strcmp(a->version, a->installed_version))
+            && (strcmp(a->version, a->installed_version)
+                || (a->installed_revision && a->revision && a->revision != a->installed_revision)))
             a->action = PM_ACT_RESTART;
         if (a->action == PM_ACT_UPDATE) out->updates++;
         if (a->action == PM_ACT_RESTART) out->restarts++;

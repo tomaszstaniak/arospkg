@@ -253,6 +253,18 @@ static void test_rows(void)
     pm_app_version(&a.v[0], v, sizeof v);
     assert(!strcmp(v, "1.0"));
     pm_apps_free(&a);
+    /* As the engine lists what is installed, with the revision; and the
+       requirements of the offered build. */
+    assert(pm_apps_build("{\"results\":[{\"name\":\"eza\",\"version\":\"1.0\",\"revision\":4,\"source\":\"main\",\"authority\":\"t\","
+        "\"requires_system\":[{\"id\":\"a.library\",\"min_version\":\"3\",\"type\":\"library\"}],"
+        "\"state\":\"upgrade\",\"also\":[],\"summary\":\"\"}],\"sources\":[]}",
+        "eza\t1.0 (revision 3)\t\t\nmine\t2 (revision 12)\t\t\n", &a) == 0 && a.n == 2);
+    pm_app_version(&a.v[0], v, sizeof v);
+    assert(!strcmp(v, "1.0, revision 3 -> 4") && !strcmp(a.v[0].installed_version, "1.0") && a.v[0].installed_revision == 3);
+    assert(!strcmp(a.v[0].requires, "[{\"id\":\"a.library\",\"min_version\":\"3\",\"type\":\"library\"}]"));
+    pm_app_version(&a.v[1], v, sizeof v);
+    assert(!strcmp(v, "2") && !strcmp(a.v[1].version, "2") && a.v[1].revision == 12 && !a.v[1].requires[0]);
+    pm_apps_free(&a);
 }
 
 static void test_needs(void)

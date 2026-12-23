@@ -336,8 +336,8 @@ static void columns_measure(const char *term, const char *button)
     verw = text_width(&rp, "Version");
     if (row_sources) srcw = text_width(&rp, "Source");
     SetSoftStyle(&rp, FS_NORMAL, AskSoftStyle(&rp));
-    name_room = row_list_width * 2 / 5;
-    version_room = row_list_width * 3 / 10;
+    name_room = row_list_width * 3 / 10;
+    version_room = row_list_width * 23 / 100;
     for (i = 0; i < apps.n; i++) {
         char ver[240];
         if (!passes_filters(&apps.v[i], term)) continue;
@@ -350,7 +350,7 @@ static void columns_measure(const char *term, const char *button)
     if (namew > name_room) namew = name_room;
     if (verw > version_room) verw = version_room;
     /* The button's frame, and the gap and the bar between columns. */
-    other = (icons ? PM_ICON_SMALL_W : 0) + namew + verw + srcw + text_width(&rp, button) + 10 + (row_sources ? 62 : 51);
+    other = (icons ? PM_ICON_SMALL_W : 0) + namew + verw + srcw + text_width(&rp, button) + 10 + (row_sources ? 74 : 62);
     row_room = row_list_width - other;
     logline("list columns: rows %d wide, icons %d, name %d, version %d, source %d, summary %d", row_list_width, icons,
             namew, verw, srcw, row_room);
@@ -748,6 +748,34 @@ static void last_read(void)
     apkg_client_text_free(json); apkg_error_free(e);
 }
 
+static char refresh_said[600];      /* of the refresh the pictures followed */
+/* What the rows were built from: the sources with the time and content of
+   their kept indexes, and what is installed. A query, a filter or a search
+   over the same facts uses the rows there are: reading the catalogue again
+   takes seconds on a slow machine. */
+static char *rows_facts;
+static char *facts_now(void)
+{
+    char *list = NULL, *inst, *out = NULL, state[24], diag[40];
+    apkg_error *e = NULL;
+    apkg_status code = apkg_client_source_list_format(root, 0, &list, &e), ic;
+    apkg_error_free(e);
+    root_state_read(root, state, sizeof state, diag, sizeof diag);
+    if (code == APKG_OK && list && (inst = installed_lines(&ic)) != NULL) {
+        size_t n = strlen(list) + strlen(inst) + strlen(state) + 3;
+        if ((out = (char *)malloc(n))) snprintf(out, n, "%s\n%s\n%s", state, list, inst);
+        free(inst);
+    }
+    apkg_client_text_free(list);
+    return out;
+}
+static int rows_current(void)
+{
+    char *now = rows_facts ? facts_now() : NULL;
+    int same = now && !strcmp(now, rows_facts);
+    free(now);
+    return same;
+}
 static int sources_enabled;
 static void catalogue_read(void)
 {
@@ -758,6 +786,8 @@ static void catalogue_read(void)
     long long newest = -1;
     pm_apps_free(&apps);
     sources_read();
+    free(rows_facts);
+    rows_facts = facts_now();
     for (i = 0; i < srcs.n; i++) {
         long long at = pm_utc_seconds(srcs.v[i].fetched);
         if (!srcs.v[i].enabled) continue;
@@ -805,7 +835,7 @@ static void catalogue_read(void)
         size_t k;
         if (newest_at >= 0) pm_source_freshness(&srcs.v[newest_at], now_utc(), age, sizeof age);
         k = (size_t)snprintf(cat_line, sizeof cat_line, "%d of %d source%s enabled%s%s. ", enabled, srcs.n,
-                             srcs.n == 1 ? "" : "s", age[0] ? ", last refreshed " : "", age);
+                             srcs.n == 1 ? "" : "s", age[0] ? ", " : "", age);
         {
             /* A source that failed stays named until it answers again. */
             char bad[500];
@@ -840,6 +870,7 @@ static void show_detail(void);
 
 /* Read the sources, the catalogue and the root again, and show the rows
  * that pass the filters, keeping `keep` selected. */
+static int rows_kept;                 /* the next refill lists the rows there are */
 static void refill(const char *term, const char *keep, const char *why)
 {
     int i, rank, again = -1, shown = 0, inst = 0;
@@ -847,8 +878,10 @@ static void refill(const char *term, const char *keep, const char *why)
     SetAttrs(lst, MUIA_List_Quiet, TRUE, TAG_DONE);
     DoMethod(lst, MUIM_List_Clear);
     row_images_free();
-    det_name[0] = 0;                /* the kept indexes may have changed */
-    catalogue_read();
+    if (!rows_kept) {
+        det_name[0] = 0;            /* the kept indexes may have changed */
+        catalogue_read();
+    }
     rebuild_categories();
     row_images_make(term, sources_enabled);
     for (i = 0; i < apps.n; i++) if (apps.v[i].installed) inst++;
@@ -900,13 +933,21 @@ static void refill_keep(const char *why)
     refill((const char *)t, keep[0] ? keep : NULL, why);
 }
 
+/* Another view, search or width of what is already read. */
+static void relist_keep(const char *why)
+{
+    rows_kept = apps.n > 0 && rows_current();
+    refill_keep(why);
+    rows_kept = 0;
+}
+
 static void search_acknowledged(void)
 {
     IPTR t = 0;
     GetAttr(MUIA_String_Contents, str_search, &t);
     if (!strcmp((const char *)t, last_term)) return;
     snprintf(last_term, sizeof last_term, "%s", (const char *)t);
-    refill_keep("search");
+    relist_keep("search");
 }
 
 /* The buttons of the selected application, under the list and on its page. */
@@ -1080,13 +1121,19 @@ static void tb_add(text_buf *b, const char *fmt, ...)
 /* What the selected application needs: the offered build when it would be
    installed or updated, else the installed one. */
 static pm_needs needs_now;
-static void needs_read_for(const pm_app *a)
+static void needs_read_for(const pm_app *a, int page)
 {
     char *json = NULL;
     memset(&needs_now, 0, sizeof needs_now);
     if (a->source[0] && (!a->installed || a->action == PM_ACT_UPDATE)) {
-        if (offer_of(a)) needs_now = det.needs;
-    } else if (a->installed) {
+        /* Under the list only what decides the button, without reading the
+           catalogue again; the page shows everything. */
+        if (page || a->requires_long) { if (offer_of(a)) needs_now = det.needs; }
+        else if (a->requires[0]) {
+            if (apkg_client_requires_now(a->requires, &json, NULL) == APKG_OK) pm_needs_parse(json, &needs_now);
+            apkg_client_text_free(json);
+        }
+    } else if (a->installed && page) {
         if (apkg_client_installed_needs(root, a->name, &json, NULL) == APKG_OK) pm_needs_parse(json, &needs_now);
         apkg_client_text_free(json);
     }
@@ -1124,6 +1171,13 @@ static void attention_of(const pm_app *a, char *out, size_t n)
  * who signed it, whether it is built for this system, and the catalogue's
  * dates and notes) and "Details" (the engine's inspection of the installed
  * package, as apkg info prints it). */
+static long now_ms(void)
+{
+    struct DateStamp d;
+    DateStamp(&d);
+    return (d.ds_Days % 7) * 86400000L + d.ds_Minute * 60000L + d.ds_Tick * 20L;
+}
+
 static void show_detail(void)
 {
     static char head[900], about[8000], phead[1200], name[260], sum[220], under[900];
@@ -1151,10 +1205,12 @@ static void show_detail(void)
     }
     s = source_of(a);
     r = present_of(a, &exact);
+    long began = now_ms();
     if (page) o = offer_of(a);
-    needs_read_for(a);
+    needs_read_for(a, page);
     start_read_for(a);
     attention_of(a, attention, sizeof attention);
+    if (now_ms() - began > 200) logline("facts of %s: %ld ms%s", a->name, now_ms() - began, page ? " (page)" : "");
     if (a->archive_bytes) pm_size_text(a->archive_bytes, size, sizeof size);
     else if (o && o->archive_bytes) pm_size_text(o->archive_bytes, size, sizeof size);
     else if (r && exact && r->size > 0) pm_size_text((unsigned long long)r->size, size, sizeof size);
@@ -2652,6 +2708,9 @@ static int on_message(pm_msg *m)
         else if (kind == JOB_PRESENT_FETCH) {
             present_load();
             refill_keep("pictures");
+            /* What the refresh before it brought is the news, not this. */
+            if (ok && refresh_said[0]) snprintf(line, sizeof line, "%s", refresh_said);
+            refresh_said[0] = 0;
         } else if (kind == JOB_PRESENT_GALLERY) {
             pm_app *a = selected();
             if (a && !strcmp(a->name, name)) show_media(a);
@@ -2680,6 +2739,7 @@ static int on_message(pm_msg *m)
             /* After a refresh of every source, the catalogue's pictures and
                dates, which describe what the sources now offer. */
             if (kind == JOB_COMMON_SOURCES_REFRESH && !*name && j && strcmp(j->origin, "arexx") && !no_auto && !auto_yes) {
+                snprintf(refresh_said, sizeof refresh_said, "%s", line);
                 status(line);
                 begin(JOB_PRESENT_FETCH, NULL, "window");
                 return 0;
@@ -2804,7 +2864,7 @@ static const pm_app *app_named(const char *name)
    it shows (the model under them is not replaced); otherwise afresh. */
 static void rx_rows(void)
 {
-    if (!busy_now()) refill_keep("arexx");
+    if (!busy_now() && !rows_current()) refill_keep("arexx");
 }
 
 /* LIST [INSTALLED] [MATCH m]: names, from the same rows as the window. */
@@ -2931,7 +2991,9 @@ static void rx_show(rexx_msg *m, const rx_req *r)
     pm_app *sel;
     if (busy_now()) { rx_fail(m, RX_RC_WARN, "BUSY wait for the current operation before SHOW"); return; }
     filters_clear(ST_ALL);
+    rows_kept = apps.n > 0 && rows_current();
     refill("", r->package, "arexx show");
+    rows_kept = 0;
     sel = selected();
     if (!sel || strcmp(sel->name, r->package)) { rx_fail(m, RX_RC_ERROR, "NOTFOUND %s is not in the catalogue", r->package); return; }
     DoMethod(lst, MUIM_List_Jump, MUIV_List_Jump_Active);
@@ -2947,7 +3009,7 @@ static void rx_outdated(rexx_msg *m, const rx_req *r)
     size_t k = 0;
     int i, rc, names = !strcmp(r->field, "names"), count = !strcmp(r->field, "count");
     if (r->field[0] && !names && !count) { rx_fail(m, RX_RC_FAIL, "BADARGS unknown field \"%s\"; fields: count names", r->field); return; }
-    if (r->show && !busy_now()) { filters_clear(ST_UPDATES); refill("", NULL, "arexx outdated show"); window_front(); }
+    if (r->show && !busy_now()) { filters_clear(ST_UPDATES); rows_kept = apps.n > 0 && rows_current(); refill("", NULL, "arexx outdated show"); rows_kept = 0; window_front(); }
     else if (r->field[0]) rx_rows();
     if (!r->field[0]) {
         rc = pm_view_outdated(root, rxout, sizeof rxout);
@@ -3639,14 +3701,14 @@ static int real_main(int argc, char **argv)
             if (!strcmp(want_cat, cat_chosen) && want_view == view_state) break;
             snprintf(cat_chosen, sizeof cat_chosen, "%s", want_cat);
             view_state = want_view;
-            refill_keep("filter");
+            relist_keep("filter");
         } break;
         case ID_ONLYINST: {
             IPTR on = 0;
             GetAttr(MUIA_Selected, chk_inst, &on);
             if (!!on == only_installed) break;
             only_installed = !!on;
-            refill_keep("installed only");
+            relist_keep("installed only");
         } break;
         case ID_SELECT:  show_detail(); break;
         case ID_DETAILS: page_open(-1); break;
@@ -3718,7 +3780,7 @@ static int real_main(int argc, char **argv)
         /* The summary column is sized to the list's width, so a window that
            changed size has its rows made again, once for each size. */
         if (row_list_width && list_rows_width() > 0 && list_rows_width() != row_list_width && !busy_now()) {
-            refill_keep("resize");
+            relist_keep("resize");
             row_list_width = list_rows_width();
         }
         if (rexx_quit && !busy_now()) break;

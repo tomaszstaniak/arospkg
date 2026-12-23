@@ -99,6 +99,9 @@ typedef struct {
     char category[64];
     int  installed;
     char installed_version[96];
+    unsigned long long installed_revision;   /* 0: not stated */
+    char requires[600];             /* the offered build's system requirements, as JSON; "" none */
+    int  requires_long;             /* they did not fit: ask for the details */
     unsigned long long archive_bytes;   /* the offered build's download, 0 unknown */
     char target[64];                /* the offered build's, "" when none */
     pm_action action;
