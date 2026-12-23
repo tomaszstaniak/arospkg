@@ -20,6 +20,7 @@ VOLUME:                      the home anchor (normally the volume's top)
         identity             renewal record (was ROOT.apkg-identity)
         objects/ archives/   default stores (were ROOT.apkg-objects, -archives)
         pkgmanager/          PkgManager's cache (was ROOT.pkgmanager)
+        icons/               which drawer icons (ROOT/<name>.info) apkg made, by SHA-256
   Packages/                  an applications root
     .apkg/state              its state, as before
 ```

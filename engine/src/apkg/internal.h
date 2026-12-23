@@ -463,6 +463,8 @@ struct apkg_ctx {
 void ak_blob_batch_begin(apkg_ctx *, ak_blob_batch *);
 /* Left by a takeover until AROS Packages is a source of the root. */
 #define AK_SOURCE_DUE ".apkg-legacy/source-due"
+/* The icons of the drawers of installed applications (drawer_icon.c). */
+void ak_drawer_icons(apkg_ctx *, const apkg_snapshot *before);
 /* The drawer icons of arospkg 0.8 (migrate.c). */
 void ak_legacy_icon_away(const char *root, const char *name);
 void ak_legacy_icons_back(const char *root);
