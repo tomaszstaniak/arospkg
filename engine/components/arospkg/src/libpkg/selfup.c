@@ -197,7 +197,8 @@ int su_may_update(const su_install *in, char *summary, size_t sn, char *why, siz
     if (f->owner_system) {
         snprintf(summary, sn, "%s is part of this AROS system", su_role_name(f->role));
         snprintf(why, n, "%s belongs to the system package %s and is updated with the system. "
-                 "Nothing was changed.", f->path, f->owner);
+                 "Nothing was changed.\nFor a newer one before that, install it as an application: apkg install apkg",
+                 f->path, f->owner);
     } else {
         snprintf(summary, sn, "%s is installed as the package %s", su_role_name(f->role), f->owner);
         snprintf(why, n, "Update it as an application in %s: apkg upgrade %s\nNothing was changed.",

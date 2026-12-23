@@ -206,7 +206,7 @@ int pm_su_check_text(const su_job *s, const pkg_release *r, const char *version,
         const char *owner = in->self.owner[0] ? in->self.owner : NULL;
         int may = su_may_update(in, line, sizeof line, why, sizeof why);
         if (may == SU_OWNED && owner && in->self.owner_system) {
-            if (k < n) snprintf(out + k, n - k, "PkgManager %s is part of this AROS system (package %s)\nand is updated with the system. See System Updates.",
+            if (k < n) snprintf(out + k, n - k, "PkgManager %s is part of this AROS system (package %s)\nand is updated with the system. See System Updates.\nFor a newer one before that, install the package apkg.",
                                 version, owner);
             return 0;
         }
