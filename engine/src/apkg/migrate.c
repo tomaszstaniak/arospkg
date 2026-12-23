@@ -1797,7 +1797,7 @@ static apkg_status register_row(mg *m, const char *root, const char *target,
                "\",\"target\":\"%s\",\"version\":\"%s\"},\"format\":"
                "\"apkg-json-1\",\"requires\":[],\"schema\":\"1\",\"type\":"
                "\"descriptor\"}",
-               p.has_revision && p.revision ? p.revision : in_place, target, p.version);
+               p.has_revision && p.revision ? p.revision : (uint64_t)in_place, target, p.version);
     if (d.bad || e.bad) {
         code = refuse(m, d.bad == APKG_NOMEM || e.bad == APKG_NOMEM
                              ? APKG_NOMEM
