@@ -550,6 +550,7 @@ int ak_requirement_now(const char *type, const char *id, uint64_t min_version,
 void ak_put_text(ak_buf *, const char *, size_t);
 /* A descriptor's relations and system requirements (needs.c). */
 void ak_needs_json(ak_buf *, const ak_json *descriptor);
+void ak_requires_json(ak_buf *, const void *descriptor, size_t);
 int ak_entry_unsigned(const ak_json *, int);
 int ak_authority_reserved(const char *);
 int ak_unsigned_descriptor(const ak_json *);

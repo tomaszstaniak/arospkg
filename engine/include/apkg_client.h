@@ -300,6 +300,11 @@ apkg_status apkg_client_startable(const char *root, const char *name,
  * depend on it. Free with apkg_client_text_free. */
 apkg_status apkg_client_installed_needs(const char *root, const char *name,
                                         char **json, apkg_error **);
+/* "requires_system" of a row of apkg_client_source_search (left out when a
+ * build requires nothing), looked up on this system now: an object with that
+ * member as in "needs". Reads no catalogue. */
+apkg_status apkg_client_requires_now(const char *requires, char **json,
+                                     apkg_error **);
 apkg_status apkg_client_query(const char *root, const char *match, char **,
                               apkg_error **);
 /* Exact installed name, read-only inspection. NULL/empty field emits all

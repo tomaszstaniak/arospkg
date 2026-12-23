@@ -14,6 +14,8 @@ lib.apkg_client_startable.argtypes = [C.c_char_p, C.c_char_p, C.POINTER(C.c_void
 lib.apkg_client_startable.restype = C.c_int
 lib.apkg_client_installed_needs.argtypes = [C.c_char_p, C.c_char_p, C.POINTER(C.c_void_p), C.c_void_p]
 lib.apkg_client_installed_needs.restype = C.c_int
+lib.apkg_client_requires_now.argtypes = [C.c_char_p, C.POINTER(C.c_void_p), C.c_void_p]
+lib.apkg_client_requires_now.restype = C.c_int
 lib.apkg_client_text_free.argtypes = [C.c_void_p]
 
 
@@ -84,6 +86,13 @@ class Startable(unittest.TestCase):
                 lib.apkg_client_text_free(out)
                 self.assertEqual([(r['id'], r['min_version'], r['state']) for r in value['requires_system']],
                                  [('a.library', '2', 'satisfied'), ('b.library', '4', 'missing')])
+                # The same from a row of the search: only what is asked for.
+                asked = b'[{"id":"b.library","min_version":"4","type":"library"}]'
+                self.assertEqual(lib.apkg_client_requires_now(asked, C.byref(out), None), 0)
+                now = json.loads(C.string_at(out))['requires_system']
+                lib.apkg_client_text_free(out)
+                self.assertEqual([(r['id'], r['state']) for r in now], [('b.library', 'missing')])
+                self.assertNotEqual(lib.apkg_client_requires_now(b'[', C.byref(out), None), 0)
             finally:
                 lib.apkg_test_system(None)
                 lib.apkg_close(c)

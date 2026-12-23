@@ -10,8 +10,10 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 from support import lib, ROOT
 import test_client as clients
+from test_author import author_fixture
 from test_sources import Sources, cli, confirmed, body
 
 NOT_FOUND = 5
@@ -58,6 +60,22 @@ class Details(unittest.TestCase):
             result = confirmed('source-install', s.root, 'client')
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(details(s.root, 'client')[1]['state'], 'current')
+
+    def test_search_says_what_the_offered_build_requires(self):
+        """Without looking it up; a build that requires nothing says nothing."""
+        def requiring(*args, **kw):
+            path = author_fixture(*args, **kw)
+            path.write_text(path.read_text() + 'requires_system = [{type="library",id="x.library",min_version=4}]\n')
+            return path
+        with tempfile.TemporaryDirectory() as d:
+            s = Sources(Path(d))
+            s.offer(s.main, 'plain', '1.0', b'plain')
+            with mock.patch('test_sources.author_fixture', requiring):
+                s.offer(s.extra, 'wanting', '1.0', b'wanting')
+            s.add_both(self)
+            found = {r['name']: r for r in json.loads(cli('source-search', s.root, '', '--json').stdout.splitlines()[0])['results']}
+            self.assertNotIn('requires_system', found['plain'])
+            self.assertEqual(found['wanting']['requires_system'], [dict(id='x.library', min_version='4', type='library')])
 
     def test_what_the_chosen_build_and_an_installed_one_need(self):
         with tempfile.TemporaryDirectory() as d:

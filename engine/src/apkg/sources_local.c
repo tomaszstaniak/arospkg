@@ -904,6 +904,7 @@ static void emit_group(ak_buf *b, int json, const ak_source *rows,
         field_json(b, h->row->presentation, "category");
         ak_buf_add(b, ",\"name\":");
         json_text(b, h->row->name.data, h->row->name.size);
+        ak_requires_json(b, h->row->descriptor.data, h->row->descriptor.size);
         ak_buf_add(b,
                    ",\"revision\":\"%" PRIu64 "\",\"source\":\"%s\","
                    "\"state\":\"%s\",\"summary\":",
