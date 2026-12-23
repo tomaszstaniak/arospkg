@@ -154,7 +154,8 @@ apkg_status ak_client_apply(int action, const char *root, const char *arg,
     if (action < APKG_CLIENT_REMOVE ||
         (action > APKG_CLIENT_RECOVER && action != APKG_CLIENT_ADOPT &&
          action != APKG_CLIENT_ADOPT_SET && action != APKG_CLIENT_POLICY &&
-         action != APKG_CLIENT_ROLLBACK_LAST) ||
+         action != APKG_CLIENT_ROLLBACK_LAST &&
+         action != APKG_CLIENT_ROLLBACK_PACKAGE) ||
         !arg || !confirm)
         return APKG_INVALID;
     if (action == APKG_CLIENT_ADOPT && (!pool || !*pool))
@@ -191,6 +192,8 @@ apkg_status ak_client_apply(int action, const char *root, const char *arg,
         code = apkg_plan_repair(c, snapshot, argument, &p, e);
     else if (action == APKG_CLIENT_ROLLBACK)
         code = apkg_plan_rollback(c, snapshot, argument, &p, e);
+    else if (action == APKG_CLIENT_ROLLBACK_PACKAGE)
+        code = apkg_plan_rollback_package(c, snapshot, argument, &p, e);
     else if (action == APKG_CLIENT_ROLLBACK_LAST) {
         if (!strcmp(arg, "-")) argument = (apkg_text){NULL, 0};
         code = apkg_plan_rollback_last(c, snapshot, argument, &p, e);
@@ -270,6 +273,8 @@ apkg_status ak_client_apply(int action, const char *root, const char *arg,
     else if (!code && (action == APKG_CLIENT_ROLLBACK ||
                        action == APKG_CLIENT_ROLLBACK_LAST))
         ak_legacy_icons_back(c->root);
+    if (!code)
+        ak_retention(c, p);
 done:
     if (dir)
         closedir(dir);
@@ -282,6 +287,20 @@ done:
     free(evidence);
     ak_json_free(&adoption_set);
     apkg_snapshot_free(snapshot);
+    apkg_close(c);
+    return code;
+}
+apkg_status apkg_client_rollback_version(const char *root, const char *name, char *version, size_t size) {
+    apkg_ctx *c = NULL;
+    apkg_snapshot *s = NULL;
+    if (!name || !version || !size)
+        return APKG_INVALID;
+    apkg_status code = open_root(root, APKG_READ, NULL, &c, NULL);
+    if (!code)
+        code = apkg_snapshot_read(c, &s, NULL);
+    if (!code)
+        code = apkg_rollback_version(c, s, (apkg_text){name, strlen(name)}, version, size);
+    apkg_snapshot_free(s);
     apkg_close(c);
     return code;
 }
@@ -373,7 +392,9 @@ apkg_status ak_changes_format(const apkg_plan *p, char **out) {
     ak_tohex(p->view.plan_digest.bytes, 32, digest);
     ak_buf_add(&b, "%s\nRoot folder: %s\nApproved plan: %s\n", action, p->root,
                digest);
-    if (p->view.kind == APKG_PLAN_ROLLBACK)
+    if (p->view.kind == APKG_PLAN_ROLLBACK && p->one)
+        ak_buf_add(&b, "Scope: this package only; what other packages did since then stays.\n");
+    else if (p->view.kind == APKG_PLAN_ROLLBACK)
         ak_buf_add(&b, "Scope: undo the whole retained package transaction; "
                        "all package changes listed below are included.\n");
     if (p->origins) {

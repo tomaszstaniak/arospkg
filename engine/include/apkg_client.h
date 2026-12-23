@@ -72,7 +72,8 @@ typedef enum {
     APKG_CLIENT_ADOPT_SET,
     APKG_CLIENT_POLICY, /* argument: a complete policy object file */
     APKG_CLIENT_ROLLBACK_LAST, /* argument: package name, or "-" for any */
-    APKG_CLIENT_SOURCE_INSTALL /* request form only; argument: package name */
+    APKG_CLIENT_SOURCE_INSTALL, /* request form only; argument: package name */
+    APKG_CLIENT_ROLLBACK_PACKAGE /* argument: package name; only this package */
 } apkg_client_action;
 /* ADOPT: argument=artifact, pool=evidence file. ADOPT_SET: argument=canonical
  * adoption-set manifest. Both use the same exact confirmation and journal. */
@@ -97,6 +98,10 @@ typedef struct {
     void *user;
     const apkg_observer *observer;
 } apkg_client_request;
+/* The version APKG_CLIENT_ROLLBACK_PACKAGE would return `name` to; NOT_FOUND
+ * when there is none. Reads the records only. */
+apkg_status apkg_client_rollback_version(const char *root, const char *name,
+                                         char *version, size_t size);
 apkg_status apkg_client_request_apply(const apkg_client_request *,
                                       apkg_result **, apkg_error **);
 /* Unattended install or upgrade of one named package from one channel, a

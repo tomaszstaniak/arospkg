@@ -667,6 +667,8 @@ static apkg_status install_named(apkg_ctx *c, const apkg_snapshot *s,
             code = apkg_plan_approve(c, p, &p->view.plan_digest, &a, e);
         if (!code)
             code = apkg_execute(c, p, a, observer, out, e);
+        if (!code)
+            ak_retention(c, p);
     }
     apkg_client_text_free(text);
     apkg_approval_free(a);

@@ -202,9 +202,10 @@ void apkg_classic_drawer_help(FILE *out) {
             "  repair ROOT --all --yes\n"
             "  rollback ROOT HISTORY\n"
             "  rollback-last ROOT NAME|-\n"
+            "  rollback-package ROOT NAME\n"
             "  inspect ROOT\n"
             "  recover ROOT\n"
-            "  prune ROOT\n"
+            "  prune ROOT [--all]\n"
             "  root-export ROOT HOME STATE\n"
             "  flush PATH\n"
             "\n"
@@ -514,6 +515,10 @@ static int apkg_main(int argc, char **argv) {
         apkg_classic_usage();
         fflush(stdout);
         return 5;
+    }
+    if (argc < 3 && !strcmp(argv[1], "fetch")) {
+        fputs("apkg fetch: which address?\n", stderr);
+        return 1; /* its own codes: docs/fetch.md */
     }
     if (argc < 3) {
         /* The words and the return code of arospkg 0.8. */
@@ -1285,6 +1290,7 @@ static int apkg_main(int argc, char **argv) {
     if (!strcmp(argv[1], "remove") || !strcmp(argv[1], "repair") ||
         !strcmp(argv[1], "upgrade") || !strcmp(argv[1], "rollback") ||
         !strcmp(argv[1], "rollback-last") ||
+        !strcmp(argv[1], "rollback-package") ||
         !strcmp(argv[1], "resolve") || !strcmp(argv[1], "adopt") ||
         !strcmp(argv[1], "policy")) {
         if (argc < 4)
@@ -1322,6 +1328,7 @@ static int apkg_main(int argc, char **argv) {
             : !strcmp(argv[1], "upgrade")  ? APKG_CLIENT_UPGRADE
             : !strcmp(argv[1], "rollback") ? APKG_CLIENT_ROLLBACK
             : !strcmp(argv[1], "rollback-last") ? APKG_CLIENT_ROLLBACK_LAST
+            : !strcmp(argv[1], "rollback-package") ? APKG_CLIENT_ROLLBACK_PACKAGE
                                            : !strcmp(argv[1], "adopt") ? APKG_CLIENT_ADOPT
                                            : !strcmp(argv[1], "policy") ? APKG_CLIENT_POLICY
                                                                         : APKG_CLIENT_RESOLVE;
@@ -1366,11 +1373,13 @@ static int apkg_main(int argc, char **argv) {
     }
     if (!strcmp(argv[1], "prune")) {
         uint64_t files = 0, bytes = 0;
-        if (argc != 3) {
+        int all = argc == 4 && !strcmp(argv[3], "--all");
+        if (argc != 3 && !all) {
             code = APKG_INVALID;
             goto done;
         }
-        code = apkg_store_prune(c, &files, &bytes, &e);
+        code = all ? apkg_store_prune_all(c, &files, &bytes, &e)
+                   : apkg_store_prune(c, &files, &bytes, &e);
         if (!code)
             printf("pruned files=%llu bytes=%llu\n", (unsigned long long)files,
                    (unsigned long long)bytes);

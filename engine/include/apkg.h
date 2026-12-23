@@ -526,6 +526,16 @@ apkg_status apkg_plan_rollback(apkg_ctx *, const apkg_snapshot *,
  * remote access; ambiguous, damaged or unavailable history refuses. */
 apkg_status apkg_plan_rollback_last(apkg_ctx *, const apkg_snapshot *,
                                     apkg_text name, apkg_plan **, apkg_error **);
+/* One installed package back to the version it replaced last, whatever other
+ * packages did since then. NOT_FOUND when no upgrade of it is retained. The
+ * other packages stay, and one that needs the newer version refuses the plan.
+ * Rolling back again returns to the newer version. No remote access. */
+apkg_status apkg_plan_rollback_package(apkg_ctx *, const apkg_snapshot *,
+                                       apkg_text name, apkg_plan **, apkg_error **);
+/* The version apkg_plan_rollback_package would return to, from the records
+ * alone: no plan is made and no file of the package is read. */
+apkg_status apkg_rollback_version(apkg_ctx *, const apkg_snapshot *, apkg_text name,
+                                  char *version, size_t size);
 /* Pool order is a caller priority, never an implicit version ordering.
  * Installed suitable providers are preferred. No fetching/trust expansion. */
 apkg_status apkg_plan_resolve(apkg_ctx *, const apkg_snapshot *,
@@ -602,13 +612,16 @@ apkg_status apkg_execute(apkg_ctx *, const apkg_plan *, apkg_approval *,
 /* Remove from the context's store every object that no installed descriptor
  * of the committed state references, every fetched archive and every
  * unfinished transfer file. What repair of the installed versions needs
- * stays; bytes kept only for the rollback of an earlier bundle transaction
- * go, and that rollback then refuses. WRITE mode and a READY root: a pending
+ * stays, and so does what apkg_plan_rollback_package and the rollback of the
+ * latest change need; earlier history goes. WRITE mode and a READY root: a pending
  * transaction is never pruned under. Only regular files of the two store
  * directories with the names the engine gives them are touched. Counters may
  * be NULL. apkg_execute does this itself after committing a system package. */
 apkg_status apkg_store_prune(apkg_ctx *, uint64_t *files_removed,
                              uint64_t *bytes_removed, apkg_error **);
+/* The same, and nothing can be rolled back after it. */
+apkg_status apkg_store_prune_all(apkg_ctx *, uint64_t *files_removed,
+                                 uint64_t *bytes_removed, apkg_error **);
 /* Explicit recovery only; does not install new packages or expand authority. */
 apkg_status apkg_recover(apkg_ctx *, const apkg_observer *, apkg_result **,
                          apkg_error **);

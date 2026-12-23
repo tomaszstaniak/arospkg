@@ -596,7 +596,9 @@ apkg_status ak_plan_state(apkg_ctx *c, const apkg_snapshot *s,
         if (code == APKG_DEPENDENCY) {
             char who[256], what[256];
             ak_relations_unmet(packages, n, who, what);
-            if (*who && kind == APKG_PLAN_REMOVE)
+            if (*who && kind == APKG_PLAN_ROLLBACK && focus && strcmp(who, focus))
+                code = ak_fail(e, code, "another installed package needs the newer version", who);
+            else if (*who && kind == APKG_PLAN_REMOVE)
                 code = ak_fail(e, code, "another installed package needs it", who);
             else if (*who)
                 code = ak_fail(e, code, "a package it needs is not installed", what);

@@ -1037,8 +1037,8 @@ apkg_status apkg_recover(apkg_ctx *c, const apkg_observer *o, apkg_result **out,
     lock_drop(&lock);
     return code;
 }
-apkg_status apkg_store_prune(apkg_ctx *c, uint64_t *files, uint64_t *bytes,
-                             apkg_error **e) {
+static apkg_status prune(apkg_ctx *c, int flags, uint64_t *files, uint64_t *bytes,
+                         apkg_error **e) {
     mutation_lock lock;
     apkg_status code;
     int l;
@@ -1057,7 +1057,7 @@ apkg_status apkg_store_prune(apkg_ctx *c, uint64_t *files, uint64_t *bytes,
     l = lock_take(c, &lock);
     if (l)
         return lock_refusal(c, l, e);
-    code = ak_store_prune(c, files, bytes);
+    code = ak_store_prune(c, flags, files, bytes);
     if (!code) {
         uint64_t drafts = 0;
         if (ak_layout_drafts_prune(c->root, &drafts))
@@ -1072,6 +1072,18 @@ apkg_status apkg_store_prune(apkg_ctx *c, uint64_t *files, uint64_t *bytes,
                     : "the store could not be pruned",
                 c->root);
     return code;
+}
+apkg_status apkg_store_prune(apkg_ctx *c, uint64_t *files, uint64_t *bytes,
+                             apkg_error **e) {
+    return prune(c, 0, files, bytes, e);
+}
+apkg_status apkg_store_prune_all(apkg_ctx *c, uint64_t *files, uint64_t *bytes,
+                                 apkg_error **e) {
+    return prune(c, AK_PRUNE_HISTORY, files, bytes, e);
+}
+void ak_retention(apkg_ctx *c, const apkg_plan *p) {
+    if (p->changes && !p->system)
+        (void)prune(c, AK_PRUNE_KEEP_ARCHIVES, NULL, NULL, NULL);
 }
 /* root-export ROOT HOME STATE (export.c) under the root's mutation lock, so
  * that the state, the sources and the objects are of one generation. */

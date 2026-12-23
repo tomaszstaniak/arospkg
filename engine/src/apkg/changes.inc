@@ -317,7 +317,7 @@ static apkg_status recover_changes_locked(apkg_ctx *c, apkg_result *r,
      * rolled back either: the store keeps only what the installed versions
      * list. A failure here leaves a larger store, nothing else. */
     if (decision && ak_member(plan, b, "system") >= 0)
-        (void)ak_store_prune(c, NULL, NULL);
+        (void)ak_store_prune(c, 0, NULL, NULL);
 done:
     free(old);
     free(next);

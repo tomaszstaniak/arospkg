@@ -109,43 +109,47 @@ static apkg_status keep_add(digests *keep, const char *sha, size_t max) {
     strcpy(keep->names[keep->count++], sha);
     return APKG_OK;
 }
-/* Every content digest an installed descriptor of the committed state lists. */
-static apkg_status keep_build(apkg_ctx *c, const apkg_snapshot *s,
-                              digests *keep) {
-    ak_json j = {0};
-    int parsed = ak_json_parse(s->raw, s->view.source_record.size, &j), rows;
+/* Every content digest one installed entry lists. */
+static apkg_status keep_entry(const ak_json *j, int entry, digests *keep, size_t max) {
+    int files = ak_member(j, ak_member(j, ak_member(j, entry, "descriptor"), "body"), "files");
     apkg_status code = APKG_OK;
+    if (files < 0)
+        return APKG_INVALID;
+    for (size_t f = (size_t)files + 1; f < j->tokens[files].next && !code;
+         f = j->tokens[f].next) {
+        char sha[65];
+        if (!ak_equal(j, ak_member(j, (int)f, "type"), "file"))
+            continue;
+        if (ak_string(j, ak_member(j, (int)f, "sha256"), sha, sizeof sha))
+            code = APKG_INVALID;
+        else
+            code = keep_add(keep, sha, max);
+    }
+    return code;
+}
+typedef struct {
+    digests *keep;
+    size_t max;
+} keeping;
+/* The files of a root state's installed packages, or of one entry. */
+static apkg_status keep_text(void *user, const char *text) {
+    keeping *k = user;
+    ak_json j = {0};
+    apkg_status code = APKG_OK;
+    int parsed = ak_json_parse(text, strlen(text), &j);
     if (parsed)
         return parsed == -2 ? APKG_NOMEM : APKG_INVALID;
-    rows = ak_member(&j, ak_member(&j, 0, "body"), "installed");
-    if (rows < 0) {
-        ak_json_free(&j);
-        return APKG_INVALID;
-    }
-    for (size_t r = (size_t)rows + 1; r < j.tokens[rows].next && !code;
-         r = j.tokens[r].next) {
-        int files = ak_member(
-            &j,
-            ak_member(&j, ak_member(&j, (int)r, "descriptor"), "body"),
-            "files");
-        if (files < 0) {
+    if (ak_member(&j, 0, "descriptor") >= 0)
+        code = keep_entry(&j, 0, k->keep, k->max);
+    else {
+        int rows = ak_member(&j, ak_member(&j, 0, "body"), "installed");
+        if (rows < 0)
             code = APKG_INVALID;
-            break;
-        }
-        for (size_t f = (size_t)files + 1; f < j.tokens[files].next && !code;
-             f = j.tokens[f].next) {
-            char sha[65];
-            if (!ak_equal(&j, ak_member(&j, (int)f, "type"), "file"))
-                continue;
-            if (ak_string(&j, ak_member(&j, (int)f, "sha256"), sha, sizeof sha))
-                code = APKG_INVALID;
-            else
-                code = keep_add(keep, sha, c->memory_max);
-        }
+        else
+            for (size_t r = (size_t)rows + 1; r < j.tokens[rows].next && !code; r = j.tokens[r].next)
+                code = keep_entry(&j, (int)r, k->keep, k->max);
     }
     ak_json_free(&j);
-    if (!code && keep->count)
-        qsort(keep->names, keep->count, 65, digest_compare);
     return code;
 }
 /* Names are collected before anything is removed: a DOS directory scan does
@@ -218,7 +222,7 @@ static apkg_status prune_directory(apkg_ctx *c, const char *kind,
     return code;
 }
 /* Caller holds the mutation lock. */
-apkg_status ak_store_prune(apkg_ctx *c, uint64_t *files, uint64_t *bytes) {
+apkg_status ak_store_prune(apkg_ctx *c, int flags, uint64_t *files, uint64_t *bytes) {
     apkg_snapshot *s = NULL;
     digests keep = {0};
     apkg_status code = ak_snapshot(c, &s, NULL);
@@ -234,11 +238,18 @@ apkg_status ak_store_prune(apkg_ctx *c, uint64_t *files, uint64_t *bytes) {
                                                   : APKG_POLICY;
     if (!code)
         code = ak_store_claim(c);
+    keeping k = {&keep, c->memory_max};
     if (!code)
-        code = keep_build(c, s, &keep);
+        code = keep_text(&k, s->raw);
+    /* The history first: a cut between the two leaves objects without a
+     * use, never a way back without its files. */
+    if (!code)
+        code = ak_history_prune(c, s, (flags & AK_PRUNE_HISTORY) != 0, keep_text, &k);
+    if (!code && keep.count)
+        qsort(keep.names, keep.count, 65, digest_compare);
     if (!code)
         code = prune_directory(c, "objects", &keep, files, bytes);
-    if (!code)
+    if (!code && !(flags & AK_PRUNE_KEEP_ARCHIVES))
         code = prune_directory(c, "archives", &keep, files, bytes);
     free(keep.names);
     apkg_snapshot_free(s);

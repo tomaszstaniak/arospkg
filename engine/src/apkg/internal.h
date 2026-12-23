@@ -350,7 +350,20 @@ int ak_layout_drafts_prune(const char *root, uint64_t *count);
 apkg_status ak_layout_fork(ak_layout *);
 apkg_status ak_store_claim(apkg_ctx *);
 apkg_status ak_store_check(const char *store, const char *root);
-apkg_status ak_store_prune(apkg_ctx *, uint64_t *, uint64_t *);
+/* What a prune removes besides what nothing needs. */
+enum {
+    AK_PRUNE_HISTORY = 1, /* the return points too: no rollback after it */
+    AK_PRUNE_KEEP_ARCHIVES = 2
+};
+apkg_status ak_store_prune(apkg_ctx *, int flags, uint64_t *, uint64_t *);
+/* `text` is an installed entry or a whole root state whose files stay. */
+typedef apkg_status (*ak_history_keep_fn)(void *user, const char *text);
+/* The retained history down to the return points (history.c). The caller
+ * holds the mutation lock and the root is READY. */
+apkg_status ak_history_prune(apkg_ctx *, const apkg_snapshot *, int everything, ak_history_keep_fn, void *user);
+/* After a committed change of applications: history and objects nothing can
+ * go back to are removed. Failing leaves a larger store, nothing else. */
+void ak_retention(apkg_ctx *, const apkg_plan *);
 int ak_system_path_reserved(const char *);
 int ak_policy_system(const ak_json *, const char *, const char *);
 int ak_policy_permission(const ak_json *, const char *);
@@ -575,6 +588,7 @@ struct apkg_plan {
     apkg_digest before, source_selection;
     int has_selection;
     int absent;
+    int one; /* a rollback of one package (history.c), for its presentation */
     char *changes, *before_state, *origins;
     char *requirements; /* system requirement observations, or NULL */
     char *system;       /* per-file system placement records, or NULL */

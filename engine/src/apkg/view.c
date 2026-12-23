@@ -1048,7 +1048,7 @@ pkg_status pkg_rollback(pkg_ctx *c, const char *id, pkg_stop stop, pkg_err *e) {
     (void)stop;
     if (V(c)->day.legacy && !pkg_can_rollback(c, id, why, sizeof why))
         return pkg_fail(e, PKG_E_NOT_FOUND, "nothing to roll back to", why, id);
-    return change(c, NULL, id, APKG_CLIENT_ROLLBACK_LAST, NULL, e);
+    return change(c, NULL, id, APKG_CLIENT_ROLLBACK_PACKAGE, NULL, e);
 }
 int pkg_can_rollback(pkg_ctx *c, const char *id, char *why, size_t n) {
     if (!recorded(c, id, NULL)) {
@@ -1064,30 +1064,12 @@ int pkg_can_rollback(pkg_ctx *c, const char *id, char *why, size_t n) {
         }
         return 1;
     }
-    asking *a = calloc(1, sizeof *a);
-    apkg_result *r = NULL;
-    apkg_error *err = NULL;
-    if (!a) {
-        snprintf(why, n, "out of memory");
-        return 0;
-    }
-    a->c = c;
-    a->id = id;
-    a->dry = 1;
-    apkg_status code = engine(a, APKG_CLIENT_ROLLBACK_LAST, &r, &err);
-    int can = code == APKG_CANCELLED && a->asked;
-    if (!can) {
-        const apkg_error_view *v = err ? apkg_error_get(err) : NULL;
-        if (v && v->message.size)
-            snprintf(why, n, "%.*s", (int)v->message.size, v->message.data);
-        else
-            snprintf(why, n, "no earlier version of this package is recorded");
-    }
-    apkg_error_free(err);
-    apkg_result_free(r);
-    free(a->text);
-    free(a);
-    return can;
+    char version[256];
+    apkg_status code = apkg_client_rollback_version(c->root, id, version, sizeof version);
+    if (code)
+        snprintf(why, n, code == APKG_NOT_FOUND ? "no upgrade of this package is recorded, or its record is gone"
+                                                : "the history of this drawer cannot be read");
+    return code == APKG_OK;
 }
 
 /* ---- the files ----------------------------------------------------------------- */
@@ -1410,7 +1392,7 @@ pkg_status pkg_dry_run(pkg_ctx *c, const char *index_path, const char *op, const
             rep_add(&r, pkg_can_rollback(c, id, why, sizeof why) ? "roll back %s: possible after the import (apkg import)\n"
                                                                  : "roll back %s: not possible -- %s\n", id, why);
         else
-            st = engine_plan(c, id, APKG_CLIENT_ROLLBACK_LAST, "roll back", have, &r, e);
+            st = engine_plan(c, id, APKG_CLIENT_ROLLBACK_PACKAGE, "roll back", have, &r, e);
     }
     free(d);
     if (st != PKG_OK) {
