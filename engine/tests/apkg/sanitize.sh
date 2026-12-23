@@ -8,6 +8,8 @@ export ASAN_OPTIONS=${ASAN_OPTIONS:-halt_on_error=1}
 export UBSAN_OPTIONS=${UBSAN_OPTIONS:-halt_on_error=1}
 sources=$(make -s print-apkg-sources)
 rexx_sources=$(make -s print-pm-rexx-sources)
+cli=$(make -s print-apkg-cli-sources)
+unpack=$(make -s print-apkg-unpack-sources)
 everyday=$(make -s print-pm-everyday-sources)
 mkdir -p build/common-sanitized
 set -- -DPKG_FS_LOCAL_ONLY -std=c99 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Iinclude -Isrc/apkg
@@ -15,7 +17,7 @@ set -- -DPKG_FS_LOCAL_ONLY -std=c99 -O1 -g -fsanitize=address,undefined -fno-omi
 # shellcheck disable=SC2086
 "$CC" "$@" tests/apkg/test_memory.c $sources -o build/common-sanitized/memory
 # shellcheck disable=SC2086
-"$CC" "$@" src/apkg/main.c $sources -o build/common-sanitized/apkg-core
+"$CC" "$@" -DAPKG_UNPACK -Icomponents/arospkg/tests/presentation-stubs src/apkg/main.c $cli src/apkg/host_shell.c $unpack $sources -lz -o build/common-sanitized/apkg-core
 # shellcheck disable=SC2086
 "$CC" "$@" -DAPKG_FUSION -Itests/pm_stubs -Icomponents/arospkg/src/pkgmanager tests/apkg/test_pm_worker.c components/arospkg/src/pkgmanager/common_worker.c components/arospkg/src/pkgmanager/common_browser.c components/arospkg/src/pkgmanager/pm_plan.c $everyday $sources -o build/common-sanitized/pm-worker
 # shellcheck disable=SC2086
@@ -32,4 +34,4 @@ set -- -DPKG_FS_LOCAL_ONLY -std=c99 -O1 -g -fsanitize=address,undefined -fno-omi
 ./build/common-sanitized/dispatch
 ./build/common-sanitized/rexx
 ./build/common-sanitized/memory
-APKG_PREPARATION_MEMORY="$PWD/build/common-sanitized/preparation-memory" APKG_CHANNEL_MEMORY="$PWD/build/common-sanitized/channel-memory" APKG_CLI="$PWD/build/common-sanitized/apkg-core" APKG_PM_WORKER="$PWD/build/common-sanitized/pm-worker" PYTHONPATH=tests/apkg python3 -m unittest test_push_auth test_client test_attributes.Attributes.test_actual_cli_and_worker_install_identical_metadata test_source test_author test_bundle test_presentation test_news test_recent test_rollback_last test_channel test_file_channel test_http_channel test_channel_plan test_channel_heads test_preparation test_channel_clients test_browser test_installed_browser test_library_browser test_inspection test_updates test_summary test_source_config test_attestation test_channel_attestation test_qualification_memory test_adopt.AdoptionClients test_migration.MigrationCopies test_self_update test_policy test_sources test_system test_migration.MigrationSystem test_alpha test_review_regressions test_rexx_catalogue test_requirements_query test_verify test_legacy_cli test_replace_aside test_system_packages.SystemClients test_system_packages.SystemStore test_system_packages.SystemMirror -v
+APKG_PREPARATION_MEMORY="$PWD/build/common-sanitized/preparation-memory" APKG_CHANNEL_MEMORY="$PWD/build/common-sanitized/channel-memory" APKG_CLI="$PWD/build/common-sanitized/apkg-core" APKG_PM_WORKER="$PWD/build/common-sanitized/pm-worker" PYTHONPATH=tests/apkg python3 -m unittest test_push_auth test_client test_attributes.Attributes.test_actual_cli_and_worker_install_identical_metadata test_source test_author test_bundle test_presentation test_news test_recent test_rollback_last test_channel test_file_channel test_http_channel test_channel_plan test_channel_heads test_preparation test_channel_clients test_browser test_installed_browser test_library_browser test_inspection test_updates test_summary test_source_config test_attestation test_channel_attestation test_qualification_memory test_adopt.AdoptionClients test_migration.MigrationCopies test_self_update test_policy test_sources test_system test_migration.MigrationSystem test_alpha test_review_regressions test_rexx_catalogue test_requirements_query test_verify test_legacy_cli test_replace_aside test_classic test_takeover test_places test_rollback_package test_names test_system_packages.SystemClients test_system_packages.SystemStore test_system_packages.SystemMirror

@@ -360,13 +360,15 @@ class Takeover(unittest.TestCase):
         while True:
             run = subprocess.Popen([str(clients.CLI), 'migrate', 'takeover', str(self.root), '--target', TARGET_V11],
                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-            time.sleep(delay)
-            if run.poll() is None:
+            killed = False
+            try:
+                err = run.communicate(timeout=delay)[1]
+            except subprocess.TimeoutExpired:
                 run.kill()
-                kills += 1
-            err = run.communicate()[1]
+                kills, killed = kills + 1, True
+                err = run.communicate()[1]
             self.assertEqual(self.programs(), before)
-            if run.returncode >= 0:
+            if not killed:
                 self.assertEqual(run.returncode, 0, err)
                 break
             delay *= 1.15

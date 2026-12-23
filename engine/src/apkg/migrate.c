@@ -2770,7 +2770,7 @@ static int tk_registered(const char *root, const char *name) {
 static apkg_status tk_rows(mg *m, const char *root, const char *target,
                            const char *registry, ak_buf *rows, size_t *count,
                            ak_buf *report) {
-    char path[AK_PATH], **names = NULL;
+    char path[AK_PATH], **names = NULL, **good;
     size_t n = 0, kept = 0;
     apkg_status code;
     *count = 0;
@@ -2781,6 +2781,11 @@ static apkg_status tk_rows(mg *m, const char *root, const char *target,
         return APKG_OK; /* the old client never installed anything */
     if (code)
         return refuse(m, code, "cannot list the old registry", path);
+    /* The names stay until the end: each package is checked against all. */
+    if (!(good = malloc((n + 1) * sizeof *good))) {
+        names_free(names, n);
+        return refuse(m, APKG_NOMEM, "out of memory", root);
+    }
     for (size_t i = 0; i < n && !code; i++) {
         ak_buf one = {0};
         char *tree = NULL, name[AK_PATH];
@@ -2788,17 +2793,13 @@ static apkg_status tk_rows(mg *m, const char *root, const char *target,
         size_t length = strlen(names[i]);
         one.max = AK_MAX;
         if (length < 6 || strcmp(names[i] + length - 5, ".json") ||
-            length - 5 >= sizeof name) {
-            free(names[i]);
+            length - 5 >= sizeof name)
             continue;
-        }
         snprintf(name, sizeof name, "%.*s", (int)(length - 5), names[i]);
         /* The package manager is not one of its own applications any more:
          * its drawer stays, and it updates itself. */
-        if (!strcmp(name, "arospkg")) {
-            free(names[i]);
+        if (!strcmp(name, "arospkg"))
             continue;
-        }
         m->code = 0;
         *m->why = 0;
         apkg_status can = register_row(m, root, target, registry, 1, names[i],
@@ -2817,14 +2818,10 @@ static apkg_status tk_rows(mg *m, const char *root, const char *target,
         }
         if (can == APKG_NOMEM)
             code = can;
-        if (can) {
+        if (can)
             ak_buf_add(report, "left %s %s\n", name, m->why);
-            free(names[i]);
-        } else
-            names[kept++] = names[i];
-        if (code)
-            for (size_t k = i + 1; k < n; k++)
-                free(names[k]);
+        else
+            good[kept++] = names[i];
     }
     m->code = 0;
     *m->why = 0;
@@ -2834,11 +2831,11 @@ static apkg_status tk_rows(mg *m, const char *root, const char *target,
     ak_buf_add(rows, "{\"body\":{\"packages\":[");
     /* Dependencies are recorded only between packages that are kept. */
     for (size_t i = 0; i < kept && !code; i++) {
-        code = register_row(m, root, target, registry, 1, names[i], names,
+        code = register_row(m, root, target, registry, 1, good[i], good,
                             kept, rows, NULL);
         if (!code)
-            ak_buf_add(report, "kept %.*s\n", (int)(strlen(names[i]) - 5),
-                       names[i]);
+            ak_buf_add(report, "kept %.*s\n", (int)(strlen(good[i]) - 5),
+                       good[i]);
     }
     ak_buf_add(rows, "]},\"format\":\"apkg-json-1\",\"requires\":[],"
                      "\"schema\":\"1\",\"type\":\"adoption-set\"}");
@@ -2846,7 +2843,8 @@ static apkg_status tk_rows(mg *m, const char *root, const char *target,
         code = refuse(m, rows->bad ? rows->bad : report->bad,
                       "the list of installed packages is too large", root);
     *count = kept;
-    names_free(names, kept);
+    free(good);
+    names_free(names, n);
     return code;
 }
 /* arospkg 0.8 put a drawer icon beside each application, ROOT/<name>.info.
