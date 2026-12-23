@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 typedef struct { const char *j; const js_tok *t; int n; } doc;
 
@@ -141,6 +142,15 @@ static void one(const doc *d, int e, pm_prec *r)
     text(d, e, "version", r->version, sizeof r->version);
     text(d, e, "arch", r->arch, sizeof r->arch);
     text(d, e, "abi", r->abi, sizeof r->abi);
+    text(d, e, "name", r->name, sizeof r->name);
+    if (!r->name[0]) {
+        /* As arospkg 0.8: the drawer in the archive is named after the
+           application ("iGame"), unless it is the archive's own name
+           ("igame-2.4-r1"). */
+        size_t k = strlen(r->id);
+        text(d, e, "subdir", r->name, sizeof r->name);
+        if (!strncasecmp(r->name, r->id, k) && r->name[k] && strchr("-_.", r->name[k])) r->name[0] = 0;
+    }
     text(d, e, "summary", r->summary, sizeof r->summary);
     text(d, e, "category", r->category, sizeof r->category);
     text(d, e, "license", r->license, sizeof r->license);

@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 static int starts(const char *line, size_t len, const char *word)
 {
@@ -320,10 +321,39 @@ static void pkg_line(buf *b, const pm_plan_pkg *k, const pm_plan_ctx *c)
     } else put(b, "%d file%s, %s\n", k->create, k->create == 1 ? "" : "s", w);
 }
 
+/* The one package a plan was asked for, when nothing else changes: the
+   heading has its name and what is done to it, so neither is said again. */
+static void only_line(buf *b, const pm_plan_pkg *k, const pm_plan_ctx *c)
+{
+    char w[32], r[32];
+    const char *iv = iv_of(c, k->name);
+    pm_size_text(k->write_bytes, w, sizeof w);
+    pm_size_text(k->remove_bytes, r, sizeof r);
+    if (!k->selected) {
+        if (iv) put(b, "\33bVersion:\33n %s\n", iv);
+        put(b, "\33bFiles:\33n %d to remove, %s freed\n", k->remove, r);
+        return;
+    }
+    put(b, "\33bVersion:\33n ");
+    if (iv && strcmp(iv, k->version)) put(b, "%s -> ", iv);
+    put(b, "%s", k->version);
+    if (k->revision) put(b, " (revision %llu)", k->revision);
+    put(b, "\n\33bFiles:\33n ");
+    if (iv) {
+        put(b, "%d new or changed", k->create + k->replace);
+        if (k->preserve) put(b, ", %d kept", k->preserve);
+        if (k->remove) put(b, ", %d removed", k->remove);
+    } else put(b, "%d", k->create);
+    put(b, ", %s to write", w);
+    if (k->remove_bytes) put(b, ", %s freed", r);
+    put(b, "\n");
+}
+
 size_t pm_plan_format(const pm_plan *p, const pm_plan_ctx *c, char *out, size_t n)
 {
     buf b;
     int i, changes = 0, updates = 0, unsigned_ = 0, unverified = 0, refused = 0;
+    const pm_plan_pkg *only = NULL;
     unsigned long long wr = 0, rm = 0;
     char size[32], publishers[300] = "";
     b.out = out; b.n = n; b.k = 0;
@@ -334,7 +364,7 @@ size_t pm_plan_format(const pm_plan *p, const pm_plan_ctx *c, char *out, size_t 
         const pm_plan_pkg *k = &p->v[i];
         if (k->refused[0]) { refused++; continue; }
         if (!k->changed) continue;
-        changes++;
+        only = changes++ ? NULL : k;
         wr += k->system ? k->system_bytes : k->write_bytes;
         rm += k->remove_bytes;
         if (k->selected && iv_of(c, k->name)) updates++;
@@ -343,7 +373,10 @@ size_t pm_plan_format(const pm_plan *p, const pm_plan_ctx *c, char *out, size_t 
             snprintf(publishers + strlen(publishers), sizeof publishers - strlen(publishers), "%s%s",
                      publishers[0] ? ", " : "", k->publisher);
     }
+    if (only && (only->system || refused || !c || !c->title || !c->requested || strcmp(c->requested, only->name)))
+        only = NULL;
     if (!changes) put(&b, "Nothing to change: %s\n", refused ? "no package can be updated now." : "everything is up to date.");
+    else if (only) only_line(&b, only, c);
     else {
         put(&b, "\33bWhat changes\33n\n");
         for (i = 0; i < p->n; i++) if (p->v[i].changed && !p->v[i].refused[0]) pkg_line(&b, &p->v[i], c);
@@ -354,7 +387,7 @@ size_t pm_plan_format(const pm_plan *p, const pm_plan_ctx *c, char *out, size_t 
         for (i = 0; i < p->n; i++) if (p->v[i].refused[0]) put(&b, "  %s: %s\n", p->v[i].name, p->v[i].refused);
     }
     if (changes) {
-        put(&b, "\n");
+        if (!only) put(&b, "\n");
         if (p->nchannels) {
             put(&b, "\33bFrom:\33n ");
             for (i = 0; i < p->nchannels; i++) {
@@ -367,10 +400,13 @@ size_t pm_plan_format(const pm_plan *p, const pm_plan_ctx *c, char *out, size_t 
         put(&b, "\33bSignatures:\33n %s\n", unverified ? "NOT all verified (see Technical details)"
                                         : unsigned_ ? "some packages are unsigned (imported from arospkg 0.8)"
                                                     : "verified for every package");
-        pm_size_text(wr, size, sizeof size);
-        put(&b, "\33bDisk:\33n %s to write", size);
-        if (rm) { pm_size_text(rm, size, sizeof size); put(&b, ", %s freed", size); }
-        put(&b, "\n");
+        if (!only) {
+            /* What the lines above come to. */
+            pm_size_text(wr, size, sizeof size);
+            put(&b, "\33bDisk:\33n %s to write", size);
+            if (rm) { pm_size_text(rm, size, sizeof size); put(&b, ", %s freed", size); }
+            put(&b, "\n");
+        }
         if (p->nreq) {
             if (!p->req_missing)
                 put(&b, "\33bThis system:\33n meets the requirements\n");
@@ -387,6 +423,14 @@ size_t pm_plan_format(const pm_plan *p, const pm_plan_ctx *c, char *out, size_t 
         else if (updates) put(&b, "\nClose the programs being updated first.\n");
     }
     return b.k;
+}
+
+void pm_recover_command(const char *root, char *out, size_t n)
+{
+    /* The same command apkg doctor itself gives. */
+    if (!root || !root[0] || !strcasecmp(root, "SYS:Packages")) snprintf(out, n, "apkg doctor --retry");
+    else if (strchr(root, ' ')) snprintf(out, n, "apkg doctor --retry --root \"%s\"", root);
+    else snprintf(out, n, "apkg doctor --retry --root %s", root);
 }
 
 int pm_progress_text(int phase, const char *unit, const char *subject, unsigned long long done,
@@ -430,6 +474,8 @@ pm_restart pm_explain(int status, const char *message, const char *subject, cons
     const char *m = message ? message : "";
     pm_restart r = PM_RESTART_NONE;
     const char *t;
+    char again[600];
+    pm_recover_command(root, again, sizeof again);
     if (m[0] && subject && subject[0]) snprintf(what, whatn, "%s: %s", m, subject);
     else if (m[0]) snprintf(what, whatn, "%s", m);
     else snprintf(what, whatn, "refused (status %d)", status);
@@ -445,7 +491,7 @@ pm_restart pm_explain(int status, const char *message, const char *subject, cons
         if (has(m, "could not finish")) {
             r = PM_RESTART_RECOVER;
             snprintf(todo, todon, "A file was in use, so the operation was interrupted. Close the program "
-                     "that uses the file, or restart AROS. Then, in a Shell, run: apkg recover %s", root ? root : "SYS:Packages");
+                     "that uses the file, or restart AROS. Then, in a Shell, run: %s", again);
             return r;
         }
         r = PM_RESTART_CLOSE;
@@ -453,8 +499,8 @@ pm_restart pm_explain(int status, const char *message, const char *subject, cons
             "be using it: restart AROS, then try again. Nothing was changed.";
         break;
     case APKG_RECOVERY_REQUIRED:
-        snprintf(todo, todon, "An earlier operation was interrupted. In a Shell, run: apkg recover %s\nIf it "
-                 "reports that a file is in use, restart AROS first.", root ? root : "SYS:Packages");
+        snprintf(todo, todon, "An earlier operation was interrupted. In a Shell, run: %s\nIf it "
+                 "reports that a file is in use, restart AROS first.", again);
         return PM_RESTART_RECOVER;
     case APKG_POLICY:
         if (has(m, "system package")) {

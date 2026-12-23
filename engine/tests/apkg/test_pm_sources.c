@@ -195,6 +195,91 @@ static void test_restart_and_details(void)
     assert(pm_details_parse(NULL, &d) == -1);
 }
 
+/* What each row offers, its name and its version: arospkg 0.8 showed the
+   name people know, started an installed program from the list, and said
+   why not where it could not. */
+static void test_rows(void)
+{
+    pm_apps a;
+    char v[240];
+    int i;
+    const char *json =
+        "{\"results\":["
+        "{\"name\":\"igame\",\"version\":\"2.4\",\"revision\":4,\"source\":\"main\",\"authority\":\"t\","
+        "\"archive_bytes\":\"812345\",\"category\":\"game/launcher\",\"target\":\"x86_64-aros-v11-native\","
+        "\"state\":\"current\",\"also\":[],\"summary\":\"Game launcher\"},"
+        "{\"name\":\"zlib-dev\",\"version\":\"1.3\",\"revision\":1,\"source\":\"main\",\"authority\":\"t\","
+        "\"state\":\"install\",\"also\":[],\"summary\":\"\"}],\"sources\":[]}";
+    const char *installed = "igame\t2.4\t\t\nfonts\t1\t\t\nbad\t1\t\t\naros-base\t2\t\t\nquiet\t1\t\t\n";
+    const char *start = "igame\tready\tiGame\tiGame/iGame\t\n"
+        "fonts\tnone\t\t\tit has no program to start\n"
+        "bad\tbroken\t\t\tits application.json cannot be read\n"
+        "aros-base\tnone\t\t\tit is part of the system\n"
+        "zlib-dev\tready\tNot installed\t\t\n"
+        "nobody\tready\t\t\t\n";
+    assert(pm_apps_build(json, installed, &a) == 0 && a.n == 6);
+    for (i = 0; i < a.n; i++) if (!strcmp(a.v[i].name, "aros-base")) strcpy(a.v[i].state, "system");
+    pm_start_apply(&a, start);
+    for (i = 0; i < a.n; i++) {
+        const pm_app *r = &a.v[i];
+        if (!strcmp(r->name, "igame")) {
+            assert(!strcmp(pm_app_title(r), "iGame") && !strcmp(r->program, "iGame/iGame"));
+            assert(pm_row_does(r) == PM_ROW_RUN && !strcmp(pm_row_label(r), "Run"));
+            assert(r->archive_bytes == 812345 && !strcmp(r->target, "x86_64-aros-v11-native"));
+            assert(pm_app_matches(r, "iGame") && pm_app_matches(r, "launcher") && pm_app_matches(r, "GAME/"));
+        } else if (!strcmp(r->name, "fonts") || !strcmp(r->name, "bad")) {
+            assert(pm_row_does(r) == PM_ROW_OPEN && !strcmp(pm_row_label(r), "Open folder") && r->why[0]);
+            assert(!strcmp(pm_app_title(r), r->name));
+        } else if (!strcmp(r->name, "aros-base") || !strcmp(r->name, "quiet"))
+            assert(pm_row_does(r) == PM_ROW_PAGE && !strcmp(pm_row_label(r), "Installed"));
+        else {
+            /* Not installed: nothing to start, whatever the lines say. */
+            assert(pm_row_does(r) == PM_ROW_INSTALL && !strcmp(pm_row_label(r), "Install") && !r->title[0]);
+        }
+    }
+    /* Titles order the list. */
+    for (i = 0; i < a.n; i++) if (!strcmp(a.v[i].name, "aros-base")) strcpy(a.v[i].title, "ZZ System");
+    pm_apps_sort(&a);
+    assert(!strcmp(a.v[a.n - 1].name, "aros-base"));
+    /* The source is worth a column only when there is a choice. */
+    assert(!pm_apps_show_source(&a, 1) && pm_apps_show_source(&a, 2));
+    strcpy(a.v[0].also, "local=1");
+    assert(pm_apps_show_source(&a, 1));
+    pm_apps_free(&a);
+    assert(pm_apps_build(search_json, "Zeta\t1.0\t\t\n", &a) == 0);
+    pm_app_version(&a.v[a.n - 1], v, sizeof v);
+    assert(!strcmp(v, "1.0 -> 2.0") && pm_row_does(&a.v[a.n - 1]) == PM_ROW_UPDATE);
+    pm_app_version(&a.v[0], v, sizeof v);
+    assert(!strcmp(v, "1.0"));
+    pm_apps_free(&a);
+}
+
+static void test_needs(void)
+{
+    static const char *needs =
+        "{\"conflicts\":[{\"min_version\":null,\"name\":\"oldtool\"}],"
+        "\"depends\":[{\"min_version\":\"1.2\",\"name\":\"base\"},{\"min_version\":null,\"name\":\"fonts\"}],"
+        "\"recommends\":[],\"replaces\":[],"
+        "\"requires_system\":[{\"detail\":\"version 5 found\",\"id\":\"crt.library\",\"min_version\":\"2\",\"state\":\"satisfied\",\"type\":\"library\"},"
+        "{\"detail\":\"not found\",\"id\":\"muimaster.library\",\"min_version\":\"0\",\"state\":\"missing\",\"type\":\"library\"}]}";
+    char json[1600];
+    pm_needs n;
+    pm_details d;
+    assert(!strcmp(pm_needs_word(&(pm_needs){0}), ""));
+    assert(pm_needs_parse(needs, &n) == 0 && n.known);
+    assert(!strcmp(n.depends, "base 1.2 or later, fonts") && !strcmp(n.conflicts, "oldtool") && !n.recommends[0]);
+    assert(!strcmp(n.system, "crt.library 2: satisfied (version 5 found)\nmuimaster.library: missing (not found)"));
+    assert(n.missing == 1 && n.satisfied == 1 && !strcmp(n.missing_text, "muimaster.library"));
+    assert(!strcmp(pm_needs_word(&n), "missing"));
+    assert(pm_needs_parse("{\"requires_system\":[]}", &n) == 0 && !strcmp(pm_needs_word(&n), "none"));
+    assert(pm_needs_parse("{}", &n) == -1 && !n.known);
+    assert(pm_needs_parse(NULL, &n) == -1);
+    /* In the details answer the chosen offer carries them. */
+    snprintf(json, sizeof json, "{\"name\":\"x\",\"offers\":[{\"source\":\"a\",\"version\":\"1\",\"chosen\":false,\"needs\":null},"
+             "{\"source\":\"b\",\"version\":\"2\",\"chosen\":true,\"needs\":%s}],\"state\":\"install\"}", needs);
+    assert(pm_details_parse(json, &d) == 0 && d.n == 2 && d.needs.known && d.needs.missing == 1);
+}
+
 int main(void)
 {
     test_parse();
@@ -203,6 +288,8 @@ int main(void)
     test_system();
     test_catalogue();
     test_restart_and_details();
+    test_rows();
+    test_needs();
     puts("pm_sources: OK");
     return 0;
 }
