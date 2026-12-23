@@ -514,7 +514,8 @@ apkg_status ak_upstream_fetch(apkg_ctx *ctx, const char *endpoint, int remote,
     code = APKG_OK;
     why = NULL;
 done:
-    if (code && why && e && !*e)
+    /* Stopped by the user: that is not a fault of the download. */
+    if (code && code != APKG_CANCELLED && why && e && !*e)
         ak_fail(e, code, why, *detail ? detail : endpoint);
 quiet:
     if (fd >= 0)
