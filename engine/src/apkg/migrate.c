@@ -1763,11 +1763,12 @@ static apkg_status register_row(mg *m, const char *root, const char *target,
     for (size_t i = 0, rows_in = 0; i < npaths; i++) {
         struct stat st;
         char full[AK_PATH];
+        /* Every file names the drawers above it: each is looked at once. */
+        if (i && !strcmp(paths[i].path, paths[i - 1].path))
+            continue;
         int folder = !*paths[i].sha,
             there = !ak_path(full, drawer, paths[i].path) && !lstat(full, &st);
         unsigned mode = folder ? 0755 : 0644;
-        if (i && !strcmp(paths[i].path, paths[i - 1].path))
-            continue;
         if (there && (folder ? S_ISDIR(st.st_mode) : S_ISREG(st.st_mode)))
             mode = (unsigned)(st.st_mode & 0777) | (folder ? 0500 : 0400);
         ak_buf_add(&d, "%s{", rows_in++ ? "," : "");

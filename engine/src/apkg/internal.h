@@ -77,6 +77,9 @@ apkg_status ak_attributes_format(const ak_json *, int, ak_buf *);
 apkg_status ak_attributes_normalize(const char *, uint64_t, char **);
 int ak_attributes_valid(const ak_json *, int, uint64_t);
 apkg_status ak_attributes_read(const char *, uint64_t, char **);
+/* The same where the caller knows whether the volume is a plain one (1) or
+ * not (0): asking costs a second look at every file. */
+apkg_status ak_attributes_read_on(int plain, const char *, uint64_t, char **);
 apkg_status ak_attributes_write(const char *, const char *, uint64_t);
 int ak_attributes_equal(const ak_json *, int, const ak_json *, int);
 apkg_status ak_attributes_merge(const ak_json *, int, const ak_json *, int,

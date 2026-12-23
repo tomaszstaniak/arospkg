@@ -186,6 +186,11 @@ apkg_status ak_attributes_normalize(const char *raw, uint64_t mode,
     return APKG_OK;
 }
 apkg_status ak_attributes_read(const char *path, uint64_t mode, char **out) {
+    return ak_attributes_read_on(-1, path, mode, out);
+}
+apkg_status ak_attributes_read_on(int plain, const char *path, uint64_t mode,
+                                  char **out) {
+    (void)plain;
     *out = NULL;
 #if defined(__APPLE__) || defined(__linux__)
     char value[AK_ATTR_MAX + 1];
@@ -210,7 +215,7 @@ apkg_status ak_attributes_read(const char *path, uint64_t mode, char **out) {
 #else
     unsigned long long word = 0;
     char comment[256];
-    if (ak_plain_volume(path))
+    if (plain < 0 ? ak_plain_volume(path) : plain)
         return APKG_OK;
     int native = pkg_fs_amiga_get(path, &word, comment, sizeof comment);
     if (native < 0)

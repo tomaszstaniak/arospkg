@@ -106,10 +106,10 @@ int ak_metadata_supported(const char *path, const struct stat *st) {
 static int names(const void *a, const void *b) {
     return strcmp(*(char *const *)a, *(char *const *)b);
 }
-static int scan(const char *, const char *, ak_buf *, unsigned, size_t *, int);
+static int scan(const char *, const char *, ak_buf *, unsigned, size_t *, int, int);
 static int scan_in(const char *base, const char *rel, ak_buf *out,
                    unsigned depth, size_t *names_memory, char *path,
-                   char *sub, char *full, int plain) {
+                   char *sub, char *full, int plain, int volume) {
     DIR *d;
     struct dirent *e;
     char **list = NULL;
@@ -183,7 +183,7 @@ static int scan_in(const char *base, const char *rel, ak_buf *out,
         char *attributes = NULL;
         unsigned mode = plain ? AK_PLAIN_MODE : (unsigned)(st.st_mode & 0777);
         bad = plain ? APKG_OK
-                    : ak_attributes_read(full, (uint64_t)mode, &attributes);
+                    : ak_attributes_read_on(volume, full, (uint64_t)mode, &attributes);
         if (bad)
             break;
         ak_buf prefix = {0};
@@ -202,7 +202,7 @@ static int scan_in(const char *base, const char *rel, ak_buf *out,
                 out,
                 "%s{%s\"mode\":\"%u\",\"path\":\"%s\",\"type\":\"directory\"}",
                 out->size ? "," : "", meta, mode, sub);
-            bad = scan(base, sub, out, depth + 1, names_memory, plain);
+            bad = scan(base, sub, out, depth + 1, names_memory, plain, volume);
         } else if (S_ISREG(st.st_mode) && st.st_nlink == 1) {
             uint64_t len = 0;
             unsigned char head[64];
@@ -232,16 +232,18 @@ static int scan_in(const char *base, const char *rel, ak_buf *out,
     *names_memory -= held;
     return bad;
 }
-/* One level's three path buffers live on the heap: 32 levels of 12 KiB
+/* `plain` lists with AK_PLAIN_MODE; `volume` says the volume is a plain one,
+ * as the tree's own drawer does for everything in it.
+ * One level's three path buffers live on the heap: 32 levels of 12 KiB
  * would overrun a 256 KiB AROS worker stack, which has no guard page. */
 static int scan(const char *base, const char *rel, ak_buf *out, unsigned depth,
-                size_t *names_memory, int plain) {
+                size_t *names_memory, int plain, int volume) {
     char *paths = malloc(3 * (size_t)AK_PATH);
     int r;
     if (!paths)
         return APKG_NOMEM;
     r = scan_in(base, rel, out, depth, names_memory, paths, paths + AK_PATH,
-                paths + 2 * AK_PATH, plain);
+                paths + 2 * AK_PATH, plain, volume);
     free(paths);
     return r;
 }
@@ -283,7 +285,7 @@ static apkg_status tree_read(const char *base, size_t max, char **out,
         return code;
     }
     size_t names_memory = 0;
-    code = scan(base, "", &files, 0, &names_memory, plain);
+    code = scan(base, "", &files, 0, &names_memory, plain, identity->by_path);
     if (code)
         goto done;
     /* Parse an array to sort complete records without changing their bytes. */
