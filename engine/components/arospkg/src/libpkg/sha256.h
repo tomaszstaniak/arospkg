@@ -1,5 +1,5 @@
-#ifndef PKG_SHA256_H
-#define PKG_SHA256_H
+#ifndef LIBPKG_SHA256_H
+#define LIBPKG_SHA256_H
 #include <stddef.h>
 typedef struct { unsigned int h[8]; unsigned long long len; unsigned char buf[64]; size_t n; } sha256_ctx;
 void sha256_init(sha256_ctx *);

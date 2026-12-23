@@ -24,45 +24,60 @@ class Classic(test_takeover.Takeover):
         self.confirmed('policy', self.root, self.policy)
 
     def run_(self, *args, code=0):
-        r = cli(*args, '--root', self.root)
+        r = cli('--root', self.root, *args)
         self.assertEqual(r.returncode, code, r.stdout + r.stderr)
         return r.stdout + r.stderr
 
     def test_the_everyday_commands(self):
         with test_takeover.serve(self.repo) as (url, _):
             self.ok(cli('source-add', self.root, 'main', f'{url}/{TARGET_V11}', CHANNEL, '--yes'))
-            self.assertIn('main: ', self.run_('update'))
+            out = self.run_('update')
+            self.assertIn('main: ', out)
+            self.assertIn('Updated the package catalogue: ', out)
+            self.assertIn('1 update available for installed packages', out)
             listed = self.run_('list')
             self.assertEqual([x.split()[0] for x in listed.splitlines()], ['local', 'newer', 'same'])
             self.assertEqual(len(json.loads(self.run_('list', '--json'))['rows']), 3)
             out = self.run_('outdated')
             self.assertIn('newer', out)
             self.assertNotIn('same ', out)
-            self.assertEqual([x['id'] for x in json.loads(self.run_('outdated', '--json'))['rows']], ['newer'])
-            self.assertIn('[newer version]', self.run_('search', 'newer'))
-            self.assertIn('Installed: 1.0', self.run_('show', 'newer'))
+            answer = json.loads(self.run_('outdated', '--json'))
+            self.assertEqual([(x['id'], x['state']) for x in answer['packages'] if x['newer']], [('newer', 'available')])
+            self.assertEqual((answer['installed'], answer['newer'], answer['ready']), (3, 1, 1))
+            # One the sources do not offer is a row of --all, with the reason.
+            self.assertRegex(self.run_('outdated', '--all'), r'local +02-2024\S* +- +not in the catalogue')
+            found = json.loads(self.run_('search', 'newer', '--json'))['rows']
+            self.assertEqual([(x['id'], x['version'], x['installed']) for x in found], [('newer', '2.0', True)])
+            self.assertRegex(self.run_('show', 'newer'), r'installed: +1\.0')
+            self.assertRegex(self.run_('show', 'newer'), r'upgrade: +available, 1\.0\S* -> 2\.0')
             # A plan is shown and nothing changes.
             self.run_('upgrade', 'newer', '--dry-run')
             self.assertEqual((self.root / 'newer/program').read_bytes(), b'newer 1.0')
-            self.assertIn('Updated newer 2.0', self.run_('upgrade', '--all'))
+            out = self.run_('upgrade', '--all')
+            self.assertIn('Upgraded newer 2.0', out)
+            self.assertIn('Upgraded 1 of 1.', out)
             self.assertEqual((self.root / 'newer/program').read_bytes(), b'newer 2.0')
             self.assertEqual((self.root / 'newer/scores').read_bytes(), b'100')
-            self.assertIn('up to date', self.run_('upgrade', '--all'))
+            self.assertIn('everything installed is current', self.run_('upgrade', '--all'))
             self.assertIn('Rolled back newer 1.0', self.run_('rollback', 'newer'))
-            self.assertIn('Updated newer 2.0', self.run_('upgrade', 'newer'))
-            self.run_('verify', 'newer')
-            self.assertIn('"version":"2.0"', self.run_('info', 'newer'))
+            self.assertIn('Upgraded newer 2.0', self.run_('upgrade', 'newer'))
+            self.assertIn('nothing to upgrade to', self.run_('upgrade', 'newer', code=10))
+            self.assertIn('already installed', self.run_('install', 'newer', code=10))
+            self.assertRegex(self.run_('verify', 'newer'), r'newer: 2 as installed, 1 changed locally, 0 missing, 1 not')
+            self.assertEqual(json.loads(self.run_('info', 'newer'))['version'], '2.0')
             # One name that fails does not keep the next from being done.
             self.s.offer(self.s.main, 'fresh', '1.0', b'fresh')
             self.run_('update')
             self.run_('install', 'nosuch', 'fresh', code=10)
             self.assertIn('fresh', self.run_('list'))
+            news = json.loads(self.run_('recent', '--since-last-update', '--json'))
+            self.assertEqual([(x['id'], x['kind']) for x in news['items']], [('fresh', 'new-application')])
             self.assertIn('Removed fresh', self.run_('remove', 'fresh'))
-            self.assertIn('needs it: local', self.run_('remove', 'newer', code=10))
+            self.assertIn('local', self.run_('remove', 'newer', code=10))
             self.run_('remove', 'local', 'newer')
             self.assertEqual((self.root / 'newer/scores').read_bytes(), b'100')
-        self.assertIn('no problems', self.run_('doctor'))
-        self.assertIn('is not installed', self.run_('remove', 'newer', code=10))
+        self.assertIn('no unresolved transactions', self.run_('doctor'))
+        self.assertIn('not installed', self.run_('remove', 'newer', code=10))
         self.run_('install', code=5)
         self.run_('list', '--nonsense', code=5)
         self.assertEqual(sorted(x.split()[0] for x in self.run_('list').splitlines()), ['same'])
@@ -88,7 +103,7 @@ class Classic(test_takeover.Takeover):
         self.assertIn('same', self.run_('outdated', '--all'))
         self.run_('upgrade', '--all', '--dry-run')
         self.assertEqual((self.root / 'newer/program').read_bytes(), b'newer 1.0')
-        self.assertIn('Updated newer 2.0', self.run_('upgrade', '--all'))
+        self.assertIn('Upgraded newer 2.0', self.run_('upgrade', '--all'))
         self.assertEqual((self.root / 'same/program').read_bytes(), b'same 1.0')
 
     def test_the_form_with_the_drawer_named_is_unchanged(self):
@@ -99,14 +114,59 @@ class Classic(test_takeover.Takeover):
 
 
 class BeforeImport(test_takeover.Takeover):
-    """A wrong command line is refused before a 0.8 root is imported."""
+    """A root arospkg 0.8 still manages: read as it is, imported only with
+    the user's agreement."""
+
+    def run_(self, *args, code=0):
+        r = cli('--root', self.root, *args)
+        self.assertEqual(r.returncode, code, r.stdout + r.stderr)
+        return r.stdout + r.stderr
+
+    READING = (['list'], ['list', '--json'], ['info', 'same'], ['show', 'same'], ['verify', 'newer'], ['doctor'],
+               ['open', 'same'], ['--help'], ['--help-all'], ['--version'], ['--about'],
+               ['remove', 'same', '--dry-run'], ['rollback', 'newer', '--dry-run'])
+
+    def test_reading_imports_nothing(self):
+        before = everything(self.root)
+        for args in self.READING:
+            with self.subTest(args=args):
+                self.run_(*args)
+                self.assertEqual(everything(self.root), before)
+        # Neither does the question whether something can be started.
+        self.assertIn('no-description', self.run_('run', '--check', 'same', code=5))
+        # Without a catalogue these say so, and still change nothing.
+        for args in (['search'], ['outdated'], ['recent'], ['upgrade', '--all', '--dry-run']):
+            with self.subTest(args=args):
+                r = cli('--root', self.root, *args)
+                self.assertIn(r.returncode, (0, 10), r.stdout + r.stderr)
+                self.assertEqual(everything(self.root), before)
+        self.assertEqual(sorted(self.run_('list').split()), ['arospkg', 'local', 'newer', 'same'])
+
+    def test_not_now_is_kept_and_can_be_taken_back(self):
+        self.assertIn('apkg', self.run_('import', '--later'))
+        before = everything(self.root)
+        for args in (['install', 'newer'], ['remove', 'same'], ['upgrade', '--all'], ['rollback', 'newer'],
+                     ['remove', 'same', '--yes']):
+            with self.subTest(args=args):
+                self.assertIn('import', self.run_(*args, code=5))
+                self.assertEqual(everything(self.root), before)
+        for args in self.READING:
+            self.run_(*args)
+        self.assertEqual(everything(self.root), before)
+        # 0.8 itself reads only its registry, which is as it was.
+        self.assertTrue((self.root / 'db/installed/same.json').exists())
+        self.run_('import', '--target', TARGET_V11)
+        self.assertFalse((self.root / '.apkg-import-later').exists())
+        self.assertEqual(sorted(self.run_('list').split()), ['local', 'newer', 'same'])
+        self.assertIn('nothing to import', self.run_('import'))
+        self.assertIn('Removed local', self.run_('remove', 'local'))
 
     def test_wrong_options_do_not_import(self):
         before = everything(self.root)
         for args in (['remove', 'same', '--all'], ['install', 'same', '--all'], ['rollback', 'arospkg', '--all'],
                      ['upgrade', 'same', '--all', '--dry-run'], ['list', '--all']):
             with self.subTest(args=args):
-                r = cli(*args, '--root', self.root)
+                r = cli('--root', self.root, *args)
                 self.assertEqual(r.returncode, 5, r.stdout + r.stderr)
                 self.assertEqual(everything(self.root), before)
 
