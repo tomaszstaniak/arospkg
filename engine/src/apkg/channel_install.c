@@ -333,6 +333,15 @@ apkg_status ak_plan_channels_install(apkg_ctx *ctx, const apkg_snapshot *s,
         apkg_package *actual = NULL;
         code = apkg_channel_fetch(ctx, channels[from], index, observer, &actual,
                                   error);
+        /* A damaged copy kept from an earlier download is no reason to fail:
+         * once more, from the source. */
+        if (code == APKG_INTEGRITY && ak_archive_discard(ctx, channels[from], index)) {
+            if (error) {
+                apkg_error_free(*error);
+                *error = NULL;
+            }
+            code = apkg_channel_fetch(ctx, channels[from], index, observer, &actual, error);
+        }
         apkg_package_free(actual);
         if (code)
             goto done;

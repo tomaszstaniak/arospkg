@@ -33,7 +33,8 @@ class Places(unittest.TestCase):
 
     def apkg(self, *args, code=0, rules=None, root=None):
         """The default drawer, as a user types it."""
-        env = dict(os.environ, APKG_TEST_PLACES=str(rules or self.rules), APKG_TEST_ROOT=str(root or self.root))
+        env = dict(os.environ, APKG_TEST_PLACES=str(rules or self.rules), APKG_TEST_ROOT=str(root or self.root),
+                   APKG_TEST_VOLUMES=str(self.d))
         r = subprocess.run([str(clients.CLI), *map(str, args)], capture_output=True, text=True, timeout=60, env=env)
         said = r.stdout + r.stderr
         self.assertEqual(r.returncode, code, said)
@@ -94,7 +95,7 @@ class Places(unittest.TestCase):
         self.assertTrue((self.root / 'gridcraft').exists())
 
     def test_life_in_another_place(self):
-        X = self.x / 'Text'
+        X = self.x / 'Office/Text'
         self.apkg('install', 'gridcraft', '--to', X)
         self.assertEqual(self.names(), ['gridcraft', 'local', 'newer', 'same'])
         self.assertEqual([x['id'] for x in json.loads(self.apkg('list', '--json'))['rows']], ['gridcraft', 'local', 'newer', 'same'])
@@ -144,8 +145,15 @@ class Places(unittest.TestCase):
         self.assertEqual(list(self.y.iterdir()), [])
         self.assertIn(f'{X} (not available now): gridcraft', self.apkg('place'))
         self.assertIn('not available now; it holds gridcraft', self.apkg('doctor'))
+        self.assertIn(f'Not available now: gridcraft (in {X})', self.apkg('list'))
+        self.assertIn('Not available now: gridcraft', self.apkg('outdated'))
         # The others are managed as ever, and one new to that place says so.
         self.assertIn('Upgraded newer', self.apkg('upgrade', '--all'))
+        self.assertIn('No updates for the other packages', self.flat('upgrade', '--all'))
+        for name in ('local', 'newer', 'same'):
+            self.apkg('remove', name)
+        self.assertNotIn('nothing installed', self.apkg('list'))
+        self.assertNotIn('No packages are installed', self.apkg('outdated'))
         self.apkg('place', 'wordcraft', X)
         self.assertIn('that place is not available now', self.flat('install', 'wordcraft', '--yes', code=10))
         self.assertFalse((self.root / 'wordcraft').exists())

@@ -3,6 +3,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "internal.h"
 #include "pkg_fs.h"
+#include <inttypes.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -124,6 +125,38 @@ done:
     if (close(fd) && !code)
         code = APKG_IO;
     return code;
+}
+static int keep_rejected;
+static char rejected[1400];
+void apkg_client_keep_rejected(int on) {
+    keep_rejected = on;
+    rejected[0] = 0;
+}
+const char *apkg_client_rejected(void) { return *rejected ? rejected : NULL; }
+void ak_rejected(const char *temp, const char *directory, const char *sha, uint64_t size) {
+    char kept[AK_PATH], leaf[96], one[65] = "(read error)", two[65] = "(read error)";
+    unsigned char head[64];
+    size_t n;
+    uint64_t first = 0, second = 0;
+    snprintf(leaf, sizeof leaf, "%s.rejected", sha);
+    if (!keep_rejected || ak_path(kept, directory, leaf) || (ak_exists(kept) == 1 && unlink(kept)) ||
+        ak_publish(temp, kept)) {
+        unlink(temp);
+        return;
+    }
+    if (ak_stream_hash(kept, &first, one, head, &n))
+        strcpy(one, "(read error)");
+    /* A second read that differs points at the disk or its driver. */
+    if (ak_stream_hash(kept, &second, two, head, &n))
+        strcpy(two, "(read error)");
+    snprintf(rejected, sizeof rejected,
+             "Kept the rejected download for diagnosis. It was NOT installed.\n"
+             "  file      %.900s\n"
+             "  size      %" PRIu64 " bytes (expected: %" PRIu64 ")\n"
+             "  expected  %s\n"
+             "  disk      %s\n"
+             "  re-read   %s (%" PRIu64 " bytes read)\n",
+             kept, first, size, sha, one, two, second);
 }
 /* Heap buffer: AROS task stacks have no guard page. */
 static apkg_status file_bytes(const char *path, int output, uint64_t expected,
@@ -335,8 +368,12 @@ done:;
     int failure = errno;
     if (fd >= 0)
         close(fd);
-    if (*temp && !published)
-        unlink(temp);
+    if (*temp && !published) {
+        if (code == APKG_INTEGRITY)
+            ak_rejected(temp, directory, sha, row->archive_bytes);
+        else
+            unlink(temp);
+    }
     apkg_package_free(selected);
     apkg_package_free(actual);
     apkg_package_free(rechecked);
@@ -353,6 +390,19 @@ done:;
                        "archive; nothing was changed"
                      : "");
     return code;
+}
+
+/* A kept archive that is not what its name says goes: 1 when one did. */
+int ak_archive_discard(apkg_ctx *ctx, const apkg_channel *channel, uint64_t index) {
+    const apkg_channel_entry_view *row = NULL;
+    char directory[AK_PATH], archive[AK_PATH], sha[65], leaf[80];
+    if (apkg_channel_entry_at(channel, index, &row, NULL) || cache_dir(ctx, directory))
+        return 0;
+    ak_tohex(row->archive_digest.bytes, 32, sha);
+    snprintf(leaf, sizeof leaf, "%s.pkg", sha);
+    return !ak_path(archive, directory, leaf) && ak_exists(archive) == 1 &&
+           file_bytes(archive, -1, row->archive_bytes, row->archive_digest.bytes, NULL, NULL) == APKG_INTEGRITY &&
+           !unlink(archive);
 }
 
 /* ---- restoring objects a root already approved ------------------------ */

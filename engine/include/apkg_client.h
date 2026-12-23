@@ -500,6 +500,13 @@ apkg_status apkg_client_takeover(const char *root, const char *target,
  * when it was said. (src/apkg/everyday.c) */
 int apkg_client_import_postponed(const char *root);
 apkg_status apkg_client_import_postpone(const char *root, int on, apkg_error **);
+/* A download that does not match what the channel signed is refused and
+ * deleted. For a report about it, keep_rejected(1) before the operation keeps
+ * the bytes as NAME.rejected in the archive store, where nothing takes them
+ * for an archive; rejected says where they are, with the sizes and SHA-256
+ * values, or is NULL. A later one replaces it. (transfer.c) */
+void apkg_client_keep_rejected(int on);
+const char *apkg_client_rejected(void);
 /* Places (src/apkg/places.c): drawers besides `main` that hold applications of
  * the same user, each a root of its own with the policy and sources of main.
  * An application stays where it was installed: only a new installation looks

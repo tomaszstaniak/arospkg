@@ -370,6 +370,10 @@ int (*ak_client_unpacker(void))(const char *, const char *, char[160]);
 /* The application.json arospkg 0.8 wrote for an archive without one, from its
  * registry entry. NULL: this program does not carry 0.8's writer. The one
  * there is, ak_day_describe, is in everyday.c. Allocated, or NULL. */
+/* The transfer file `temp`, refused as `sha`: kept when that was asked for
+ * (apkg_client_keep_rejected), else deleted. transfer.c */
+int ak_archive_discard(apkg_ctx *, const apkg_channel *, uint64_t index);
+void ak_rejected(const char *temp, const char *directory, const char *sha, uint64_t size);
 extern char *(*ak_legacy_describe)(const char *record);
 char *ak_day_describe(const char *record);
 /* The version arospkg 0.8 kept of an imported package that nobody changed

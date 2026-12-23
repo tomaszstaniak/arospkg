@@ -151,8 +151,16 @@ static int volume_there(const char *path) {
         UnLock(lock);
     return lock != BNULL;
 #else
+    /* Hosts have no volumes: the drawer above, or for the tests the drawer
+     * directly in APKG_TEST_VOLUMES. */
     char parent[AK_PATH];
+    const char *volumes = getenv("APKG_TEST_VOLUMES");
+    size_t n = volumes ? strlen(volumes) : 0;
     snprintf(parent, sizeof parent, "%s", path);
+    if (n && !strncmp(path, volumes, n) && path[n] == '/') {
+        parent[n + 1 + strcspn(path + n + 1, "/")] = 0;
+        return ak_exists(parent) == 1;
+    }
     char *slash = strrchr(parent, '/');
     if (slash == parent)
         slash++;
@@ -308,6 +316,10 @@ apkg_status apkg_client_place_for(const char *main_root, const char *name, const
 
 static apkg_status state_of(const char *root, char word[16], apkg_error **e) {
     char *text = NULL;
+    if (!ak_exists(root)) { /* nor, perhaps, the drawer above it */
+        strcpy(word, "absent");
+        return APKG_OK;
+    }
     apkg_status code = apkg_client_root_status(root, 0, &text, e);
     word[0] = 0;
     if (!code)

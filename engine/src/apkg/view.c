@@ -280,6 +280,18 @@ static pkg_ctx *at(pkg_ctx *c, const char *id) {
     }
     return c;
 }
+/* The places that are not there and hold something: 1 for the i-th. */
+int view_away(const pkg_ctx *c, size_t i, char *path, size_t size, char *names, size_t names_size) {
+    for (const char *p = V((pkg_ctx *)c)->places; p && *p; p += strcspn(p, "\n"), p += *p == '\n') {
+        size_t n = strcspn(p, "\t\n"), len;
+        if (strncmp(p + n, "\taway\t", 6) || !(len = strcspn(p + n + 6, "\n")) || i--)
+            continue;
+        snprintf(path, size, "%.*s", (int)n, p);
+        snprintf(names, names_size, "%.*s", (int)len, p + n + 6);
+        return 1;
+    }
+    return 0;
+}
 /* Not found here because its volume is away: said as that. */
 static pkg_status away(pkg_ctx *c, const char *id, pkg_err *e) {
     char why[PKG_MAXPATH + 120];
@@ -805,6 +817,7 @@ pkg_status pkg_updates_get(pkg_ctx *c, const char *index_path, int probe, pkg_up
             memcpy(rows + out->n, more.rows, (size_t)more.n * sizeof *rows);
             out->n += more.n;
             out->cap = out->n + 1;
+            out->installed += more.installed;
             out->newer += more.newer;
             out->ready += more.ready;
             out->blocked += more.blocked;
@@ -828,7 +841,7 @@ int pkg_can_upgrade(const pkg_entry *e, char *why, size_t n) {
 
 static void mark_installed(pkg_ctx *c, pkg_news *nw) {
     for (int i = 0; i < nw->n; i++)
-        nw->rows[i].installed = recorded(c, nw->rows[i].id, NULL) != NULL;
+        nw->rows[i].installed = recorded(at(c, nw->rows[i].id), nw->rows[i].id, NULL) != NULL;
 }
 pkg_status pkg_news_last(pkg_ctx *c, const char *index_path, pkg_news *out, pkg_err *e) {
     char *txt = NULL;
@@ -1246,6 +1259,8 @@ static pkg_status change(pkg_ctx *c, const char *index_path, const char *id, apk
          * source and no room on the volume. */
         if (action == APKG_CLIENT_ROLLBACK_PACKAGE && (code == APKG_NOT_FOUND || code == APKG_INTEGRITY || strstr(e->summary, "earlier version")))
             snprintf(e->detail, sizeof e->detail, "Nothing was changed.");
+        if (apkg_client_rejected())
+            printf("\n%s\n", apkg_client_rejected());
     } else
         apkg_error_free(err);
     apkg_result_free(r);

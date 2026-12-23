@@ -611,12 +611,25 @@ static const char *state_text(pkg_upd_state s)
     return "?";
 }
 
+/* What is on a volume that is not there now, for lists it cannot be in. Not
+   part of the list itself. The number of such places. */
+static int say_away(const pkg_ctx *c)
+{
+    char path[PKG_MAXPATH], names[600];
+    size_t i = 0;
+    fflush(stdout);
+    for (; view_away(c, i, path, sizeof path, names, sizeof names); i++)
+        fprintf(stderr, "Not available now: %s (in %s)\n", names, path);
+    return (int)i;
+}
+
 /* The one line `apkg update` ends with, and the line under `outdated`:
    how many, and the command that shows or does more. */
-static void updates_summary(const pkg_updates *u, const char *root)
+static void updates_summary(const pkg_ctx *c, const pkg_updates *u, const char *root)
 {
     char line[900], cmd[PKG_MAXPATH + 40];
-    if (!u->installed) { pr_text("No packages are installed.", 0); return; }
+    int gone = say_away(c);
+    if (!u->installed) { if (!gone) pr_text("No packages are installed.", 0); return; }
     if (!u->newer) {
         snprintf(line, sizeof line, "No updates: the catalogue offers nothing newer for the %d installed package%s.",
                  u->installed, u->installed == 1 ? "" : "s");
@@ -897,7 +910,7 @@ static int outdated(pkg_ctx *c, const char *index, const char *root, int all, in
             pr_text("some of its system requirements could not be checked", 4);
     }
     if (shown) putchar('\n');
-    updates_summary(&u, root);
+    updates_summary(c, &u, root);
     if (u.ready) {
         cmd_hint(cmd, sizeof cmd, root, "upgrade <id>");
         snprintf(line, sizeof line, "Upgrade one: %s", cmd);
@@ -953,7 +966,9 @@ static int upgrade_all(pkg_ctx *c, const char *index, const char *root, pkg_stop
         pr_text(line, 2);
     }
     if (!n) {
-        pr_text(u.newer ? "Nothing can be upgraded now." : "No updates: everything installed is current.", 0);
+        int gone = say_away(c);
+        pr_text(u.newer ? "Nothing can be upgraded now." :
+                gone ? "No updates for the other packages." : "No updates: everything installed is current.", 0);
         pkg_updates_free(&u);
         return 0;
     }
@@ -1154,6 +1169,7 @@ void apkg_classic_usage_all(void)
            "  --index-url <url>   With update, while arospkg 0.8 manages the drawer:\n"
            "                      the catalogue's address\n"
            "  --target <target>   With import: the system the drawer belongs to\n"
+           "  --keep-rejected     Keep a download that fails verification\n"
            "  --all-abi           Include packages for other CPUs and ABIs\n"
            "  --fetch             Allow downloads during a dry run\n\n");
     usage_testing();
@@ -1604,6 +1620,7 @@ static int one(int argc, char **argv)
         else if (!strcmp(argv[i], "--yes")) assume_yes = 1;
         else if (!strcmp(argv[i], "--since-last-update")) last_update = 1;
         else if (!strcmp(argv[i], "--verbose")) pkg_set_verbose(1);
+        else if (!strcmp(argv[i], "--keep-rejected")) apkg_client_keep_rejected(1);
         else if (!strcmp(argv[i], "--plain")) plain = 1;
         else if (!strcmp(argv[i], "--color=auto")) color = PR_COLOR_AUTO;
         else if (!strcmp(argv[i], "--color=always")) color = PR_COLOR_ALWAYS;
@@ -1818,7 +1835,8 @@ static int one(int argc, char **argv)
     } else if (!strcmp(cmd, "list")) {
         char *out = NULL;
         st = pkg_list(c, &out, &e);
-        if (st == PKG_OK) { if (out && *out) fputs(out, stdout); else printf("nothing installed\n"); }
+        if (st == PKG_OK && out) fputs(out, stdout);
+        if (st == PKG_OK && !say_away(c) && !(out && *out)) printf("nothing installed\n");
         free(out);
     } else if (!strcmp(cmd, "show")) {
         if (!arg) { printf("apkg show: which package?\n"); pkg_close(c); return 5; }
@@ -1852,7 +1870,7 @@ static int one(int argc, char **argv)
                 /* What the new catalogue means for what is installed: the
                    same count `apkg outdated` lists. */
                 pkg_updates u; pkg_err e3; memset(&e3, 0, sizeof e3);
-                if (pkg_updates_get(c, index, 1, &u, &e3) == PKG_OK) { updates_summary(&u, root); pkg_updates_free(&u); }
+                if (pkg_updates_get(c, index, 1, &u, &e3) == PKG_OK) { updates_summary(c, &u, root); pkg_updates_free(&u); }
             }
             news_summary(c, index, root);
             if (view_legacy(c)) {

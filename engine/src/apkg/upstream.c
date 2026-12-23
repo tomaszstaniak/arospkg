@@ -409,6 +409,8 @@ apkg_status ak_upstream_fetch(apkg_ctx *ctx, const char *endpoint, int remote,
             snprintf(detail, sizeof detail, "%s", url);
             why = "the author's archive changed since the channel was "
                   "published (its size or SHA-256 differs)";
+            ak_rejected(author, directory, source_sha, source_size);
+            *author = 0;
             goto done;
         }
         snprintf(leaf, sizeof leaf, ".unpack.%s", id);

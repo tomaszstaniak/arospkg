@@ -3,6 +3,7 @@
 """The commands people type, on a root taken over from arospkg 0.8: the
 drawer is not named, a plain change needs no digest, and exit codes are
 0.8's (0 done, 5 usage or unanswered, 10 failed)."""
+import hashlib
 import json
 import unittest
 import test_takeover
@@ -105,6 +106,34 @@ class Classic(test_takeover.Takeover):
         self.assertEqual((self.root / 'newer/program').read_bytes(), b'newer 1.0')
         self.assertIn('Upgraded newer 2.0', self.run_('upgrade', '--all'))
         self.assertEqual((self.root / 'same/program').read_bytes(), b'same 1.0')
+
+    def test_a_download_that_is_not_what_was_signed(self):
+        self.ok(cli('source-add', self.root, 'main', self.s.main, CHANNEL, '--yes'))
+        self.s.offer(self.s.main, 'fresh', '1.0', b'fresh')
+        self.run_('update')
+        good = {p: p.read_bytes() for p in (self.s.main / 'archives').iterdir()}
+        for p, data in good.items():
+            p.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+        def kept():
+            return [p for p in self.d.rglob('*.rejected')]
+        self.assertNotIn('Kept the rejected', self.run_('install', 'fresh', code=10))
+        self.assertEqual(kept(), [])
+        self.assertFalse((self.root / 'fresh').exists())
+        said = self.run_('--keep-rejected', 'install', 'fresh', code=10)
+        self.assertIn('It was NOT installed', said)
+        [file] = kept()
+        self.assertIn(hashlib.sha256(file.read_bytes()).hexdigest(), said)
+        self.assertIn(file.name.split('.')[0], said)
+        # It is taken for no archive, and a whole download installs.
+        for p, data in good.items():
+            p.write_bytes(data)
+        self.run_('install', 'fresh')
+        self.run_('remove', 'fresh')
+        # An archive kept here that went bad is fetched again, as in 0.8.
+        store = file.parent / (file.name.split('.')[0] + '.pkg')
+        store.write_bytes(b'x' * len(store.read_bytes()))
+        self.run_('install', 'fresh')
+        self.assertIn('0 changed', self.run_('verify', 'fresh'))
 
     def test_the_form_with_the_drawer_named_is_unchanged(self):
         self.assertIn('Confirmation required', cli('remove', self.root, 'local').stderr)

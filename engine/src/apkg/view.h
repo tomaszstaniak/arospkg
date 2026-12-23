@@ -82,6 +82,7 @@ extern int view_rules;
 const char *view_destination(const pkg_ctx *, const char **why);
 /* The root of the i-th place that is here, NULL after the last. */
 const char *view_place(const pkg_ctx *, size_t i);
+int view_away(const pkg_ctx *, size_t i, char *path, size_t size, char *names, size_t names_size);
 /* Which source offers the build shown, "" when none does. */
 const char *view_source(const pkg_ctx *, const char *id);
 /* Who signed the installed copy: "verified" and the publisher, or how it
