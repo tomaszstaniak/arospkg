@@ -1162,7 +1162,7 @@ typedef struct {
     pkg_ctx *c;
     const char *id;
     const pkg_install_plan *shown;
-    int dry, asked, declined;
+    int dry, asked, declined, removing;
     char *text;
     pm_plan plan;
 } asking;
@@ -1176,7 +1176,8 @@ static apkg_event_action event(void *user, const apkg_event *ev) {
     snprintf(subject, sizeof subject, "%.*s", (int)ev->subject.size, ev->subject.data ? ev->subject.data : "");
     int cached = ev->message.size == strlen(APKG_CACHED_ARCHIVE) &&
                  !memcmp(ev->message.data, APKG_CACHED_ARCHIVE, ev->message.size);
-    p.phase = cached                          ? "cached"
+    p.phase = a->removing                     ? "publish" /* no archive, nothing installed */
+              : cached                        ? "cached"
               : ev->phase == APKG_PHASE_FETCH ? "download"
               : ev->phase == APKG_PHASE_CHECK ? "verify"
               : ev->phase == APKG_PHASE_STAGE ? "extract"
@@ -1258,6 +1259,7 @@ static pkg_status change(pkg_ctx *c, const char *index_path, const char *id, apk
     a->c = c;
     a->id = id;
     a->shown = plan;
+    a->removing = action == APKG_CLIENT_REMOVE;
     apkg_status code = engine(a, action, &r, &err);
     if (code == APKG_CANCELLED && a->declined) {
         apkg_error_free(err);
