@@ -16,22 +16,18 @@
 #ifdef __APPLE__
 #include <sys/acl.h>
 #endif
-int ak_buf_add(ak_buf *b, const char *fmt, ...) {
-    va_list a;
-    int n;
+/* Room for n more bytes and the terminator. */
+static int buf_room(ak_buf *b, size_t n) {
     size_t cap;
     char *p;
     if (b->bad)
         return -1;
-    va_start(a, fmt);
-    n = vsnprintf(NULL, 0, fmt, a);
-    va_end(a);
-    if (n < 0 || (size_t)n > b->max - b->size) {
+    if (n > b->max - b->size) {
         b->bad = APKG_LIMIT;
         return -1;
     }
-    if (b->size + (size_t)n + 1 > b->cap) {
-        cap = b->size + (size_t)n + 1;
+    if (b->size + n + 1 > b->cap) {
+        cap = b->size + n + 1;
         if (cap < b->cap * 2 && b->cap * 2 <= b->max + 1)
             cap = b->cap * 2;
         p = malloc(cap);
@@ -45,6 +41,32 @@ int ak_buf_add(ak_buf *b, const char *fmt, ...) {
         b->data = p;
         b->cap = cap;
     }
+    return 0;
+}
+/* n bytes as they are; a format would read a long text twice. */
+int ak_buf_put(ak_buf *b, const char *s, size_t n) {
+    if (buf_room(b, n))
+        return -1;
+    if (n)
+        memcpy(b->data + b->size, s, n);
+    b->size += n;
+    b->data[b->size] = 0;
+    return 0;
+}
+int ak_buf_add(ak_buf *b, const char *fmt, ...) {
+    va_list a;
+    int n;
+    if (b->bad)
+        return -1;
+    va_start(a, fmt);
+    n = vsnprintf(NULL, 0, fmt, a);
+    va_end(a);
+    if (n < 0) {
+        b->bad = APKG_LIMIT;
+        return -1;
+    }
+    if (buf_room(b, (size_t)n))
+        return -1;
     va_start(a, fmt);
     vsnprintf(b->data + b->size, b->cap - b->size, fmt, a);
     va_end(a);

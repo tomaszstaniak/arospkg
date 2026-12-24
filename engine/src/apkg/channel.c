@@ -217,6 +217,31 @@ done:
     free(identities);
     return code;
 }
+/* The snapshots this process has already found well formed, by the digest of
+ * their bytes. What ak_channel_validate() answers depends on those bytes and
+ * nothing else, and one command reads the same catalogue several times; the
+ * digest, the snapshot's own signature, the policy and the accepted sequence
+ * are still checked at every reading. */
+#define CHANNELS_KNOWN 8
+static struct {
+    apkg_digest digest;
+    int set;
+} known[CHANNELS_KNOWN];
+static unsigned known_next;
+static int channel_known(const apkg_digest *digest) {
+    for (int i = 0; i < CHANNELS_KNOWN; i++)
+        if (known[i].set && !memcmp(known[i].digest.bytes, digest->bytes, 32))
+            return 1;
+    return 0;
+}
+static void channel_know(const apkg_digest *digest) {
+    if (channel_known(digest))
+        return;
+    unsigned i = known_next++ % CHANNELS_KNOWN;
+    known[i].set = 0;
+    known[i].digest = *digest;
+    known[i].set = 1;
+}
 static apkg_status channel_read(apkg_ctx *c, const apkg_snapshot *captured,
                               const apkg_channel *origin, int historical,
                               const apkg_id *expected, uint64_t floor,
@@ -300,7 +325,11 @@ static apkg_status channel_read(apkg_ctx *c, const apkg_snapshot *captured,
         code = APKG_TRUST;
         goto done;
     }
-    code = ak_channel_validate(&channel->json);
+    code = channel_known(&channel->view.snapshot_digest)
+               ? APKG_OK
+               : ak_channel_validate(&channel->json);
+    if (!code)
+        channel_know(&channel->view.snapshot_digest);
     if (code) {
         char *text = error && !*error && code != APKG_NOMEM
                          ? malloc(3 * (size_t)AK_PATH)

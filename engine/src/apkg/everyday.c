@@ -52,7 +52,8 @@ static void text_n(ak_buf *b, const char *s, size_t n) {
     ak_buf_add(b, "\"");
     for (size_t i = 0; i < n; i++) {
         unsigned char c = (unsigned char)s[i];
-        ak_buf_add(b, "%c", c == '"' ? '\'' : c == '\\' ? '/' : c < 32 ? ' ' : c);
+        char put = (char)(c == '"' ? '\'' : c == '\\' ? '/' : c < 32 ? ' ' : c);
+        ak_buf_put(b, &put, 1);
     }
     ak_buf_add(b, "\"");
 }
@@ -172,7 +173,10 @@ static void loose_copy(ak_buf *b, const loose *x, int el, const char *key) {
     if (v < 0)
         return;
     int from = x->t[v].start, to = x->t[v].end, quoted = x->t[v].type == JS_STR;
-    ak_buf_add(b, ", \"%s\": %s%.*s%s", key, quoted ? "\"" : "", to - from, x->raw + from, quoted ? "\"" : "");
+    ak_buf_add(b, ", \"%s\": %s", key, quoted ? "\"" : "");
+    ak_buf_put(b, x->raw + from, (size_t)(to - from));
+    if (quoted)
+        ak_buf_put(b, "\"", 1);
 }
 void ak_day_unsigned_path(const char *root, int create, char *out, size_t size) {
     char folder[AK_PATH], path[AK_PATH];
@@ -305,7 +309,8 @@ static apkg_status catalogue(const char *root, ak_day *d, const loose *x, apkg_e
             loose_text(x, el, "abi", abi, sizeof abi);
             if (!strcmp(arch, own.cpu) && !strcmp(abi, own.abi))
                 continue;
-            ak_buf_add(&b, "%s\n %.*s", used++ ? "," : "", x->t[el].end - x->t[el].start, x->raw + x->t[el].start);
+            ak_buf_add(&b, "%s\n ", used++ ? "," : "");
+            ak_buf_put(&b, x->raw + x->t[el].start, (size_t)(x->t[el].end - x->t[el].start));
         }
     ak_buf_add(&b, "\n] }\n");
     if (!code && b.bad)

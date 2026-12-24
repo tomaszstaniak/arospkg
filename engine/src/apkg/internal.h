@@ -118,6 +118,7 @@ int ak_entry_same_group(const apkg_channel_entry_view *, const apkg_channel_entr
 int ak_entry_version_order(const apkg_channel_entry_view *, const apkg_channel_entry_view *);
 apkg_status ak_channel_inspect(const char *, const char *, const char *,
                                uint64_t, int, char **, apkg_error **);
+int ak_buf_put(ak_buf *, const char *, size_t);
 #if defined(__GNUC__) || defined(__clang__)
 int ak_buf_add(ak_buf *, const char *, ...) __attribute__((format(printf, 2, 3)));
 #else

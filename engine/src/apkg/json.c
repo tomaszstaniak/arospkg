@@ -40,6 +40,10 @@ static int utf8(const unsigned char *p, size_t n, size_t *used) {
 int ak_text_path_valid(const char *text, size_t n) {
     size_t i = 0, used;
     while (i < n) {
+        if ((unsigned char)text[i] >= 32 && (unsigned char)text[i] < 0x80) {
+            i++;
+            continue;
+        }
         if (!utf8((const unsigned char *)text + i, n - i, &used))
             return 0;
         i += used;
@@ -50,6 +54,9 @@ static int string_end(const char *s, size_t n, size_t *at) {
     size_t p = *at + 1, k;
     while (p < n) {
         unsigned char c = (unsigned char)s[p++];
+        /* Nearly all of a catalogue: plain characters, with nothing to check. */
+        if (c >= 32 && c < 0x80 && c != '"' && c != '\\')
+            continue;
         if (c == '"') {
             *at = p;
             return 1;
