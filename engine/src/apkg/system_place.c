@@ -1364,6 +1364,9 @@ apkg_status ak_place_offline(apkg_ctx *c, const ak_json *plan, int point,
         return APKG_INVALID;
     if (system < 0 || plan->tokens[system].next == (size_t)system + 1)
         return APKG_OK;
+    return ak_place_running(c, point, e);
+}
+apkg_status ak_place_running(apkg_ctx *c, int point, apkg_error **e) {
     if (!ak_running_system(c->root) && !ak_fault(point))
         return APKG_OK;
     return refuse(e, APKG_UNSUPPORTED,
