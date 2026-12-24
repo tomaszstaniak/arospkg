@@ -22,6 +22,7 @@
 #include "json.h"
 #include <proto/exec.h>
 #include <proto/dos.h>
+#include "lockname.h"
 #include <proto/workbench.h>
 #include <exec/execbase.h>
 #include <exec/ports.h>
@@ -71,7 +72,7 @@ static int canon(const char *path, char *out, size_t n)
     BPTR l = Lock((CONST_STRPTR)path, SHARED_LOCK);
     int ok;
     if (!l) return -1;
-    ok = NameFromLock(l, (STRPTR)out, (LONG)n) ? 0 : -1;
+    ok = name_from_lock(l, out, n) ? 0 : -1;
     UnLock(l);
     return ok;
 }
