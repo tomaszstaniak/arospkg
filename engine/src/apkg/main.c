@@ -81,6 +81,8 @@ static void report(apkg_status code, apkg_result *result, apkg_error *error) {
         printf("record=%.*s\n", (int)apkg_result_get(result)->record.size,
                apkg_result_get(result)->record.data);
 }
+#include "progress.h"
+static const apkg_observer *watching; /* --progress, or NULL */
 static int approve_all(void *user, const apkg_plan *plan, const char *text);
 /* system-boot --progress: one line on stderr for every 5 percent of the
  * files placed or recovered. Only the observer prints; the placement and
@@ -311,6 +313,8 @@ void apkg_classic_drawer_help(FILE *out) {
             "                the plan lists each one\n"
             "  --store DIR   keep the drawer's objects and archives in DIR (any command)\n"
             "  --memory MIB  the working-memory budget in MiB, default 128 (any command)\n"
+            "  --progress    last of all: show what channel-update, verify, repair or\n"
+            "                system-boot is doing\n"
             "  --system      first of all: run this apkg even when a newer one is\n"
             "                installed as the package apkg\n"
             "  --version [--details]\n", out);
@@ -502,6 +506,13 @@ static int apkg_main(int argc, char **argv) {
             argc -= 2;
             break;
         }
+    /* --progress, last on the line of a command that takes long. */
+    if (argc > 2 && !strcmp(argv[argc - 1], "--progress") &&
+        (!strcmp(argv[1], "channel-update") || !strcmp(argv[1], "verify") || !strcmp(argv[1], "repair"))) {
+        argc--;
+        watching = progress_begin(argv[1]);
+        atexit(progress_end);
+    }
     if (argc > 1 && !strcmp(argv[1], "root-renew"))
         return (int)ak_root_renew_command(argc, argv);
     /* --version is what a person reads; --version --details adds what a
@@ -685,6 +696,7 @@ static int apkg_main(int argc, char **argv) {
         u.policy = (apkg_bytes){policy, size};
         u.confirm = yes ? approve_all : confirm;
         u.user = (void *)confirmation;
+        u.observer = watching;
         code = apkg_client_channel_update(&u, &r, &e);
         goto done;
     }
@@ -1412,7 +1424,7 @@ static int apkg_main(int argc, char **argv) {
                                   confirmation, &r, &e)
                         : apkg_client_apply(action, argv[2], argv[3], pool,
                                             yes ? approve_all : confirm,
-                                            (void *)confirmation, NULL, &r, &e);
+                                            (void *)confirmation, watching, &r, &e);
         goto done;
     }
     if (!strcmp(argv[1], "install")) {
@@ -1548,6 +1560,7 @@ static int apkg_main(int argc, char **argv) {
     if (!code)
         code = apkg_execute(c, p, a, NULL, &r, &e);
 done:
+    progress_end();
     if (unknown)
         printf("apkg: unknown command '%s', or a drawer it works on is missing; see apkg --help-all\n", argv[1]);
     else

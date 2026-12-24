@@ -233,6 +233,14 @@ apkg-core bundle-check FOLDER TARGET
 apkg-core run-bundle FOLDER TARGET
 ```
 
+`--progress` as the last argument makes `channel-update`, `verify` and
+`repair` tell what they do while they work: the step, the package, and the
+files and bytes read and written so far. On a console the line is rewritten
+every second; in a log a new line is added every ten seconds. The report on
+the standard output, the exit status and the checks are the same without it.
+On AROS the line goes to the console even when a script sends its output to a
+file.
+
 `--takeover`, `channel-update` and `channel-mirror` belong to
 [system packages](system-packages.md#clients); `--takeover` changes nothing for
 a bundle. Every command accepts `--store DIR`, the directory that holds the

@@ -47,6 +47,19 @@ static int regular_open(const char *path) {
     struct stat st;
     return regular_open_as(path, NULL, &st);
 }
+/* Who is told of every file read or copied and of its bytes: apkg --progress
+ * (progress.h). Set before a command's work and by a process of its own
+ * only; in PkgManager nothing is set. */
+static void (*work_told)(void *, int, uint64_t);
+static void *work_user;
+void ak_work_watch(void (*told)(void *, int, uint64_t), void *user) {
+    work_told = told;
+    work_user = user;
+}
+static void work(int file, uint64_t bytes) {
+    if (work_told)
+        work_told(work_user, file, bytes);
+}
 static apkg_status ak_stream_hash_with(unsigned char *buffer, const char *path, const struct stat *seen, uint64_t *size, char hex[65], unsigned char head[64], size_t *head_size) {
     unsigned char digest[32];
     struct pkg_sha256 hash;
@@ -84,7 +97,9 @@ static apkg_status ak_stream_hash_with(unsigned char *buffer, const char *path, 
         }
         total += (uint64_t)n;
         pkg_sha256_update(&hash, buffer, (size_t)n);
+        work(0, (uint64_t)n);
     }
+    work(1, 0);
     if (fstat(fd, &after) || before.st_dev != after.st_dev ||
         before.st_ino != after.st_ino || before.st_size != after.st_size ||
         total != (uint64_t)after.st_size) {
@@ -524,7 +539,9 @@ static apkg_status ak_blob_copy_with(unsigned char *buffer, apkg_ctx *c, const c
         }
         pkg_sha256_update(&hash, buffer, (size_t)n);
         copied += (uint64_t)n;
+        work(0, (uint64_t)n);
     }
+    work(1, 0);
     if (!code) {
         pkg_sha256_final(&hash, digest);
         ak_tohex(digest, 32, actual);

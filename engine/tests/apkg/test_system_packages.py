@@ -1714,6 +1714,26 @@ class SystemClients(unittest.TestCase):
                 again = clients.cli(*update)
                 self.assertIn('outcome=0', again.stdout)
 
+    def test_progress_tells_every_step_and_changes_nothing_else(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            key_fixture(d / 'key')
+            channel_key(d / 'channel-key')
+            seed = d / 'policy.json'
+            seed.write_bytes(grant(channel=True))
+            self.published(d, {'C/Copy': 'copy-1', 'S/Startup': 'startup-1'}, '1.0', 'v1')
+            root = d / 'root'
+            root.mkdir()
+            update = ('channel-update', root, d / 'channel', CHANNEL, 'aros-system', '--policy', seed, '--target', TARGET, '--yes')
+            done = clients.cli(*update, '--progress')
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertIn('Starting', done.stderr)
+            self.assertEqual(tree(root), {'C': None, 'C/Copy': 'copy-1', 'S': None, 'S/Startup': 'startup-1'})
+            plain = clients.cli('verify', root, 'aros-system')
+            told = clients.cli('verify', root, 'aros-system', '--progress')
+            self.assertEqual((told.returncode, told.stdout), (0, plain.stdout))
+            self.assertEqual((plain.stderr, told.stderr.startswith('Checking')), ('', True))
+
     def test_unattended_update_recovers_an_interrupted_transaction_first(self):
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)
