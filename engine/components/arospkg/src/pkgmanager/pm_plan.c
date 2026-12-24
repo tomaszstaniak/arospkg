@@ -451,7 +451,7 @@ void pm_downloads_text(unsigned long long files, unsigned long long bytes, unsig
     else k = (size_t)snprintf(out, n, "\33bDownloaded archives:\33n %llu, %s\n", files, a);
     if (k >= n) return;
     if (limit) snprintf(out + k, n - k, "\33bLimit:\33n %s\n\nAn application is installed again from its archive, without another "
-                        "download. When the limit is reached, those unused the longest go first.", most);
+                        "download.\nWhen the limit is reached, those unused the longest go first.", most);
     else snprintf(out + k, n - k, "\33bLimit:\33n none are kept\n\nInstalling an application again downloads it again.");
 }
 
