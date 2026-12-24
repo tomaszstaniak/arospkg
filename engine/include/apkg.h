@@ -430,6 +430,9 @@ typedef struct {
     apkg_text unit;      /* bytes, files, packages; no mixed counters */
     int cancellable;     /* cancellation accepted at this boundary */
 } apkg_event;
+/* The message of the progress events of an archive that is not downloaded,
+ * because an earlier download of it is kept; their phase is CHECK. */
+#define APKG_CACHED_ARCHIVE "Using cached archive"
 typedef enum { APKG_CONTINUE = 0, APKG_REQUEST_CANCEL } apkg_event_action;
 typedef apkg_event_action (*apkg_event_fn)(void *, const apkg_event *);
 struct apkg_observer {

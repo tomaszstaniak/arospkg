@@ -37,6 +37,19 @@ static int tree_matches(apkg_ctx *c, const char *path, const char *expected,
         errno = ENOMEM;
     return bad;
 }
+/* The drawer is the one expected, or absent where nothing is: its identity,
+ * not what is in it. A volume without object numbers cannot tell two drawers
+ * apart otherwise than by their contents, so there they are read. */
+static int tree_stands(apkg_ctx *c, const char *path, const char *expected,
+                       uint64_t dev, uint64_t ino) {
+    ak_identity st = {0};
+    if (ak_lstat(path, &st))
+        return errno != ENOENT || strcmp(expected, "null") != 0;
+    if (st.by_path)
+        return tree_matches(c, path, expected, dev, ino);
+    return !strcmp(expected, "null") || !S_ISDIR(st.metadata.st_mode) ||
+           (ino && ((uint64_t)st.st_ino != ino || (uint64_t)st.st_dev != dev));
+}
 /* An adoption that leaves a drawer exactly as it is changes records only: the
  * drawer is neither copied nor renamed, and a program running from it is no
  * obstacle. Read from the approved plan, so recovery decides the same. */
@@ -161,8 +174,13 @@ static int changes_validate(apkg_ctx *c, const ak_json *plan, int *array) {
     }
     return 0;
 }
+/* `finishing` is an operation on applications that carries on after its own
+ * decision, in the same process and under the same lock: the trees whose
+ * contents were read right before the decision are then only recognised.
+ * Recovery of an operation that was cut off reads all of them, always. */
 static apkg_status recover_changes_locked(apkg_ctx *c, apkg_result *r,
                                           const char *txn, const ak_json *plan,
+                                          int finishing,
                                           const apkg_observer *o,
                                           apkg_error **e) {
     unsigned char *old = NULL, *next = NULL, *id = NULL;
@@ -219,6 +237,10 @@ static apkg_status recover_changes_locked(apkg_ctx *c, apkg_result *r,
             /* Never moved. What a program wrote to it since is no part of
              * this change and does not stand in the way of its recovery. */
             bad = held != 0 || ak_exists(live) != 1;
+        else if (decision && finishing)
+            bad = tree_stands(c, live, to, 0, 0) ||
+                  (strcmp(to, "null") && new_identity(txn, index, live, 0)) ||
+                  tree_stands(c, backup, was, dev, ino);
         else if (decision)
             bad = tree_matches(c, live, to, 0, 0) ||
                   (strcmp(to, "null") && new_identity(txn, index, live, 0)) ||
@@ -326,8 +348,10 @@ done:
         result_set(r, code, APKG_NEEDS_RECOVERY);
     return code;
 }
+/* `contents` as in recover_changes_locked: without it a tree is recognised by
+ * its identity alone, where its files have just been read. */
 static int changes_preflight(apkg_ctx *c, const apkg_plan *p, const ak_json *j,
-                             int arr, int after) {
+                             int arr, int after, int contents) {
     size_t i, index = 0;
     char txn[AK_PATH], state[AK_PATH];
     char legacy[AK_PATH];
@@ -354,7 +378,8 @@ static int changes_preflight(apkg_ctx *c, const apkg_plan *p, const ak_json *j,
         raw = ak_slice(j, ak_member(j, (int)i, after ? "next" : "before"));
         if (!raw)
             return -1;
-        bad = tree_matches(c, path, raw, dev, ino);
+        bad = contents ? tree_matches(c, path, raw, dev, ino)
+                       : tree_stands(c, path, raw, dev, ino);
         if (!bad && after && !keeps && strcmp(raw, "null"))
             bad = new_identity(txn, index, path, 0);
         if (!bad && after && !keeps) {
@@ -365,7 +390,8 @@ static int changes_preflight(apkg_ctx *c, const apkg_plan *p, const ak_json *j,
             if (!old || change_path(backup, txn, "old", index))
                 bad = 1;
             else
-                bad = tree_matches(c, backup, old, dev, ino);
+                bad = contents ? tree_matches(c, backup, old, dev, ino)
+                               : tree_stands(c, backup, old, dev, ino);
             free(old);
         }
         free(raw);
@@ -431,7 +457,7 @@ static apkg_status execute_changes_locked(apkg_ctx *c, const apkg_plan *p,
     if (code)
         goto done;
     code = APKG_IO;
-    if (changes_preflight(c, p, &j, arr, 0)) {
+    if (changes_preflight(c, p, &j, arr, 0, 1)) {
         code = errno == ENOMEM ? APKG_NOMEM : APKG_STALE;
         goto done;
     }
@@ -565,7 +591,7 @@ static apkg_status execute_changes_locked(apkg_ctx *c, const apkg_plan *p,
     if (code)
         goto fail;
     code = APKG_IO;
-    if (changes_preflight(c, p, &j, arr, 0)) {
+    if (changes_preflight(c, p, &j, arr, 0, 1)) {
         code = errno == ENOMEM ? APKG_NOMEM : APKG_STALE;
         goto fail;
     }
@@ -608,7 +634,7 @@ static apkg_status execute_changes_locked(apkg_ctx *c, const apkg_plan *p,
     if (code)
         goto fail;
     code = APKG_IO;
-    if (changes_preflight(c, p, &j, arr, 1)) {
+    if (changes_preflight(c, p, &j, arr, 1, 1)) {
         code = errno == ENOMEM ? APKG_NOMEM : APKG_STALE;
         goto fail;
     }
@@ -633,7 +659,9 @@ static apkg_status execute_changes_locked(apkg_ctx *c, const apkg_plan *p,
     if (marker(txn, "decision"))
         goto fail;
     emit(o, r, &seq, APKG_PHASE_COMMIT, 0, c->root);
-    if (changes_preflight(c, p, &j, arr, 1) || ak_fault(4))
+    /* The same trees as right before the decision. An update of the system
+     * goes on to place files, and reads them all once more. */
+    if (changes_preflight(c, p, &j, arr, 1, p->system != NULL) || ak_fault(4))
         goto fail;
     {
         ak_place_progress placing = {o, r, &seq, APKG_PHASE_APPLY};
@@ -643,7 +671,7 @@ static apkg_status execute_changes_locked(apkg_ctx *c, const apkg_plan *p,
     }
     if (state_publish(state, txn, change_limit(c)) || ak_fault(5))
         goto fail;
-    code = recover_changes_locked(c, r, txn, &j, NULL, NULL);
+    code = recover_changes_locked(c, r, txn, &j, !p->system, NULL, NULL);
     if (!code) {
         r->view.committed_generation.state = APKG_KNOWN;
         r->view.committed_generation.value = p->view.generation + 1;
@@ -666,7 +694,7 @@ prepare_fail:
 fail:
     if (!decided && ready) {
         apkg_status recovered =
-            recover_changes_locked(c, r, txn, &j, NULL, NULL);
+            recover_changes_locked(c, r, txn, &j, 0, NULL, NULL);
         if (!recovered)
             result_set(r, code, APKG_RESTORED);
         else {

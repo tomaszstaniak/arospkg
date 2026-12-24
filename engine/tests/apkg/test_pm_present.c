@@ -184,6 +184,15 @@ static void progress(void)
     CHECK(!strcmp(t, "Checking: 2 KB of 2 KB"));
     CHECK(pm_progress_text(APKG_PHASE_CHECK, "", NULL, 0, 0, 0, t, sizeof t) == -1);
     CHECK(!strcmp(t, "Checking..."));
+    {
+        char d[400];
+        pm_downloads_text(3, 13002342, 128ull << 20, d, sizeof d);
+        CHECK(strstr(d, "3, 12.4 MB\n") && strstr(d, "128.0 MB\n"));
+        pm_downloads_text(0, 0, 0, d, sizeof d);
+        CHECK(strstr(d, "none\n") && strstr(d, "none are kept") && strstr(d, "downloads it again"));
+        pm_downloads_text(3, 13002342, 128ull << 20, d, 20);
+        CHECK(strlen(d) < 20);
+    }
 }
 
 static void explain(void)

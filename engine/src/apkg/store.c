@@ -6,13 +6,18 @@
  * with a store that holds a whole system, it is what keeps the store to the
  * bytes repair of the installed versions needs. */
 #define _POSIX_C_SOURCE 200809L
+#include "apkg_client.h"
 #include "internal.h"
 #include "pkg_fs.h"
 #include <dirent.h>
 #include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
+#include <utime.h>
 
 typedef struct {
     char (*names)[65];
@@ -154,20 +159,76 @@ static apkg_status keep_text(void *user, const char *text) {
     ak_json_free(&j);
     return code;
 }
-/* The archives beyond the newest `most`. Their bytes are in the objects of
- * what is installed, so nothing but another download depends on them. */
+/* ---- the downloads kept --------------------------------------------------
+ * Archives stay so that an application is installed again without another
+ * download, up to a limit of space that is the user's own; those used longest
+ * ago go first. Their bytes are in the objects of what is installed, and no
+ * rollback needs them. The limit is one number, in MiB. */
+#define DOWNLOADS_LIMIT 128
+static int limit_path(char out[AK_PATH]) {
+#ifdef __AROS__
+    strcpy(out, "ENVARC:arospkg/downloads");
+    return 0;
+#else
+    const char *p = getenv("APKG_TEST_DOWNLOADS"); /* as APKG_TEST_PLACES */
+    if (!p || !*p || strlen(p) >= AK_PATH)
+        return -1;
+    strcpy(out, p);
+    return 0;
+#endif
+}
+static uint64_t downloads_limit(void) {
+    char path[AK_PATH], *end;
+    unsigned char *text = NULL;
+    size_t n = 0;
+    unsigned long mib = DOWNLOADS_LIMIT;
+    if (!limit_path(path) && !ak_read(path, &text, &n, 32) && n && text[0] >= '0' && text[0] <= '9') {
+        mib = strtoul((char *)text, &end, 10);
+        if (*end && *end != '\n')
+            mib = DOWNLOADS_LIMIT;
+    }
+    free(text);
+    return (uint64_t)(mib > APKG_DOWNLOADS_MOST ? APKG_DOWNLOADS_MOST : mib) << 20;
+}
+apkg_status apkg_client_downloads_limit(unsigned mib, apkg_error **e) {
+    char path[AK_PATH], text[16];
+    if (e)
+        *e = NULL;
+    if (mib > APKG_DOWNLOADS_MOST)
+        return ak_fail(e, APKG_INVALID, "the limit is a number of MiB, at most 65536", "");
+    if (limit_path(path))
+        return ak_fail(e, APKG_UNSUPPORTED, "this setting is kept on AROS only", "");
+#ifdef __AROS__
+    if (ak_exists("ENVARC:arospkg") != 1 && mkdir("ENVARC:arospkg", 0777))
+        return ak_fail(e, APKG_IO, "the drawer for your settings cannot be made", "ENVARC:arospkg");
+#endif
+    int n = snprintf(text, sizeof text, "%u\n", mib);
+    return pkg_fs_write_atomic(path, text, (size_t)n)
+               ? ak_fail(e, APKG_IO, "the limit for downloads cannot be written", path) : APKG_OK;
+}
+/* A download that is used again is the newest one. A time that cannot be set
+ * costs another download at worst. */
+void ak_archive_used(const char *path) {
+    struct utimbuf now;
+    now.actime = now.modtime = time(NULL);
+    (void)utime(path, &now);
+}
 typedef struct {
     char name[69];
     long long when;
+    uint64_t size;
 } dated;
 static int newest_first(const void *a, const void *b) {
     const dated *x = a, *y = b;
     return x->when != y->when ? (x->when < y->when) - (x->when > y->when) : strcmp(x->name, y->name);
 }
-static apkg_status old_archives(apkg_ctx *c, size_t most, uint64_t *files, uint64_t *bytes) {
+/* Every archive with its size and time. `limit` NULL only counts; else the
+ * oldest go until the rest fits, and what went is counted. */
+static apkg_status old_archives(apkg_ctx *c, const uint64_t *limit, uint64_t *files, uint64_t *bytes) {
     char dir[AK_PATH], path[AK_PATH];
     dated *all = NULL;
     size_t count = 0, capacity = 0;
+    uint64_t held = 0;
     struct stat st;
     struct dirent *entry;
     apkg_status code = APKG_OK;
@@ -180,7 +241,7 @@ static apkg_status old_archives(apkg_ctx *c, size_t most, uint64_t *files, uint6
     DIR *d = opendir(dir);
     if (!d)
         return APKG_IO;
-    while (!code && (entry = readdir(d))) {
+    while ((entry = readdir(d))) {
         if (store_name(entry->d_name) != 2)
             continue;
         if (count == capacity) {
@@ -191,25 +252,37 @@ static apkg_status old_archives(apkg_ctx *c, size_t most, uint64_t *files, uint6
             }
             all = grown;
         }
-        strcpy(all[count].name, entry->d_name);
-        all[count++].when = 0;
+        strcpy(all[count++].name, entry->d_name);
     }
     closedir(d);
-    if (!code && count > most) {
-        for (size_t i = 0; i < count; i++)
-            if (!ak_path(path, dir, all[i].name) && !lstat(path, &st))
-                all[i].when = (long long)st.st_mtime;
-        qsort(all, count, sizeof *all, newest_first);
-        for (size_t i = most; i < count && !code; i++) {
-            if (ak_path(path, dir, all[i].name) || lstat(path, &st) || !S_ISREG(st.st_mode))
+    for (size_t i = 0; i < count && !code; i++) {
+        all[i].when = 0, all[i].size = 0;
+        if (ak_path(path, dir, all[i].name) || lstat(path, &st) || !S_ISREG(st.st_mode))
+            continue;
+        all[i].when = (long long)st.st_mtime;
+        all[i].size = (uint64_t)st.st_size;
+        if (!limit) {
+            ++*files;
+            *bytes += all[i].size;
+        }
+    }
+    if (!code && limit) {
+        if (count > 1)
+            qsort(all, count, sizeof *all, newest_first);
+        for (size_t i = 0; i < count && !code; i++) {
+            /* A smaller one further on may still fit: the order is by use,
+             * and what does not fit is passed over. */
+            if (all[i].size <= *limit - held) {
+                held += all[i].size;
                 continue;
-            if (unlink(path))
+            }
+            if (ak_path(path, dir, all[i].name) || unlink(path))
                 code = APKG_IO;
             else {
                 if (files)
                     ++*files;
                 if (bytes)
-                    *bytes += (uint64_t)st.st_size;
+                    *bytes += all[i].size;
             }
         }
     }
@@ -296,6 +369,11 @@ apkg_status ak_store_prune(apkg_ctx *c, int flags, uint64_t *files, uint64_t *by
         *bytes = 0;
     if (code)
         return code;
+    uint64_t limit = flags & AK_PRUNE_ALL_ARCHIVES ? 0 : downloads_limit();
+    if (flags & (AK_PRUNE_ALL_ARCHIVES | AK_PRUNE_ONLY_ARCHIVES)) {
+        apkg_snapshot_free(s);
+        return old_archives(c, &limit, files, bytes);
+    }
     /* A pending transaction still needs what it was approved with. */
     if (s->view.state != APKG_ROOT_READY)
         code = s->view.state == APKG_ROOT_PENDING ? APKG_RECOVERY_REQUIRED
@@ -314,10 +392,16 @@ apkg_status ak_store_prune(apkg_ctx *c, int flags, uint64_t *files, uint64_t *by
     if (!code)
         code = prune_directory(c, "objects", &keep, files, bytes);
     if (!code && (flags & AK_PRUNE_OLD_ARCHIVES))
-        code = old_archives(c, s->nrows > 2 ? s->nrows : 2, files, bytes);
+        code = old_archives(c, &limit, files, bytes);
     else if (!code)
         code = prune_directory(c, "archives", &keep, files, bytes);
     free(keep.names);
     apkg_snapshot_free(s);
     return code;
+}
+/* How many downloads are kept, their size, and the limit. */
+apkg_status ak_downloads(apkg_ctx *c, uint64_t *files, uint64_t *bytes, uint64_t *limit) {
+    *files = *bytes = 0;
+    *limit = downloads_limit();
+    return old_archives(c, NULL, files, bytes);
 }

@@ -175,6 +175,13 @@ static apkg_status file_bytes(const char *path, int output, uint64_t expected,
 apkg_status apkg_channel_fetch(apkg_ctx *ctx, const apkg_channel *channel,
                                uint64_t index, const apkg_observer *observer,
                                apkg_package **out, apkg_error **error) {
+    return ak_channel_fetch(ctx, channel, index, 0, observer, out, error);
+}
+/* `planned` as in ak_package_import. */
+apkg_status ak_channel_fetch(apkg_ctx *ctx, const apkg_channel *channel,
+                             uint64_t index, int planned,
+                             const apkg_observer *observer,
+                             apkg_package **out, apkg_error **error) {
     const apkg_channel_entry_view *row = NULL;
     const char *endpoint = NULL;
     int remote = 0, fd = -1, published = 0;
@@ -227,15 +234,19 @@ apkg_status apkg_channel_fetch(apkg_ctx *ctx, const apkg_channel *channel,
         code = APKG_LIMIT;
         goto done;
     }
-    progress.phase = APKG_PHASE_FETCH;
-    code = ak_import_tick(&progress, 0);
-    if (code)
-        goto done;
     int exists = ak_exists(archive);
     if (exists < 0) {
         code = APKG_IO;
         goto done;
     }
+    /* Kept from before: read and compared, not downloaded. */
+    if (exists)
+        progress.message = APKG_CACHED_ARCHIVE;
+    else
+        progress.phase = APKG_PHASE_FETCH;
+    code = ak_import_tick(&progress, 0);
+    if (code)
+        goto done;
     if (exists) {
         code = file_bytes(archive, -1, row->archive_bytes,
                           row->archive_digest.bytes, &progress, observer);
@@ -307,12 +318,15 @@ apkg_status apkg_channel_fetch(apkg_ctx *ctx, const apkg_channel *channel,
     }
     progress.has_phase = 1;
     progress.phase = APKG_PHASE_CHECK;
+    progress.message = NULL;
     code = ak_import_tick(&progress, 0);
     if (code)
         goto done;
+    if (exists)
+        ak_archive_used(archive);
     const char *input = exists ? archive : temp;
     apkg_text path = {input, strlen(input)};
-    code = apkg_package_import(ctx, path, &silent, &actual, error);
+    code = ak_package_import(ctx, path, planned, &silent, &actual, error);
     if (code)
         goto done;
     if (memcmp(actual->digest.bytes, row->descriptor_digest.bytes, 32) ||

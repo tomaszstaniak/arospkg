@@ -47,6 +47,11 @@ typedef struct {
 
 apkg_status ak_day_read(const char *root, unsigned want, ak_day *, apkg_error **);
 void ak_day_free(ak_day *);
+/* apkg_client_refresh for a caller that holds what ak_day_read gave it just
+ * before (held may be NULL). *same: the catalogue is the one held, whose time
+ * was set to now; else it is to be read again. */
+apkg_status ak_day_refresh(const char *root, const char *name, int json, const apkg_observer *, ak_day *held,
+                           int *same, char **report, apkg_error **);
 /* The day a package was installed in its present form, "" when not known. */
 void ak_day_installed_when(const char *root, const char *name, char *out, size_t);
 /* 1 when 0.8 manages the root and nothing has begun to change that. */

@@ -125,6 +125,13 @@ int ak_buf_add(ak_buf *, const char *, ...) __attribute__((format(printf, 2, 3))
 int ak_buf_add(ak_buf *, const char *, ...);
 #endif
 apkg_status ak_tree_normalize(const char *, char **);
+apkg_status ak_package_import(apkg_ctx *, apkg_text archive, int planned,
+                              const apkg_observer *, apkg_package **, apkg_error **);
+apkg_status ak_channel_fetch(apkg_ctx *, const apkg_channel *, uint64_t index, int planned,
+                             const apkg_observer *, apkg_package **, apkg_error **);
+/* Whether the store has an object of that size by that name; its bytes are
+ * not read. Only where they are checked as they are used. */
+apkg_status ak_blob_present(apkg_ctx *, const char *, uint64_t);
 apkg_status ak_blob_retain(apkg_ctx *, const char *, uint64_t, const char *);
 int ak_fault(int);
 int ak_publish(const char *, const char *);
@@ -140,7 +147,7 @@ typedef struct {
     apkg_id operation_id;
     uint64_t sequence, completed, total, last_emitted;
     long long last_ms;
-    const char *subject;
+    const char *subject, *message;
     int unknown_total, has_phase;
     apkg_phase phase, last_phase;
 } ak_import_progress;
@@ -366,9 +373,11 @@ apkg_status ak_store_check(const char *store, const char *root);
 /* What a prune removes besides what nothing needs. */
 enum {
     AK_PRUNE_HISTORY = 1, /* the return points too: no rollback after it */
-    /* After a change: the newest archives stay, one for each package, so that
-     * what was removed or refused comes back without a download. */
-    AK_PRUNE_OLD_ARCHIVES = 2
+    /* After a change: the downloads stay, up to the user's limit. */
+    AK_PRUNE_OLD_ARCHIVES = 2,
+    /* The downloads alone, those over the limit or all of them. */
+    AK_PRUNE_ONLY_ARCHIVES = 4,
+    AK_PRUNE_ALL_ARCHIVES = 8
 };
 apkg_status ak_store_prune(apkg_ctx *, int flags, uint64_t *, uint64_t *);
 /* `text` is an installed entry or a whole root state whose files stay. */
@@ -379,6 +388,9 @@ apkg_status ak_history_prune(apkg_ctx *, const apkg_snapshot *, int everything, 
 /* After a committed change of applications: history and objects nothing can
  * go back to are removed. Failing leaves a larger store, nothing else. */
 void ak_retention(apkg_ctx *, const apkg_plan *);
+apkg_status ak_downloads_prune(apkg_ctx *, int all, uint64_t *files, uint64_t *bytes, apkg_error **);
+apkg_status ak_downloads(apkg_ctx *, uint64_t *files, uint64_t *bytes, uint64_t *limit);
+void ak_archive_used(const char *path);
 /* The reader set by apkg_client_unpacker (an apkg_unpack_fn), or NULL. */
 int (*ak_client_unpacker(void))(const char *, const char *, char[160]);
 /* The application.json arospkg 0.8 wrote for an archive without one, from its
@@ -521,7 +533,15 @@ struct apkg_ctx {
     int takeover;
     /* Set between ak_blob_batch_begin and _end: many objects, one flush. */
     ak_blob_batch *batch;
+    /* The drawer of the objects, checked once for a loop over the files of
+     * one package (ak_objects_hold); "" outside of such a loop. */
+    char objects[AK_PATH];
 };
+apkg_status ak_sources_refresh(const char *root, const char *name, int json,
+                               const apkg_observer *, char **report,
+                               int *changed, apkg_error **);
+void ak_objects_hold(apkg_ctx *);
+void ak_objects_release(apkg_ctx *);
 /* Between these two an object taken in by ak_blob_ingest is written, but has
  * no name in the store yet and cannot be read from it. The end flushes all
  * of them at once, names them, and flushes the names; given an error, it

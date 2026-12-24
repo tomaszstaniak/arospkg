@@ -96,6 +96,9 @@ void pm_recover_command(const char *root, char *out, size_t n);
    and the amount ("Downloading folio: 1.2 MB of 3.4 MB"). `unit` is the
    engine's (bytes, files, packages, or ""). Returns the percentage to
    show, or -1 when the total is not known. */
+/* The kept downloads in words: "3 downloaded archives, 12.4 MB. ..." */
+void pm_downloads_text(unsigned long long files, unsigned long long bytes, unsigned long long limit,
+                       char *out, size_t n);
 int  pm_progress_text(int phase, const char *unit, const char *subject,
                       unsigned long long done, unsigned long long total, int total_known,
                       char *out, size_t n);

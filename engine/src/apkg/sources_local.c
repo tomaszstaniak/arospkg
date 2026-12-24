@@ -613,6 +613,12 @@ done:
 apkg_status apkg_client_source_refresh(const char *root, const char *name,
                                        int json, const apkg_observer *observer,
                                        char **report, apkg_error **e) {
+    return ak_sources_refresh(root, name, json, observer, report, NULL, e);
+}
+/* *changed is 0 only when every source was read and had what is kept. */
+apkg_status ak_sources_refresh(const char *root, const char *name, int json,
+                               const apkg_observer *observer, char **report,
+                               int *changed, apkg_error **e) {
     apkg_ctx *c = NULL;
     apkg_snapshot *s = NULL;
     ak_source *rows = NULL;
@@ -623,12 +629,15 @@ apkg_status apkg_client_source_refresh(const char *root, const char *name,
     long long now = (long long)time(NULL);
     if (e)
         *e = NULL;
+    if (changed)
+        *changed = 1;
     if (!report)
         return APKG_INVALID;
     *report = NULL;
     if (!root || (json != 0 && json != 1))
         return APKG_INVALID;
     b.max = AK_MAX;
+    size_t other = 0;
     code = open_read(root, &c, &s, e);
     if (!code)
         code = ak_sources_rows(s->raw, &rows, &count, 0);
@@ -652,6 +661,7 @@ apkg_status apkg_client_source_refresh(const char *root, const char *name,
             refresh_one(c, &rows[i], observer, &facts, &status, detail);
         if (status == APKG_CANCELLED || status == APKG_NOMEM)
             code = status;
+        other += r != R_UNCHANGED;
         if (status && !first)
             first = status;
         if (json) {
@@ -682,6 +692,8 @@ apkg_status apkg_client_source_refresh(const char *root, const char *name,
     }
     if (!code) {
         code = finish(&b, report);
+        if (changed && !code && !first && !other)
+            *changed = 0;
         if (!code && first) {
             code = first;
             ak_fail(e, code,

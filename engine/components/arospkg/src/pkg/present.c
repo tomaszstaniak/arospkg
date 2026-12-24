@@ -180,6 +180,7 @@ void pr_progress(const char *id, const char *phase, unsigned long done, unsigned
     (void)id; /* the operation's heading names the package, not every line */
     if (json_mode) return;
     label = !strcmp(phase, "download") ? "Downloading" :
+            !strcmp(phase, "cached") ? "Using cached archive" :
             !strcmp(phase, "verify") ? "Verifying archive" :
             !strcmp(phase, "extract") ? "Installing files" : NULL;
     if (!label) return;                 /* publish: part of installing files */

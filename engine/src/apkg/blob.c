@@ -91,10 +91,23 @@ static apkg_status ak_stream_hash_with(unsigned char *buffer, const char *path, 
 }
 /* The 64 KiB I/O buffer is heap memory: an AROS task stack has no guard
  * page, and these calls nest under deep tree walks. */
+#ifdef APKG_TESTING
+/* How many files were read for their hash alone since the last reset. */
+static unsigned hashed;
+unsigned apkg_test_hashed(int reset) {
+    unsigned n = hashed;
+    if (reset)
+        hashed = 0;
+    return n;
+}
+#endif
 apkg_status ak_stream_hash(const char *path, uint64_t *size, char hex[65],
                            unsigned char head[64], size_t *head_size) {
     unsigned char *buffer = malloc(AK_CHUNK);
     apkg_status code;
+#ifdef APKG_TESTING
+    hashed++;
+#endif
     if (!buffer)
         return APKG_NOMEM;
     code = ak_stream_hash_with(buffer, path, size, hex, head, head_size);
@@ -140,12 +153,22 @@ static apkg_status store_dir(apkg_ctx *c, char *out, int create) {
     }
     return APKG_OK;
 }
+/* A store that is not there yet is not held: the first object makes it. */
+void ak_objects_hold(apkg_ctx *c) {
+    char dir[AK_PATH];
+    c->objects[0] = 0;
+    if (!store_dir(c, dir, 0))
+        strcpy(c->objects, dir);
+}
+void ak_objects_release(apkg_ctx *c) { c->objects[0] = 0; }
 apkg_status ak_blob_path(apkg_ctx *c, const char *sha, char *out) {
     char dir[AK_PATH];
     unsigned char digest[32];
     apkg_status code;
     if (!c || !sha || ak_hex(sha, digest, 32))
         return APKG_INVALID;
+    if (*c->objects)
+        return ak_path(out, c->objects, sha) ? APKG_LIMIT : APKG_OK;
     code = store_dir(c, dir, 0);
     if (code)
         return code;
@@ -168,6 +191,16 @@ apkg_status ak_blob_check(apkg_ctx *c, const char *sha, uint64_t size,
     const char *cpu = pkg_application_binary_arch(head, hn);
     return target && *cpu && !pkg_target_cpu_matches(target, cpu) ? APKG_TARGET
                                                                   : APKG_OK;
+}
+apkg_status ak_blob_present(apkg_ctx *c, const char *sha, uint64_t size) {
+    char path[AK_PATH];
+    struct stat st;
+    apkg_status code = ak_blob_path(c, sha, path);
+    if (code)
+        return code;
+    if (lstat(path, &st))
+        return errno == ENOENT ? APKG_NOT_FOUND : APKG_IO;
+    return !S_ISREG(st.st_mode) || (uint64_t)st.st_size != size ? APKG_INTEGRITY : APKG_OK;
 }
 static apkg_status temp_open(apkg_ctx *c, char *dir, char *path, int *out) {
     unsigned char random[16];
@@ -430,7 +463,8 @@ apkg_status ak_blob_inline(apkg_ctx *c, const ak_json *j, int entry) {
     return code;
 }
 static apkg_status ak_blob_copy_with(unsigned char *buffer, apkg_ctx *c, const char *sha, uint64_t size, const char *fallback, const char *destination) {
-    apkg_status code = ak_blob_check(c, sha, size, NULL);
+    /* The bytes are hashed and compared below, as they are copied. */
+    apkg_status code = ak_blob_present(c, sha, size);
     char path[AK_PATH];
     if (code == APKG_NOT_FOUND && fallback) {
         int input = regular_open(fallback);
@@ -507,7 +541,7 @@ apkg_status ak_blob_copy(apkg_ctx *c, const char *sha, uint64_t size,
     free(buffer);
     return code;
 }
-apkg_status ak_package_payload_check(apkg_ctx *c, const apkg_package *p) {
+static apkg_status payload_check(apkg_ctx *c, const apkg_package *p) {
     int arr = ak_member(&p->json, ak_member(&p->json, 0, "body"), "files");
     /* A system tree holds files for other processors by design: the i386
      * modules of a boot loader, firmware loaders, keymaps in the Amiga hunk
@@ -535,6 +569,12 @@ apkg_status ak_package_payload_check(apkg_ctx *c, const apkg_package *p) {
                 return code;
         }
     return APKG_OK;
+}
+apkg_status ak_package_payload_check(apkg_ctx *c, const apkg_package *p) {
+    ak_objects_hold(c);
+    apkg_status code = payload_check(c, p);
+    ak_objects_release(c);
+    return code;
 }
 apkg_status ak_blob_retain(apkg_ctx *c, const char *sha, uint64_t size,
                            const char *source) {
@@ -573,6 +613,10 @@ apkg_status ak_import_tick(ak_import_progress *p, uint64_t added) {
     event.cancellable = 1;
     event.subject.data = p->subject;
     event.subject.size = strlen(p->subject);
+    if (p->message) {
+        event.message.data = p->message;
+        event.message.size = strlen(p->message);
+    }
     event.unit.data = "bytes";
     event.unit.size = 5;
     p->last_ms = now;

@@ -1178,6 +1178,7 @@ void apkg_classic_usage_all(void)
            "  requires <id>       Check system requirements for a package\n"
            "  unlock              Remove a stale lock of arospkg 0.8\n"
            "  doctor --retry      Retry pending recovery\n"
+           "  cache               Show, limit or clear the downloaded archives; see apkg cache --help\n"
            "  prune               Remove downloads and history nothing needs any more\n"
            "  --index <file>      Read a local catalogue file\n"
            "  --index-url <url>   With update, while arospkg 0.8 manages the drawer:\n"
@@ -1201,7 +1202,7 @@ static int is_command(const char *w)
 {
     static const char *const commands[] = { "list", "show", "info", "search", "install", "upgrade", "update", "outdated",
         "recent", "rollback", "remove", "verify", "doctor", "run", "open", "requires", "unlock", "import",
-        "assert-hash", "place", NULL };
+        "assert-hash", "place", "cache", NULL };
     for (int i = 0; commands[i]; i++) if (!strcmp(w, commands[i])) return 1;
     return 0;
 }
@@ -1227,7 +1228,8 @@ int apkg_classic_wanted(int argc, char **argv)
     if (!command) return argc > 1;
     /* Only this syntax takes options before the command. */
     if (!is_command(command)) return root && argv[1][0] == '-';
-    if (root || !first || !strcmp(command, "assert-hash") || !strcmp(command, "place")) return 1;
+    if (root || !first || !strcmp(command, "assert-hash") || !strcmp(command, "place") ||
+        !strcmp(command, "cache")) return 1;
     if (!strcmp(command, "run") && strpbrk(first, ":/")) {
         /* run DRAWER [ARGUMENTS] is the drawer of a program; run ROOT NAME
            names a drawer that apkg manages. */
@@ -1427,12 +1429,13 @@ static pkg_status refresh(pkg_ctx *c, const char *root, const char *url, int jso
     char *report = NULL, line[600];
     apkg_error *err = NULL;
     apkg_status code;
+    int same = 0;
     if (view_legacy(c)) code = ak_day_legacy_refresh(root, url, &err);
     else if (url)
         return pkg_fail(e, PKG_E_CONFLICT, "this drawer has software sources, so the catalogue has no single address",
                         "Add an address with: apkg source-add, or in PkgManager's Settings > Preferences.", url);
     else {
-        code = apkg_client_refresh(root, NULL, json, NULL, &report, &err);
+        code = view_refresh(c, root, json, &same, &report, &err);
         if (json && report) puts(report);
         for (const char *p = json ? NULL : report; p && *p;) {
             /* NAME, what happened, and why not. */
@@ -1452,7 +1455,7 @@ static pkg_status refresh(pkg_ctx *c, const char *root, const char *url, int jso
         }
         apkg_client_text_free(report);
     }
-    view_reload(c);
+    if (!same) view_reload(c);
     if (code) return view_error(e, code, err, root, root);
     apkg_error_free(err);
     return PKG_OK;
@@ -1551,6 +1554,54 @@ static int place_command(const char *root, const char *const *w, int n, const ch
     place_usage();
     return 5;
 }
+/* A size as a person reads it. */
+static const char *size_words(uint64_t v, char out[32])
+{
+    if (v < 1024) snprintf(out, 32, "%u bytes", (unsigned)v);
+    else if (v < 1024 * 1024) snprintf(out, 32, "%u KiB", (unsigned)(v >> 10));
+    else snprintf(out, 32, "%u.%u MiB", (unsigned)(v >> 20), (unsigned)((v & 0xFFFFF) * 10 >> 20));
+    return out;
+}
+static void cache_usage(void)
+{
+    printf("Downloaded archives kept so that installing again needs no download.\n\n"
+           "  apkg cache                Show how much space they take, and the limit\n"
+           "  apkg cache --limit <n>    Keep at most n MiB (0 = none); the longest unused go first\n"
+           "  apkg cache --clear        Remove them all\n\n"
+           "They are not needed for rollback. apkg prune removes them together with stored\n"
+           "files that nothing needs any more.\n");
+}
+/* `apkg cache`: the drawer and its places together. */
+static int cache_command(const char *root, const char *limit, int clear, int json)
+{
+    apkg_error *err = NULL;
+    apkg_status code = APKG_OK;
+    char a[32], b[32];
+    uint64_t files = 0, bytes = 0, most = 0, gone = 0, freed = 0;
+    if (limit) {
+        char *end;
+        unsigned long mib = strtoul(limit, &end, 10);
+        if (*limit < '0' || *limit > '9' || *end || mib > APKG_DOWNLOADS_MOST) {
+            printf("apkg cache: --limit takes a number of MiB, 0 to %u. Nothing was changed.\n", APKG_DOWNLOADS_MOST);
+            return 5;
+        }
+        code = apkg_client_downloads_limit((unsigned)mib, &err);
+    }
+    if (!code && (clear || limit)) code = apkg_client_downloads_clear(root, clear, &gone, &freed, &err);
+    if (!code) code = apkg_client_downloads(root, &files, &bytes, &most, &err);
+    if (code) return import_failed(code, err, root);
+    if (json) {
+        printf("{ \"files\": %llu, \"bytes\": %llu, \"limit\": %llu, \"removed_files\": %llu, \"removed_bytes\": %llu }\n",
+               (unsigned long long)files, (unsigned long long)bytes, (unsigned long long)most,
+               (unsigned long long)gone, (unsigned long long)freed);
+        return 0;
+    }
+    if (gone) printf("Removed %llu downloaded archive%s, %s.\n", (unsigned long long)gone, gone == 1 ? "" : "s", size_words(freed, a));
+    else if (clear) printf("There were no downloaded archives.\n");
+    if (!clear) printf("Downloaded archives: %llu, %s of at most %s.\n", (unsigned long long)files,
+                       size_words(bytes, a), size_words(most, b));
+    return 0;
+}
 /* The places get the sources the main drawer got, and their catalogues. */
 static void refresh_places(pkg_ctx *c, const char *root)
 {
@@ -1581,6 +1632,8 @@ static const char *usual_root(void)
 static int one(int argc, char **argv)
 {
     const char *root = usual_root();
+    const char *limit_word = NULL;
+    int clear = 0;
     int named_root = 0, remember = 0, forget = 0, leave = 0;
     const char *category = NULL, *usual = NULL;
     const char *index = NULL;
@@ -1627,9 +1680,10 @@ static int one(int argc, char **argv)
         else if (!strcmp(argv[i], "--all-abi")) pkg_set_abi_show_all(1);
         else if (!strcmp(argv[i], "--json")) json = 1;
         else if (!strcmp(argv[i], "--all")) all = 1;
-        else if (!strcmp(argv[i], "--limit") && i + 1 < argc) limit = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--limit") && i + 1 < argc) limit = atoi(limit_word = argv[++i]);
         else if (!strcmp(argv[i], "--days") && i + 1 < argc) days = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--since") && i + 1 < argc) since = argv[++i];
+        else if (!strcmp(argv[i], "--clear")) clear = 1;
         else if (!strcmp(argv[i], "--builds")) builds = 1;
         else if (!strcmp(argv[i], "--added")) added_only = 1;
         else if (!strcmp(argv[i], "--yes")) assume_yes = 1;
@@ -1672,7 +1726,9 @@ static int one(int argc, char **argv)
         else if (!strcmp(argv[i], "--help-all")) { apkg_classic_usage_all(); apkg_classic_drawer_help(stdout); return 0; }
         else if (!strcmp(argv[i], "--help-testing")) { usage_testing(); return 0; }
         else if (!strcmp(argv[i], "--help") || !strcmp(argv[i], "-h")) {
-            if (cmd && !strcmp(cmd, "place")) place_usage(); else apkg_classic_usage();
+            if (cmd && !strcmp(cmd, "place")) place_usage();
+            else if (cmd && !strcmp(cmd, "cache")) cache_usage();
+            else apkg_classic_usage();
             return 0;
         }
         else if (argv[i][0] == '-' && argv[i][1]) {
@@ -1701,6 +1757,14 @@ static int one(int argc, char **argv)
     }
     /* A drawer named with --root is where the user wants it. */
     view_rules = !named_root;
+    if (clear && strcmp(cmd, "cache")) {
+        printf("apkg %s: --clear goes with cache. Nothing was changed.\n", cmd);
+        return 5;
+    }
+    if (!strcmp(cmd, "cache")) {
+        if (nrest || (clear && limit_word)) { cache_usage(); return 5; }
+        return cache_command(root, limit_word, clear, json);
+    }
     if (!strcmp(cmd, "place")) return place_command(root, rest, nrest, category, usual, forget, leave, json);
     changing = !strcmp(cmd, "install") || !strcmp(cmd, "upgrade") || !strcmp(cmd, "remove") || !strcmp(cmd, "rollback");
     /* --all stands for every name, so it goes with no name and only where it

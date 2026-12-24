@@ -157,7 +157,7 @@ typedef struct pm_msg_s {
 #endif
     unsigned long long common_done, common_total, common_event_sequence;
     unsigned char common_operation_id[16];
-    int common_phase;
+    int common_phase, common_cached; /* cached: an archive kept from before is read */
     int            common_total_known, common_status, common_outcome;
     int            common_profile_saved; /* successful atomic settings write */
     char           note[200];   /* a replacement recovery finished when the root was opened */

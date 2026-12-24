@@ -128,6 +128,21 @@ otherwise leave an unparseable active transaction. Rollback moves an owned tree
 into the retained journal instead of deleting its bytes. Garbage collection is
 an explicit future retention-policy operation; this subset does not prune.
 
+### What is read again after the decision
+
+Before the decision every tree of the change is read twice: when it is
+prepared, and right before the marker is written. An operation on
+applications that goes on in the same process, under the same lock, then only
+recognises its drawers: the live and the held one by volume and object number,
+the state by its bytes, the journal by its markers, digests and states. A
+drawer exchanged in between is seen; files changed inside it in that moment
+are the user's edits, which `verify` shows. A volume without object numbers,
+as FAT, cannot tell drawers apart, so their files are read again there.
+
+Recovery of an operation that was cut off, and every change of a system
+package, reads all files again. Neither size nor time of a file is taken as
+proof of its contents.
+
 ## A live tree in use
 
 A change renames the live tree of a package into the journal. On AROS a lock

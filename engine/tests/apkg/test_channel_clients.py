@@ -97,6 +97,12 @@ class ChannelClients(unittest.TestCase):
    def change(user,p,text):(endpoint/'current').write_text('00'*32+'\n');return 1
    self.assertEqual(apply(root,endpoint,selection(endpoint),change),(8,0));self.assertEqual((root/'.apkg/state').read_bytes(),before);self.assertFalse((root/'app').exists());(endpoint/'current').write_bytes(reference)
    @EVENT_FN
+   def cancel(user,event):
+    # Kept from the first attempt: read here, in a phase of its own.
+    e=event.contents;return int(e.phase==0 and C.string_at(e.message.data,e.message.size)==b'Using cached archive' if e.message.data else 0)
+   observer=Observer(cancel,None,None);self.assertEqual(apply(root,endpoint,selection(endpoint),observer=C.byref(observer)),(16,None));self.assertEqual((root/'.apkg/state').read_bytes(),before)
+   for p in store_dir(root,'archives').iterdir():p.unlink()
+   @EVENT_FN
    def cancel(user,event):return int(event.contents.phase==1)
    observer=Observer(cancel,None,None);self.assertEqual(apply(root,endpoint,selection(endpoint),observer=C.byref(observer)),(16,None));self.assertEqual((root/'.apkg/state').read_bytes(),before)
  def test_selected_corrupt_archive_refuses_without_install_or_floor_change(self):

@@ -73,9 +73,12 @@ static int blob_compare(const void *a, const void *b) {
     int order = strcmp(x->sha, y->sha);
     return order ? order : (x->token > y->token) - (x->token < y->token);
 }
-apkg_status apkg_package_import(apkg_ctx *c, apkg_text archive,
-                                const apkg_observer *observer,
-                                apkg_package **out, apkg_error **e) {
+/* With `planned`, the caller plans the package next, and the plan reads the
+ * stored objects again, with the question of their processor
+ * (ak_plan_state). A system package is not planned that way. */
+apkg_status ak_package_import(apkg_ctx *c, apkg_text archive, int planned,
+                              const apkg_observer *observer,
+                              apkg_package **out, apkg_error **e) {
     char path[AK_PATH];
     unsigned char header[8], *descriptor = NULL, *signature = NULL;
     size_t dn = 0, sn = 0;
@@ -261,7 +264,8 @@ apkg_status apkg_package_import(apkg_ctx *c, apkg_text archive,
         code = APKG_STALE;
         goto done;
     }
-    code = ak_package_payload_check(c, p);
+    if (!planned || ak_package_system(p))
+        code = ak_package_payload_check(c, p);
     if (code)
         goto done;
     *out = p;
@@ -280,6 +284,11 @@ done:
     if (code && e && !*e)
         ak_fail(e, code, "signed package archive refused", path);
     return code;
+}
+apkg_status apkg_package_import(apkg_ctx *c, apkg_text archive,
+                                const apkg_observer *observer,
+                                apkg_package **out, apkg_error **e) {
+    return ak_package_import(c, archive, 0, observer, out, e);
 }
 /* Put back into the store the listed objects (sorted digests) an archive
  * carries. The archive is not trusted and need not be: each object is

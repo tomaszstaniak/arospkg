@@ -857,3 +857,81 @@ apkg_status apkg_client_run(const char *root, const char *name,
     free(application);
     return code;
 }
+
+/* ---- the downloads kept (store.c) ------------------------------------------
+ * Of a drawer and of its places that are there now. */
+typedef apkg_status (*downloads_fn)(apkg_ctx *, void *, apkg_error **);
+static apkg_status each_place(const char *root, apkg_mode mode, downloads_fn fn, void *user, apkg_error **e) {
+    char *places = NULL;
+    apkg_status code = apkg_client_places(root, &places, e);
+    const char *at = root;
+    for (char *rest = places; !code && at;) {
+        apkg_ctx *c = NULL;
+        code = open_root(at, mode, NULL, &c, e);
+        if (!code)
+            code = fn(c, user, e);
+        apkg_close(c);
+        at = NULL;
+        while (*rest && !at) {
+            /* PATH, here or away, what is in it. */
+            char *line = rest, *tab;
+            rest += strcspn(rest, "\n");
+            if (*rest)
+                *rest++ = 0;
+            if ((tab = strchr(line, '\t'))) {
+                *tab++ = 0;
+                if (!strncmp(tab, "here\t", 5))
+                    at = line;
+            }
+        }
+    }
+    apkg_client_text_free(places);
+    return code;
+}
+typedef struct {
+    uint64_t files, bytes, limit;
+    int all;
+} downloads;
+static apkg_status count_downloads(apkg_ctx *c, void *user, apkg_error **e) {
+    downloads *d = user;
+    uint64_t files, bytes;
+    (void)e;
+    apkg_status code = ak_downloads(c, &files, &bytes, &d->limit);
+    d->files += files;
+    d->bytes += bytes;
+    return code;
+}
+static apkg_status clear_downloads(apkg_ctx *c, void *user, apkg_error **e) {
+    downloads *d = user;
+    uint64_t files = 0, bytes = 0;
+    apkg_status code = ak_downloads_prune(c, d->all, &files, &bytes, e);
+    d->files += files;
+    d->bytes += bytes;
+    return code;
+}
+apkg_status apkg_client_downloads(const char *root, uint64_t *files, uint64_t *bytes, uint64_t *limit, apkg_error **e) {
+    downloads d = {0};
+    if (e)
+        *e = NULL;
+    if (!root || !files || !bytes || !limit)
+        return APKG_INVALID;
+    apkg_status code = each_place(root, APKG_READ, count_downloads, &d, e);
+    *files = d.files;
+    *bytes = d.bytes;
+    *limit = d.limit;
+    return code;
+}
+apkg_status apkg_client_downloads_clear(const char *root, int all, uint64_t *files, uint64_t *bytes, apkg_error **e) {
+    downloads d = {0};
+    if (e)
+        *e = NULL;
+    if (!root)
+        return APKG_INVALID;
+    d.all = all;
+    apkg_status code = each_place(root, APKG_WRITE, clear_downloads, &d, e);
+    if (files)
+        *files = d.files;
+    if (bytes)
+        *bytes = d.bytes;
+    return code;
+}

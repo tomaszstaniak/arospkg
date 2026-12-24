@@ -524,7 +524,12 @@ with mode 0600 in a mode 0700 directory. Exclusive incoming files are flushed
 before no-overwrite publication and directory flush. Cache hits are rehashed;
 corrupt existing bytes are preserved and refused. Cancellation and ordinary
 failures remove the operation's incoming file. A process killed during a copy
-can leave unreferenced staging data; garbage collection is not implemented.
+can leave unreferenced staging data, which `apkg prune` removes.
+Archives stay after a change up to a limit of space (128 MiB, or the number of
+MiB in `ENVARC:arospkg/downloads`); using one again sets its time, and those
+used longest ago go first. No rollback or repair reads them. The events of an
+archive that is kept have the phase CHECK and the message
+`APKG_CACHED_ARCHIVE`.
 A failure after cache publication can leave a verified archive for safe retry.
 Imported payload objects may also remain as preparation. Fetch does not commit
 installed state or advance database generation.

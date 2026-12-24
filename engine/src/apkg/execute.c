@@ -374,14 +374,15 @@ static int retain_package(apkg_ctx *c, const ak_json *j, int arr,
             ak_u64(j, ak_member(j, (int)i, "size"), &n) ||
             ak_path(source, live, rel))
             code = APKG_INVALID;
-        else
+        else if ((code = ak_blob_present(c, sha, n)) == APKG_NOT_FOUND)
             code = ak_blob_retain(c, sha, n, source);
     }
     code = ak_blob_batch_end(c, code);
     return code ? blob_errno(code) : 0;
 }
-static int stage_package(apkg_ctx *c, const char *tree, const ak_json *j,
-                         const char *fallback) {
+static int stage_files(apkg_ctx *c, const char *tree, const ak_json *j,
+                       const char *fallback) {
+    char made[AK_PATH] = ""; /* the drawer the last file went into */
     int body = ak_member(j, 0, "body");
     int arr = ak_member(j, body < 0 ? 0 : body, "files");
     size_t i;
@@ -394,8 +395,15 @@ static int stage_package(apkg_ctx *c, const char *tree, const ak_json *j,
         unsigned char *bytes;
         char *hex;
         if (ak_path_string(j, ak_member(j, (int)i, "path"), rel, sizeof rel) ||
-            mkdir_parents(tree, rel) || ak_path(path, tree, rel))
+            ak_path(path, tree, rel))
             return -1;
+        size_t parent = strrchr(rel, '/') ? (size_t)(strrchr(rel, '/') - rel) : 0;
+        if (parent && (strncmp(made, rel, parent) || made[parent])) {
+            if (mkdir_parents(tree, rel))
+                return -1;
+            memcpy(made, rel, parent);
+            made[parent] = 0;
+        }
         if (ak_equal(j, ak_member(j, (int)i, "type"), "directory")) {
             if (mkdir(path, 0700) && errno != EEXIST)
                 return -1;
@@ -449,6 +457,15 @@ static int stage_package(apkg_ctx *c, const char *tree, const ak_json *j,
             return -1;
     }
     return ak_sync_dir(tree);
+}
+static int stage_package(apkg_ctx *c, const char *tree, const ak_json *j,
+                         const char *fallback) {
+    ak_objects_hold(c);
+    int bad = stage_files(c, tree, j, fallback);
+    int why = errno;
+    ak_objects_release(c);
+    errno = why;
+    return bad;
 }
 /* The descriptor's paths, sorted once: each entry of the walked tree is
  * looked up, not searched for, so the check stays linear in the files. */
@@ -796,7 +813,7 @@ static apkg_status recover_locked(apkg_ctx *c, apkg_result *result,
         goto done;
     body = ak_member(&plan, 0, "body");
     if (ak_equal(&plan, ak_member(&plan, body, "action"), "changes")) {
-        r = recover_changes_locked(c, result, txn, &plan, o, e);
+        r = recover_changes_locked(c, result, txn, &plan, 0, o, e);
         goto done;
     }
     {
@@ -1082,6 +1099,9 @@ apkg_status apkg_store_prune(apkg_ctx *c, uint64_t *files, uint64_t *bytes,
 apkg_status apkg_store_prune_all(apkg_ctx *c, uint64_t *files, uint64_t *bytes,
                                  apkg_error **e) {
     return prune(c, AK_PRUNE_HISTORY, files, bytes, e);
+}
+apkg_status ak_downloads_prune(apkg_ctx *c, int all, uint64_t *files, uint64_t *bytes, apkg_error **e) {
+    return prune(c, all ? AK_PRUNE_ALL_ARCHIVES : AK_PRUNE_ONLY_ARCHIVES, files, bytes, e);
 }
 void ak_retention(apkg_ctx *c, const apkg_plan *p) {
     if (p->changes && !p->system)

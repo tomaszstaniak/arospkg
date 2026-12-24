@@ -5,7 +5,9 @@ drawer is not named, a plain change needs no digest, and exit codes are
 0.8's (0 done, 5 usage or unanswered, 10 failed)."""
 import hashlib
 import json
+import os
 import unittest
+from unittest.mock import patch
 import test_takeover
 from support import *
 from test_channel import CHANNEL
@@ -119,20 +121,94 @@ class Classic(test_takeover.Takeover):
         self.assertFalse((self.d / 'none').exists())
         self.assertIn('migrate move', cli('migrate', '--help').stdout)
 
-    def test_history_and_archives_do_not_grow_with_each_release(self):
+    def test_an_update_without_changes_says_so_and_forgets_the_last_news(self):
+        self.ok(cli('source-add', self.root, 'main', self.s.main, CHANNEL, '--yes'))
+        self.run_('update')
+        self.s.offer(self.s.main, 'fresh', '1.0', b'fresh')
+        first = self.run_('update')
+        self.assertIn('main: updated', first)
+        news = lambda: json.loads(self.run_('recent', '--since-last-update', '--json'))['items']
+        self.assertEqual([x['id'] for x in news()], ['fresh'])
+        def tail(said):
+            return said[said.index('Updated the package catalogue'):].splitlines()[0]
+        again = self.run_('update')
+        self.assertIn('main: nothing new', again)
+        self.assertEqual(tail(again), tail(first))
+        self.assertEqual(news(), [])
+        self.assertIn('fresh', self.run_('search', 'fresh'))
+
+    def kept(self, kind):
+        return [p for p in self.d.rglob('*') if self.s.main not in p.parents and p.parent.name == kind]
+
+    def test_history_does_not_grow_with_each_release(self):
         self.ok(cli('source-add', self.root, 'main', self.s.main, CHANNEL, '--yes'))
         counts = []
         for v in range(1, 8):
             self.s.offer(self.s.main, 'fresh', f'{v}.0', b'release %d' % v)
             self.run_('update')
             self.run_('install' if v == 1 else 'upgrade', 'fresh')
-            store = [p for p in self.d.rglob('*') if self.s.main not in p.parents]
-            counts.append((len([p for p in store if p.parent.name == 'archives']),
-                           len([p for p in store if p.parent.name == 'objects'])))
-        self.assertLessEqual(counts[-1][0], len(self.run_('list').split()))
+            counts.append(len(self.kept('objects')))
         self.assertEqual(counts[-1], counts[-3])
         self.run_('rollback', 'fresh')
         self.assertEqual((self.root / 'fresh/Drawer/program').read_bytes(), b'release 6')
+
+    def test_downloads_are_kept_up_to_the_limit_of_the_user(self):
+        setting = self.d / 'downloads'
+        with patch.dict(os.environ, APKG_TEST_DOWNLOADS=str(setting)):
+            self.ok(cli('source-add', self.root, 'main', self.s.main, CHANNEL, '--yes'))
+            for n in ('one', 'two', 'six'):
+                self.s.offer(self.s.main, n, '1.0', os.urandom(600_000))
+            self.run_('update')
+            self.assertIn('Downloaded archives: 0, 0 bytes of at most 128.0 MiB', self.run_('cache'))
+            said = self.run_('install', 'one')
+            self.assertIn('Downloading ', said)
+            self.assertNotIn('cached', said)
+            self.run_('install', 'two')
+            self.assertRegex(self.run_('cache'), r'Downloaded archives: 2, 1\.1 MiB of')
+            # Installed again: the same archive, with a word that says so.
+            self.run_('remove', 'one')
+            said = self.run_('install', 'one')
+            self.assertIn('Using cached archive', said)
+            self.assertNotIn('Downloading', said)
+            # Used last is kept longest, whichever was downloaded first.
+            def archive(name):
+                return next(p for p in self.kept('archives')
+                            if p.read_bytes().find(b'"name":"%s"' % name.encode()) > 0)
+            one, two = archive('one'), archive('two')
+            os.utime(two, (1_000_000_000, 1_000_000_000))
+            os.utime(one, (900_000_000, 900_000_000))
+            self.run_('remove', 'one')
+            self.run_('install', 'one')
+            self.assertGreater(one.stat().st_mtime, 1_600_000_000)
+            self.assertIn('Removed 1 downloaded archive, ', self.run_('cache', '--limit', '1'))
+            self.assertEqual(self.kept('archives'), [one])
+            self.assertEqual(setting.read_text(), '1\n')
+            # The next change keeps to it by itself.
+            self.run_('install', 'six')
+            self.assertEqual(len(self.kept('archives')), 1)
+            self.assertFalse(one.exists())
+            # Rollback and repair do not need the downloads.
+            self.s.offer(self.s.main, 'one', '2.0', b'new')
+            self.run_('update')
+            old = (self.root / 'one/Drawer/program').read_bytes()
+            self.run_('upgrade', 'one')
+            self.assertIn('Removed ', self.run_('cache', '--clear'))
+            self.assertEqual(self.kept('archives'), [])
+            self.assertIn('There were no downloaded archives.', self.run_('cache', '--clear'))
+            self.run_('rollback', 'one')
+            self.assertEqual((self.root / 'one/Drawer/program').read_bytes(), old)
+            answer = json.loads(self.run_('cache', '--limit', '0', '--json'))
+            self.assertEqual((answer['files'], answer['limit']), (0, 0))
+            self.run_('upgrade', 'one')
+            self.assertEqual(self.kept('archives'), [])
+            for bad in ('-1', 'x', '1M', '70000'):
+                self.assertIn('takes a number of MiB', self.run_('cache', '--limit', bad, code=5))
+            self.run_('cache', '--clear', '--limit', '1', code=5)
+            self.run_('list', '--clear', code=5)
+            self.assertEqual(setting.read_text(), '0\n')
+            # A setting that cannot be read as a number is the usual limit.
+            setting.write_text('lots\n')
+            self.assertEqual(json.loads(self.run_('cache', '--json'))['limit'], 128 << 20)
 
     def test_a_download_that_is_not_what_was_signed(self):
         self.ok(cli('source-add', self.root, 'main', self.s.main, CHANNEL, '--yes'))

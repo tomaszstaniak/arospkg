@@ -65,6 +65,8 @@ int view_unreadable(const pkg_ctx *);
 int view_would_change(pkg_ctx *, const char *index_path, const char *op, const char *id);
 /* What the engine makes of the offer: "upgrade", "current", ... or "". */
 const char *view_state(const pkg_ctx *, const char *id);
+/* apkg_client_refresh for this view; *same: what it holds is still the catalogue. */
+apkg_status view_refresh(pkg_ctx *, const char *root, int json, int *same, char **report, apkg_error **);
 void view_reload(pkg_ctx *);
 const char *view_target(const pkg_ctx *);
 /* An engine status as pkg_err, with what to do about it in the Shell. */

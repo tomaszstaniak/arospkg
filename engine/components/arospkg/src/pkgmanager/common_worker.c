@@ -59,6 +59,8 @@ apkg_event_action pm_job_progress(void *user, const apkg_event *event) {
     memcpy(m->common_operation_id, event->operation_id.bytes, 16);
     m->common_event_sequence = event->sequence;
     m->common_phase = event->phase;
+    m->common_cached = event->message.size == strlen(APKG_CACHED_ARCHIVE) &&
+                       !memcmp(event->message.data, APKG_CACHED_ARCHIVE, event->message.size);
     m->common_done = event->completed;
     m->common_total = event->total.value;
     m->common_total_known = event->total.state == APKG_KNOWN;

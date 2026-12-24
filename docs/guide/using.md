@@ -272,7 +272,17 @@ Files you changed, and files apkg did not install, are kept; apkg lists them, an
 
 ### Downloads and history
 
-apkg keeps one way back for every application and removes older downloads by itself. `apkg prune` removes at once everything that nothing needs any more; `apkg rollback` still works afterwards.
+apkg keeps one way back for every application. It also keeps the archives it downloaded, so installing a program again after removing it needs no second download; apkg then says **Using cached archive**. The archives may take up to 128 MiB together. When they need more, the ones you have not used for the longest time are removed first.
+
+```text
+apkg cache                see how much space the archives take
+apkg cache --limit 256    let them take up to 256 MiB; 0 keeps none
+apkg cache --clear        remove them all
+```
+
+In PkgManager the same is in **Settings > Preferences > Downloads**.
+
+`apkg prune` removes the archives and every stored file that nothing needs any more. `apkg rollback` works after both.
 
 ## PkgManager
 
@@ -333,7 +343,8 @@ same window. **Back** returns to the list.
   **Run**, **Roll back**, **Verify**, **Open folder** and **Remove**, for the
   selected package. **Install in...** asks for the drawer, and whether it is
   for this time, this program, its category or everything.
-- **Settings**: **Preferences...** has the software sources;
+- **Settings**: **Preferences...** has the software sources, and the space
+  downloaded archives may take;
   **Install locations...** shows where applications are and go;
   **System Updates...** says whether a newer system exists;
   **Set up AROS Packages...** adds that source, and imports the applications

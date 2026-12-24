@@ -558,6 +558,16 @@ apkg_status apkg_client_place_prepare(const char *main, const char *place, const
 apkg_status apkg_client_place_note(const char *main, const char *place, apkg_error **);
 apkg_status apkg_client_place_sync(const char *main, const char *place, const apkg_observer *, apkg_error **);
 apkg_status apkg_client_place_forget(const char *main, const char *place, apkg_error **);
+/* The downloads a root and its places keep, so that installing again needs no download:
+ * how many, their size, and the limit of space the user gave (all in bytes).
+ * What was used longest ago goes first when the limit is reached; rollback
+ * does not depend on them. clear removes them all, or with all == 0 those
+ * over the limit; the counters say what went and may be NULL. The limit is
+ * one setting for all roots, in MiB; 0 keeps none. */
+#define APKG_DOWNLOADS_MOST 65536u
+apkg_status apkg_client_downloads(const char *root, uint64_t *files, uint64_t *bytes, uint64_t *limit, apkg_error **);
+apkg_status apkg_client_downloads_clear(const char *root, int all, uint64_t *files, uint64_t *bytes, apkg_error **);
+apkg_status apkg_client_downloads_limit(unsigned mib, apkg_error **);
 /* root_data: the drawer a client keeps its own data for a root in, with the
  * root's other data (docs/fusion/layout.md); `leaf` is "pkgmanager".
  * create makes it. APKG_NOT_FOUND for a root without a data drawer yet. */

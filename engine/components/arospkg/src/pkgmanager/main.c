@@ -68,7 +68,7 @@ enum { ID_SEARCH = 1, ID_INSTALL, ID_REMOVE, ID_UPDATE, ID_CANCEL, ID_SELECT, ID
        ID_UPGRADE, ID_ROLLBACK, ID_PROCEED, ID_DECLINE, ID_ABOUT, ID_ABOUT_CLOSE, ID_OPEN, ID_RUN, ID_VERIFY,
        ID_SYSUPDATES, ID_MAIN, ID_DETAILS, ID_BACK, ID_QUIT, ID_ROWCLICK, ID_ROWDOUBLE, ID_ONLYINST,
        ID_UPGRADEALL, ID_PREFS, ID_PREFS_CLOSE, ID_SRC_SELECT, ID_SRC_CLICK, ID_SRC_DOUBLE, ID_SRC_ADD,
-       ID_SRC_REMOVE, ID_SRC_TOGGLE, ID_SRC_REFRESH, ID_SYS_CHECK, ID_SYS_DETAILS, ID_ADD_OK, ID_ADD_CANCEL,
+       ID_SRC_REMOVE, ID_SRC_TOGGLE, ID_SRC_REFRESH, ID_SYS_CHECK, ID_SYS_DETAILS, ID_DL_LIMIT, ID_DL_CLEAR, ID_ADD_OK, ID_ADD_CANCEL,
        ID_ADD_ADVANCED, ID_SETUP, ID_INSTALL_IN, ID_PLACES, ID_TECH, ID_CHECK, ID_SELFUPDATE,
        ID_PREV, ID_NEXT };
 
@@ -84,6 +84,7 @@ static Object *app, *win, *menus, *str_search, *lst_side, *lst_sidelist, *txt_vi
               /* Preferences: Software Sources and System Updates */
               *win_prefs, *reg_prefs, *lst_src, *lst_srclist, *btn_src_add, *btn_src_remove, *btn_src_toggle,
               *btn_src_refresh, *btn_prefs_close, *txt_sys, *btn_sys_check, *btn_sys_details,
+              *txt_dl, *cyc_dl, *btn_dl_clear,
               /* Add a source: one address, or name, address and channel id (Advanced) */
               *win_add, *str_add_name, *str_add_url, *str_add_id, *btn_add_ok, *btn_add_cancel,
               *grp_add_adv, *btn_add_adv;
@@ -2308,6 +2309,55 @@ static void sys_show(void)
     SetAttrs(btn_sys_details, MUIA_ShowMe, managed, MUIA_Disabled, FALSE, TAG_DONE);
 }
 
+/* Preferences > Downloads: the archives kept for the drawer and the limit
+   that is the user's, as in `apkg cache`. */
+static const unsigned dl_mib[] = { 0, 32, 64, 128, 256, 512, 1024 };
+static const char *const dl_names[] = { "Keep none", "32 MB", "64 MB", "128 MB", "256 MB", "512 MB", "1 GB", NULL };
+static void dl_show(void)
+{
+    static char text[400];
+    uint64_t files = 0, bytes = 0, limit = 0;
+    apkg_error *err = NULL;
+    size_t i = 0;
+    if (apkg_client_downloads(root, &files, &bytes, &limit, &err) != APKG_OK) {
+        apkg_error_free(err);
+        SetAttrs(txt_dl, MUIA_Text_Contents, (IPTR)"The downloaded archives cannot be read now.", TAG_DONE);
+        SetAttrs(cyc_dl, MUIA_Disabled, TRUE, TAG_DONE);
+        SetAttrs(btn_dl_clear, MUIA_Disabled, TRUE, TAG_DONE);
+        return;
+    }
+    pm_downloads_text(files, bytes, limit, text, sizeof text);
+    SetAttrs(txt_dl, MUIA_Text_Contents, (IPTR)text, TAG_DONE);
+    /* A limit given with apkg cache may lie between two of these. */
+    while (i + 1 < sizeof dl_mib / sizeof dl_mib[0] && ((uint64_t)dl_mib[i] << 20) < limit) i++;
+    SetAttrs(cyc_dl, MUIA_NoNotify, TRUE, MUIA_Cycle_Active, (IPTR)i, MUIA_Disabled, busy_now(), TAG_DONE);
+    SetAttrs(btn_dl_clear, MUIA_Disabled, busy_now() || !files, TAG_DONE);
+}
+
+static void dl_change(int clear)
+{
+    apkg_error *err = NULL;
+    apkg_status code = APKG_OK;
+    IPTR at = 0;
+    if (busy_now()) return;
+    if (!clear) {
+        GetAttr(MUIA_Cycle_Active, cyc_dl, &at);
+        if (at >= sizeof dl_mib / sizeof dl_mib[0]) return;
+        code = apkg_client_downloads_limit(dl_mib[at], &err);
+    }
+    if (!code) code = apkg_client_downloads_clear(root, clear, NULL, NULL, &err);
+    logline("downloads: %s, status %d", clear ? "clear" : "limit", (int)code);
+    if (code) {
+        const apkg_error_view *v = err ? apkg_error_get(err) : NULL;
+        char why[300];
+        snprintf(why, sizeof why, "%.*s", v && v->message.size ? (int)v->message.size : 18,
+                 v && v->message.size ? v->message.data : "It was not changed");
+        MUI_Request(app, win_prefs, 0, (STRPTR)"PkgManager: Downloads", (STRPTR)"OK", (STRPTR)"%s", (IPTR)why);
+    }
+    apkg_error_free(err);
+    dl_show();
+}
+
 static void sys_details(void)
 {
     char text[1600];
@@ -2390,11 +2440,12 @@ static void prefs_fill(const char *keep)
     if (again >= 0) SetAttrs(lst_src, MUIA_List_Active, again, TAG_DONE);
     src_show();
     sys_show();
+    dl_show();
 }
 
 static void prefs_busy(void)
 {
-    if (prefs_open()) { src_show(); sys_show(); }
+    if (prefs_open()) { src_show(); sys_show(); dl_show(); }
 }
 
 /* The catalogue again, and the source list here again: srcs is read anew
@@ -2766,6 +2817,7 @@ static void progress_show(void)
     progress_dirty = 0;
     pct = pm_progress_text(m->common_phase, m->common_unit, m->common_subject, m->common_done, m->common_total,
                            m->common_total_known, what, sizeof what);
+    if (m->common_cached) snprintf(what, sizeof what, "Using cached archive");
     /* Update all says which name of how many, and whether its plan is
        being made (before the one confirmation) or carried out (after). */
     if (cur.kind == JOB_COMMON_UPGRADE_ALL && m->all_current[0]) {
@@ -3542,7 +3594,7 @@ static int real_main(int argc, char **argv)
     int i, quit = 0;
     const char *rexxlib = NULL;
     static char title[64];
-    static const char *prefs_pages[] = { "Software Sources", "System Updates", NULL };
+    static const char *prefs_pages[] = { "Software Sources", "System Updates", "Downloads", NULL };
 
     /* Channel archives may be rebuilt from authors' ZIP and LHA archives,
      * with the readers this program installs apkg 0.8 packages with. */
@@ -3911,6 +3963,26 @@ static int real_main(int argc, char **argv)
                             Child, HSpace(0),
                         End),
                     End),
+                    Child, (VGroup,
+                        Child, (txt_dl = TextObject,
+                            TextFrame,
+                            MUIA_Background, MUII_TextBack,
+                            MUIA_Text_Contents, (IPTR)"\n\n\n\n\n",
+                            MUIA_Text_PreParse, (IPTR)"\33l",
+                            MUIA_Text_SetMin, FALSE,
+                        End),
+                        Child, VSpace(0),
+                        Child, (HGroup,
+                            Child, Label2("Keep at most:"),
+                            Child, (cyc_dl = CycleObject,
+                                MUIA_CycleChain, 1,
+                                MUIA_Cycle_Entries, (IPTR)dl_names,
+                                MUIA_ShortHelp, (IPTR)"The space downloaded archives may take. Those unused the longest are removed first.",
+                            End),
+                            Child, (btn_dl_clear = help_button("Clear", "Remove all downloaded archives. Installed applications and rollback are not affected.")),
+                            Child, HSpace(0),
+                        End),
+                    End),
                 End),
                 Child, (HGroup,
                     Child, HSpace(0),
@@ -4008,6 +4080,8 @@ static int real_main(int argc, char **argv)
     NOTIFY_PRESS(btn_src_toggle, ID_SRC_TOGGLE);
     NOTIFY_PRESS(btn_src_refresh, ID_SRC_REFRESH);
     NOTIFY_PRESS(btn_sys_check, ID_SYS_CHECK);
+    DoMethod(cyc_dl, MUIM_Notify, MUIA_Cycle_Active, MUIV_EveryTime, (IPTR)app, 2, MUIM_Application_ReturnID, ID_DL_LIMIT);
+    NOTIFY_PRESS(btn_dl_clear, ID_DL_CLEAR);
     NOTIFY_PRESS(btn_sys_details, ID_SYS_DETAILS);
     NOTIFY_PRESS(btn_add_adv, ID_ADD_ADVANCED);
     /* Add: Return moves to the next field and adds from the last; Esc or
@@ -4085,6 +4159,8 @@ static int real_main(int argc, char **argv)
         case ID_SRC_REMOVE: src_remove(); break;
         case ID_SRC_REFRESH: { pm_source *s = src_selected(); if (s && !busy_now()) begin(JOB_COMMON_SOURCES_REFRESH, s->name, "window"); } break;
         case ID_SYS_CHECK: sys_check_start(); break;
+        case ID_DL_LIMIT: dl_change(0); break;
+        case ID_DL_CLEAR: dl_change(1); break;
         case ID_SYS_DETAILS: sys_details(); break;
         case ID_ADD_ADVANCED: add_by_address = !add_by_address; add_show_mode(); break;
         case ID_SETUP: setup_start(); break;

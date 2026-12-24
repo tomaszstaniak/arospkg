@@ -313,7 +313,9 @@ static apkg_status tree_read(const char *base, size_t max, char **out,
     if (code)
         goto done;
     /* Parse an array to sort complete records without changing their bytes. */
-    ak_buf_add(&result, "[%s]", files.data ? files.data : "");
+    ak_buf_put(&result, "[", 1);
+    ak_buf_put(&result, files.data ? files.data : "", files.size);
+    ak_buf_put(&result, "]", 1);
     if (result.bad) {
         code = result.bad;
         goto done;

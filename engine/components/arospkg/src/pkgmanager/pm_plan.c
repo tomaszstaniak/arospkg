@@ -440,6 +440,21 @@ void pm_recover_command(const char *root, char *out, size_t n)
     else snprintf(out, n, "apkg doctor --retry --root %s", root);
 }
 
+void pm_downloads_text(unsigned long long files, unsigned long long bytes, unsigned long long limit,
+                       char *out, size_t n)
+{
+    char a[32], most[32];
+    size_t k;
+    pm_size_text(bytes, a, sizeof a);
+    pm_size_text(limit, most, sizeof most);
+    if (!files) k = (size_t)snprintf(out, n, "\33bDownloaded archives:\33n none\n");
+    else k = (size_t)snprintf(out, n, "\33bDownloaded archives:\33n %llu, %s\n", files, a);
+    if (k >= n) return;
+    if (limit) snprintf(out + k, n - k, "\33bLimit:\33n %s\n\nAn application is installed again from its archive, without another "
+                        "download. When the limit is reached, those unused the longest go first.", most);
+    else snprintf(out + k, n - k, "\33bLimit:\33n none are kept\n\nInstalling an application again downloads it again.");
+}
+
 int pm_progress_text(int phase, const char *unit, const char *subject, unsigned long long done,
                      unsigned long long total, int known, char *out, size_t n)
 {

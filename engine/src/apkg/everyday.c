@@ -741,24 +741,36 @@ static void remember(const char *root, const ak_day *was, const ak_day *now) {
         replace_file(path, js, strlen(js));
     free(js);
 }
-/* AROS Packages has more to say than its signed channels carry. */
-static void fetch_unsigned(const char *root) {
+static int same_bytes(const char *a, const char *b) {
+    unsigned char *x = NULL, *y = NULL;
+    size_t n = 0, m = 0;
+    int same = !ak_read(a, &x, &n, INDEX_MAX) && !ak_read(b, &y, &m, INDEX_MAX) && n == m && !memcmp(x, y, n);
+    free(x);
+    free(y);
+    return same;
+}
+/* AROS Packages has more to say than its signed channels carry. 1: the list
+ * is another one now. */
+static int fetch_unsigned(const char *root) {
     char *list = NULL, path[AK_PATH], fresh[AK_PATH + 8];
     const char *home = apkg_client_packages_address();
     loose x;
-    int listed = !apkg_client_source_list(root, &list, NULL) && home && strstr(list, home);
+    int listed = !apkg_client_source_list(root, &list, NULL) && home && strstr(list, home), changed = 0;
     apkg_client_text_free(list);
     if (!listed)
-        return;
+        return 0;
     ak_day_unsigned_path(root, 1, path, sizeof path);
     if (!*path)
-        return;
+        return 0;
     snprintf(fresh, sizeof fresh, "%s.new", path);
     unlink(fresh);
     if (apkg_client_fetch(AK_DAY_UNSIGNED, fresh, NULL, INDEX_MAX, NULL, NULL, NULL))
-        return; /* what was fetched before still stands */
-    if (!loose_read(fresh, &x)) {
+        return 0; /* what was fetched before still stands */
+    if (same_bytes(fresh, path))
+        unlink(fresh);
+    else if (!loose_read(fresh, &x)) {
         loose_free(&x);
+        changed = 1;
         if (rename(fresh, path)) {
             unlink(path);
             if (rename(fresh, path))
@@ -766,26 +778,43 @@ static void fetch_unsigned(const char *root) {
         }
     } else
         unlink(fresh);
+    return changed;
 }
-apkg_status apkg_client_refresh(const char *root, const char *name, int json, const apkg_observer *observer,
-                                char **report, apkg_error **e) {
-    ak_day was, now;
+apkg_status ak_day_refresh(const char *root, const char *name, int json, const apkg_observer *observer, ak_day *held,
+                           int *same, char **report, apkg_error **e) {
+    ak_day read, now, *was = held && held->index && !held->legacy ? held : NULL;
+    int changed = 1;
+    *same = 0;
     /* First, so that both sides of the comparison have what it adds: a list
      * fetched in between makes every package it describes look updated. */
-    fetch_unsigned(root);
-    int had = !ak_day_read(root, AK_DAY_INDEX, &was, NULL);
-    apkg_status code = apkg_client_source_refresh(root, name, json, observer, report, e);
+    int fetched = fetch_unsigned(root);
+    if ((!was || fetched) && ak_day_read(root, AK_DAY_INDEX, was = &read, NULL))
+        was = NULL;
+    apkg_status code = ak_sources_refresh(root, name, json, observer, report, &changed, e);
     /* A source that could not be read keeps its last index: what the others
      * brought is still news. A cancelled refresh is none. */
-    if (had && code != APKG_CANCELLED && report && *report) {
+    if (was && !changed) {
+        now = *was; /* the same catalogue, read again now */
+        now.index_time = (long long)time(NULL);
+        remember(root, was, &now);
+        if (was == held) {
+            held->index_time = now.index_time;
+            *same = 1;
+        }
+    } else if (was && code != APKG_CANCELLED && report && *report) {
         if (!ak_day_read(root, AK_DAY_INDEX, &now, NULL)) {
-            remember(root, &was, &now);
+            remember(root, was, &now);
             ak_day_free(&now);
         }
     }
-    if (had)
-        ak_day_free(&was);
+    if (was == &read)
+        ak_day_free(&read);
     return code;
+}
+apkg_status apkg_client_refresh(const char *root, const char *name, int json, const apkg_observer *observer,
+                                char **report, apkg_error **e) {
+    int same;
+    return ak_day_refresh(root, name, json, observer, NULL, &same, report, e);
 }
 apkg_status apkg_client_last_update(const char *root, char **json, apkg_error **e) {
     char path[AK_PATH];

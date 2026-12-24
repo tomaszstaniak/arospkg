@@ -335,6 +335,9 @@ void pkg_close(pkg_ctx *c) {
     free(V(c)->file);
     free(c);
 }
+apkg_status view_refresh(pkg_ctx *c, const char *root, int json, int *same, char **report, apkg_error **e) {
+    return ak_day_refresh(root, NULL, json, NULL, &V(c)->day, same, report, e);
+}
 void view_reload(pkg_ctx *c) {
     apkg_error *err = NULL;
     load(V(c), AK_DAY_INDEX | AK_DAY_CONTENTS, &err);
@@ -1171,7 +1174,10 @@ static apkg_event_action event(void *user, const apkg_event *ev) {
     if (!a->c->progress || ev->kind != APKG_EVENT_PROGRESS)
         return APKG_CONTINUE;
     snprintf(subject, sizeof subject, "%.*s", (int)ev->subject.size, ev->subject.data ? ev->subject.data : "");
-    p.phase = ev->phase == APKG_PHASE_FETCH   ? "download"
+    int cached = ev->message.size == strlen(APKG_CACHED_ARCHIVE) &&
+                 !memcmp(ev->message.data, APKG_CACHED_ARCHIVE, ev->message.size);
+    p.phase = cached                          ? "cached"
+              : ev->phase == APKG_PHASE_FETCH ? "download"
               : ev->phase == APKG_PHASE_CHECK ? "verify"
               : ev->phase == APKG_PHASE_STAGE ? "extract"
                                               : "publish";
