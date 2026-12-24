@@ -130,6 +130,23 @@ class Authors(unittest.TestCase):
      for chunk in iter(lambda:f.read(65536),b''):h.update(chunk)
     return h.digest()
    self.assertEqual(digest(program),digest(root/'demo/App/program'))
+ def test_a_package_above_two_gib_is_refused_with_its_size_and_the_limit(self):
+  with tempfile.TemporaryDirectory() as d:
+   d=Path(d);source=d/'Drawer';author_fixture(source);key=key_fixture(d/'key');output=d/'large.pkg'
+   for n in ('one','two'):
+    with (source/n).open('wb') as f:f.truncate(1100<<20)
+   refused=build(source,output,key);text=refused.stdout+refused.stderr
+   self.assertNotEqual(refused.returncode,0);self.assertFalse(output.exists())
+   for part in ('add up to','at most 2147483647','one (1153433600)','Divide the content'):self.assertIn(part,text)
+   self.assertNotIn('status=2',text)
+   # The engine says the same of a descriptor someone else wrote.
+   small=d/'small.pkg';(source/'one').unlink();(source/'two').unlink();self.assertEqual(build(source,small,key).returncode,0)
+   descriptor=json.loads(members(small)['descriptor.json']);rows=[]
+   for n in ('Drawer/one','Drawer/two'):
+    row=dict(next(f for f in descriptor['body']['files'] if f['type']=='file' and 'config' not in f));row.update(path=n,size=str(1100<<20));rows.append(row)
+   descriptor['body']['files']=sorted(descriptor['body']['files']+rows,key=lambda f:f['path'].encode());crafted=d/'descriptor.json';crafted.write_text(json.dumps(descriptor,separators=(',',':'),sort_keys=True))
+   said=subprocess.run([str(clients.CLI),'sign-object',str(key),'descriptor',str(crafted)],capture_output=True,text=True);text=said.stdout+said.stderr
+   self.assertNotEqual(said.returncode,0);self.assertIn('add up to',text);self.assertIn('at most 2147483647',text)
  def test_archive_publication_failure_and_process_death_leave_sources_retryable(self):
   import runpy
   from types import SimpleNamespace
