@@ -351,7 +351,9 @@ int ak_path_equal(const ak_json *j, int i, const char *s) {
 /* `path`, which ak_valid_path accepts, as JSON. */
 void ak_buf_path(ak_buf *b, const char *path) {
     if (ak_text_path_valid(path, strlen(path))) {
-        ak_buf_add(b, "\"%s\"", path);
+        ak_buf_put(b, "\"", 1);
+        ak_buf_put(b, path, strlen(path));
+        ak_buf_put(b, "\"", 1);
         return;
     }
     ak_buf_add(b, "{\"encoding\":\"hex\",\"value\":\"");

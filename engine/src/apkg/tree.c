@@ -58,9 +58,17 @@ int ak_buf_add(ak_buf *b, const char *fmt, ...) {
     int n;
     if (b->bad)
         return -1;
+    /* Into the room there is; only what does not fit is formatted twice. */
+    size_t room = b->cap - b->size;
     va_start(a, fmt);
-    n = vsnprintf(NULL, 0, fmt, a);
+    n = vsnprintf(room ? b->data + b->size : NULL, room, fmt, a);
     va_end(a);
+    if (n >= 0 && (size_t)n < room && (size_t)n <= b->max - b->size) {
+        b->size += (size_t)n;
+        return 0;
+    }
+    if (room)
+        b->data[b->size] = 0;
     if (n < 0) {
         b->bad = APKG_LIMIT;
         return -1;
@@ -230,7 +238,7 @@ static int scan_in(const char *base, const char *rel, ak_buf *out,
             unsigned char head[64];
             size_t hn = 0;
             char sha[65];
-            bad = ak_stream_hash(full, &len, sha, head, &hn);
+            bad = ak_stream_hash_seen(full, &st, &len, sha, head, &hn);
             if (bad) {
                 free(prefix.data);
                 break;

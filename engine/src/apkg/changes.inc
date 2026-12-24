@@ -542,6 +542,7 @@ static apkg_status execute_changes_locked(apkg_ctx *c, const apkg_plan *p,
             apkg_status kept = APKG_OK;
             /* One flush for all the files of a package (blob.c). */
             ak_blob_batch_begin(c, &batch);
+            ak_objects_hold(c);
             if (files >= 0)
                 for (size_t file = (size_t)files + 1; !kept &&
                      file < j.tokens[files].next; file = j.tokens[file].next) {
@@ -559,6 +560,7 @@ static apkg_status execute_changes_locked(apkg_ctx *c, const apkg_plan *p,
                     else
                         kept = ak_blob_retain(c, sha, size, source);
                 }
+            ak_objects_release(c);
             kept = ak_blob_batch_end(c, kept);
             if (kept) {
                 free(raw);

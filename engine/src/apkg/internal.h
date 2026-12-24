@@ -137,6 +137,9 @@ int ak_fault(int);
 int ak_publish(const char *, const char *);
 apkg_status ak_stream_hash(const char *, uint64_t *, char[65],
                            unsigned char[64], size_t *);
+/* The same for a path whose lstat, made just now, showed a regular file. */
+apkg_status ak_stream_hash_seen(const char *, const struct stat *, uint64_t *, char[65],
+                                unsigned char[64], size_t *);
 apkg_status ak_blob_path(apkg_ctx *, const char *, char *);
 apkg_status ak_blob_check(apkg_ctx *, const char *, uint64_t, const char *);
 apkg_status ak_blob_copy(apkg_ctx *, const char *, uint64_t, const char *,

@@ -15,10 +15,11 @@
 static apkg_status io_status(void) {
     return errno == ENOMEM ? APKG_NOMEM : APKG_IO;
 }
-static int regular_open(const char *path) {
+/* `seen` is the caller's own lstat of the path, which need not be asked
+ * again whether it is a link; *st is the opened file's. */
+static int regular_open_as(const char *path, const struct stat *seen, struct stat *st) {
     int flags = O_RDONLY, fd;
-    struct stat st;
-    if (pkg_fs_path_is_link(path) != 0) {
+    if (seen ? !S_ISREG(seen->st_mode) : pkg_fs_path_is_link(path) != 0) {
         errno = ELOOP;
         return -1;
     }
@@ -31,22 +32,30 @@ static int regular_open(const char *path) {
     fd = open(path, flags);
     if (fd < 0)
         return -1;
-    if (fstat(fd, &st) || !S_ISREG(st.st_mode)) {
+    if (fstat(fd, st) || !S_ISREG(st->st_mode)
+#ifndef __AROS__
+        || (seen && (seen->st_dev != st->st_dev || seen->st_ino != st->st_ino))
+#endif
+    ) {
         close(fd);
         errno = EINVAL;
         return -1;
     }
     return fd;
 }
-static apkg_status ak_stream_hash_with(unsigned char *buffer, const char *path, uint64_t *size, char hex[65], unsigned char head[64], size_t *head_size) {
+static int regular_open(const char *path) {
+    struct stat st;
+    return regular_open_as(path, NULL, &st);
+}
+static apkg_status ak_stream_hash_with(unsigned char *buffer, const char *path, const struct stat *seen, uint64_t *size, char hex[65], unsigned char head[64], size_t *head_size) {
     unsigned char digest[32];
     struct pkg_sha256 hash;
     uint64_t total = 0;
-    int fd = regular_open(path);
     struct stat before, after;
+    int fd = regular_open_as(path, seen, &before);
     if (fd < 0)
         return errno == ENOENT ? APKG_NOT_FOUND : io_status();
-    if (fstat(fd, &before) || before.st_size < 0) {
+    if (before.st_size < 0) {
         close(fd);
         return APKG_IO;
     }
@@ -103,6 +112,10 @@ unsigned apkg_test_hashed(int reset) {
 #endif
 apkg_status ak_stream_hash(const char *path, uint64_t *size, char hex[65],
                            unsigned char head[64], size_t *head_size) {
+    return ak_stream_hash_seen(path, NULL, size, hex, head, head_size);
+}
+apkg_status ak_stream_hash_seen(const char *path, const struct stat *seen, uint64_t *size,
+                                char hex[65], unsigned char head[64], size_t *head_size) {
     unsigned char *buffer = malloc(AK_CHUNK);
     apkg_status code;
 #ifdef APKG_TESTING
@@ -110,7 +123,7 @@ apkg_status ak_stream_hash(const char *path, uint64_t *size, char hex[65],
 #endif
     if (!buffer)
         return APKG_NOMEM;
-    code = ak_stream_hash_with(buffer, path, size, hex, head, head_size);
+    code = ak_stream_hash_with(buffer, path, seen, size, hex, head, head_size);
     free(buffer);
     return code;
 }
