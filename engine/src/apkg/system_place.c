@@ -135,7 +135,7 @@ int ak_placement_valid(const ak_json *j, int token) {
 }
 
 enum { LIVE_ABSENT, LIVE_FILE, LIVE_DIRECTORY, LIVE_OTHER };
-static apkg_status live_read(const char *root, const char *relative,
+static apkg_status live_read(const char *root, int plain, const char *relative,
                              char *full, int *kind, char sha[65],
                              uint64_t *size, uint64_t *mode) {
     struct stat st;
@@ -161,7 +161,9 @@ static apkg_status live_read(const char *root, const char *relative,
         *kind = LIVE_OTHER;
         return APKG_OK;
     }
-    *mode = (uint64_t)(st.st_mode & 0777);
+    /* A volume that keeps no protections (AROS's FAT) says nothing about the
+     * mode: one value for all of them, as for a bundle's tree. */
+    *mode = plain ? AK_PLAIN_MODE : (uint64_t)(st.st_mode & 0777);
     code = ak_stream_hash(full, size, sha, head, &head_size);
     if (code == APKG_NOT_FOUND)
         code = APKG_STALE; /* it was there a moment ago */
@@ -473,6 +475,7 @@ static apkg_status participant(apkg_ctx *c, ak_installed old, int old_entry,
     modelist modes = {0};
     const char **retyped = NULL; /* folded directories that become files */
     size_t nretyped = 0, io = 0, in = 0;
+    int plain = ak_plain_volume(c->root);
     char *full = malloc(AK_PATH), *scratch = malloc(AK_PATH);
     struct pkg_sha256 observed;
     unsigned char digest[32];
@@ -510,7 +513,7 @@ static apkg_status participant(apkg_ctx *c, ak_installed old, int old_entry,
     } while (0)
 #define MODE(value, target)                                                    \
     do {                                                                       \
-        code = modes_add(&modes, value, target);                               \
+        code = plain ? APKG_OK : modes_add(&modes, value, target);             \
         if (code)                                                              \
             goto done;                                                         \
     } while (0)
@@ -546,7 +549,7 @@ static apkg_status participant(apkg_ctx *c, ak_installed old, int old_entry,
             size_t length = strlen(retyped[r]);
             inside = !strncmp(fold, retyped[r], length) && fold[length] == '/';
         }
-        code = live_read(c->root, path, full, &kind, live, &live_size,
+        code = live_read(c->root, plain, path, full, &kind, live, &live_size,
                          &live_mode);
         if (code)
             break;
@@ -1045,7 +1048,7 @@ static int modes_valid(const ak_json *j, int list, char *path,
          p = j->tokens[p].next) {
         uint64_t mode;
         if (!ak_fields(j, (int)p, fields, 2) || file_mode(j, (int)p, &mode) ||
-            ak_string(j, ak_member(j, (int)p, "path"), path, AK_PATH) ||
+            ak_path_string(j, ak_member(j, (int)p, "path"), path, AK_PATH) ||
             !ak_valid_path(path) || ak_system_path_reserved(path) ||
             (*previous && strcmp(previous, path) >= 0))
             return 0;
@@ -2297,14 +2300,15 @@ apkg_status ak_place_format(const apkg_plan *p, ak_buf *b) {
                  m = system.tokens[m].next) {
                 char path[AK_PATH];
                 uint64_t mode;
-                if (ak_string(&system, ak_member(&system, (int)m, "path"), path,
+                if (ak_path_string(&system, ak_member(&system, (int)m, "path"), path,
                               sizeof path) ||
                     file_mode(&system, (int)m, &mode)) {
                     code = APKG_INVALID;
                     goto done;
                 }
-                ak_buf_add(b, "Set mode %s; mode %" PRIu64 " (%03" PRIo64 ")\n",
-                           path, mode, mode);
+                ak_buf_add(b, "Set mode ");
+                ak_buf_shown(b, path);
+                ak_buf_add(b, "; mode %" PRIu64 " (%03" PRIo64 ")\n", mode, mode);
             }
         }
     }
@@ -2324,6 +2328,7 @@ apkg_status ak_place_verify(apkg_ctx *c, const ak_json *descriptor,
         ak_member(descriptor, ak_member(descriptor, 0, "body"), "files");
     char *path = malloc(AK_PATH), *full = malloc(AK_PATH);
     apkg_status code = APKG_OK;
+    int plain = ak_plain_volume(c->root);
     if (!path || !full || files < 0) {
         free(path);
         free(full);
@@ -2344,7 +2349,7 @@ apkg_status ak_place_verify(apkg_ctx *c, const ak_json *descriptor,
             code = APKG_INVALID;
             break;
         }
-        code = live_read(c->root, path, full, &kind, live, &size, &live_mode);
+        code = live_read(c->root, plain, path, full, &kind, live, &size, &live_mode);
         if (code)
             break;
         directory = ak_equal(descriptor, ak_member(descriptor, (int)f, "type"),
@@ -2362,7 +2367,7 @@ apkg_status ak_place_verify(apkg_ctx *c, const ak_json *descriptor,
         else if (kind == LIVE_FILE &&
                  ak_equal(descriptor, ak_member(descriptor, (int)f, "sha256"),
                           live) &&
-                 live_mode == mode)
+                 (plain || live_mode == mode))
             state = 0;
         else
             state = config && kind == LIVE_FILE ? 2 : 1;
@@ -2372,7 +2377,7 @@ apkg_status ak_place_verify(apkg_ctx *c, const ak_json *descriptor,
                                          "missing"}[state]);
         ak_buf_shown(rows, path);
         ak_buf_add(rows, "%s", config ? " [configuration]" : "");
-        if (state && kind == LIVE_FILE && !directory && live_mode != mode &&
+        if (state && kind == LIVE_FILE && !directory && !plain && live_mode != mode &&
             ak_equal(descriptor, ak_member(descriptor, (int)f, "sha256"), live))
             /* The signed bytes with another mode. */
             ak_buf_add(rows, " [mode %03" PRIo64 ", signed %03" PRIo64 "]",

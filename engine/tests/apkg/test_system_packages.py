@@ -1453,6 +1453,7 @@ def mode_of(path):
     return path.stat().st_mode & 0o777
 
 
+@needs_protections
 class SystemModes(unittest.TestCase):
     """A signed mode reaches the file even when its bytes do not change, and
     mode bits its user changed since the old list stay theirs."""
@@ -1485,6 +1486,35 @@ class SystemModes(unittest.TestCase):
             self.assertEqual((before.st_ino, before.st_mtime_ns), (after.st_ino, after.st_mtime_ns))   # not rewritten
             self.assertIn('\nok 3\nchanged 0\nedited 0\nmissing 0\n', verify(root)[1])
             lib.apkg_close(c)
+
+    def test_a_mode_of_a_name_beyond_ascii(self):
+        """Such a name is written into the plan as bytes in hexadecimal when it
+        is not UTF-8, and read back for the preview and the placement."""
+        for name in ('C/Żółw'.encode(), 'C/fran\xe7ais'.encode('latin-1')):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as d:
+                try:
+                    path = name.decode()
+                except UnicodeDecodeError:
+                    path = dict(encoding='hex', value=name.hex())
+                    try:
+                        (Path(d) / os.fsdecode(name[2:])).touch()
+                    except OSError:
+                        continue                        # macOS keeps UTF-8 names only
+                root, c = system_root(d)
+                wire_files = [folder('C'), dict(moded('x', 'wait', 0o644), path=path)]
+                data = lambda files, version: wire('descriptor', dict(
+                    authority=AUTH, files=files, kind='system', name='aros-system', revision='1', target=TARGET, version=version))
+                apply(self, c, data(wire_files, '1.0'))
+                code, p, subject = plan(c, data([folder('C'), dict(moded('x', 'wait', 0o755), path=path)], '2.0'), 'upgrade')
+                self.assertEqual(code, 0, subject)
+                self.assertEqual(records(p)[0]['modes'], [dict(mode='493', path=path)])
+                text = C.c_void_p()
+                self.assertEqual(lib.apkg_plan_format(p, C.byref(text)), 0)
+                self.assertIn('mode 493 (755)', owned_text(text))
+                self.assertEqual(run_plan(c, p), (0, COMMITTED))
+                lib.apkg_plan_free(p)
+                self.assertEqual(mode_of(Path(os.fsdecode(os.path.join(os.fsencode(root), name)))), 0o755)
+                lib.apkg_close(c)
 
     def test_a_mode_changed_after_the_preview_is_stale(self):
         with tempfile.TemporaryDirectory() as d:
@@ -1610,6 +1640,22 @@ class SystemModes(unittest.TestCase):
             (pending / 'plan-sha').write_text(hashlib.sha256(document).hexdigest())
             self.assertEqual(recover(c), (0, COMMITTED))
             self.assertEqual((root / 'C/Run').read_text(), 'run-2')
+            lib.apkg_close(c)
+
+
+class ModesOnFat(unittest.TestCase):
+    @unittest.skipUnless(FAT, 'a volume with protections')
+    def test_a_volume_without_protections_has_no_modes_to_set_or_to_miss(self):
+        with tempfile.TemporaryDirectory() as d:
+            root, c = system_root(d)
+            apply(self, c, system(SystemModes.OLD))
+            code, p, subject = plan(c, system(SystemModes.NEW, version='2.0'), 'upgrade')
+            self.assertEqual(code, 0, subject)
+            self.assertEqual((records(p)[0]['write'], records(p)[0]['modes']), (['C/Run'], []))
+            self.assertEqual(run_plan(c, p), (0, COMMITTED))
+            lib.apkg_plan_free(p)
+            (root / 'C/Wait').chmod(0o700)      # whatever FAT says a mode is
+            self.assertIn('\nok 3\nchanged 0\nedited 0\nmissing 0\n', verify(root)[1])
             lib.apkg_close(c)
 
 

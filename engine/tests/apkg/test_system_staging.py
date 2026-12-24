@@ -10,7 +10,7 @@ import sys
 import tempfile
 import unittest
 
-from support import Text, journal, lib
+from support import FAT, Text, journal, lib
 from test_root_renew import copy, crash, renew
 from test_author import build, key_fixture, author_fixture
 from test_channel import CHANNEL
@@ -115,7 +115,7 @@ class Staging(unittest.TestCase):
         self.assertFalse(self.pending.exists())
         for name in ('Copy', 'List'):
             self.assertEqual((self.root / 'C' / name).read_text(), '2.0')
-        self.assertEqual((self.root / 'C/Wait').stat().st_mode & 0o777, 0o755)
+        self.assertEqual((self.root / 'C/Wait').stat().st_mode & 0o777, 0o644 if FAT else 0o755)   # FAT keeps none
         self.assertEqual((self.root / 'S/Startup').read_text(), 'my settings')
         self.assertEqual((self.root / 'C/User').read_text(), 'mine')
         report = cli('verify', self.root, NAME, '--store', self.work / 'Store')
