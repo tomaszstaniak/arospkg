@@ -13,10 +13,23 @@
 #include <unistd.h>
 #define AK_CHUNK 262144u
 #define AK_WHOLE_MIN 1048576u /* smaller files are read again */
+/* What names a file for ak_whole: the object number of its volume, with size
+ * and date. Without an object number (AROS's FAT) only the path, the size and
+ * the date would be left, and those do not show that the contents are the
+ * same: such a file is read again each time. The numbers are those of
+ * identity.c, as AROS's own stat gives a hash of the path. 1: *id is set. */
+static int whole_id(const char *path, struct pkg_fs_id *id) {
+    ak_identity st;
+    if (ak_lstat(path, &st) || !S_ISREG(st.metadata.st_mode) || st.by_path ||
+        !ak_identity_known(&st) || pkg_fs_identity(path, id) || !id->exists)
+        return 0;
+    id->dev = st.st_dev;
+    id->ino = st.st_ino;
+    return 1;
+}
 int ak_whole(const apkg_ctx *c, const char *path, const char *sha) {
     struct pkg_fs_id now;
-    if (pkg_fs_path_is_link(path) != 0 || pkg_fs_identity(path, &now) ||
-        !now.exists)
+    if (!whole_id(path, &now))
         return 0;
     for (size_t i = 0; i < sizeof c->whole / sizeof c->whole[0]; i++) {
         const struct ak_whole *w = &c->whole[i];
@@ -30,7 +43,7 @@ int ak_whole(const apkg_ctx *c, const char *path, const char *sha) {
 void ak_whole_note(apkg_ctx *c, const char *path, const char *sha) {
     struct ak_whole *w = &c->whole[c->whole_next];
     struct pkg_fs_id now;
-    if (strlen(sha) != 64 || pkg_fs_identity(path, &now) || !now.exists ||
+    if (strlen(sha) != 64 || !whole_id(path, &now) ||
         now.size < AK_WHOLE_MIN || ak_whole(c, path, sha))
         return;
     w->id = now;
@@ -244,7 +257,8 @@ apkg_status ak_blob_check(apkg_ctx *c, const char *sha, uint64_t size,
             return code;
         if (n != size || strcmp(actual, sha))
             return APKG_INTEGRITY;
-        ak_whole_note(c, path, sha);
+        if (size >= AK_WHOLE_MIN)
+            ak_whole_note(c, path, sha);
     }
     const char *cpu = pkg_application_binary_arch(head, hn);
     return target && *cpu && !pkg_target_cpu_matches(target, cpu) ? APKG_TARGET
@@ -396,7 +410,8 @@ static apkg_status ak_blob_ingest_with(unsigned char *buffer, apkg_ctx *c, const
         goto done;
     }
     retain = 1;
-    ak_whole_note(c, final, sha);
+    if (size >= AK_WHOLE_MIN)
+        ak_whole_note(c, final, sha);
     code = ak_fault(1003) || ak_sync_dir(dir) ? APKG_IO : APKG_OK;
 done:
     if (output >= 0)

@@ -55,6 +55,16 @@ class Payload(unittest.TestCase):
   with tempfile.TemporaryDirectory() as d:
    root=Path(d)/'root';c=init(root);source=patterned(Path(d)/'large',32*1024*1024+7);entry=blob('large.bin',source);data=desc([dict(path='Empty',type='directory'),entry]);pkg=archive(Path(d)/'large.pkg',data,[('objects/'+entry['blob'],source)]);before=(root/'.apkg/state').read_bytes();lib.apkg_test_max_alloc(1)
    code,package_ptr=import_package(c,pkg);self.assertEqual(code,0);self.assertEqual((root/'.apkg/state').read_bytes(),before);self.assertFalse((root/'demo').exists());code,s=snapshot(c);code,p=install_plan(c,s,package_ptr);self.assertEqual(code,0);self.assertLess(lib.apkg_plan_get(p).contents.canonical.size,10000);self.assertEqual(run_plan(c,p),(0,1));self.assertEqual(file_hash(root/'demo/large.bin'),entry['sha256']);self.assertTrue((root/'demo/Empty').is_dir());self.assertLess((root/'.apkg/state').stat().st_size,10000);self.assertLess(lib.apkg_test_max_alloc(0),1024*1024);lib.apkg_plan_free(p);lib.apkg_package_free(package_ptr);lib.apkg_snapshot_free(s);lib.apkg_close(c)
+ def test_a_large_file_counts_as_read_only_by_its_object_number(self):
+  lib.ak_whole.argtypes=lib.ak_whole_note.argtypes=[C.c_void_p,C.c_char_p,C.c_char_p]
+  with tempfile.TemporaryDirectory() as d:
+   c=init(Path(d)/'root');large=patterned(Path(d)/'large',2*1024*1024);small=patterned(Path(d)/'small',1000);sha=file_hash(large).encode();path=os.fsencode(large);before=large.stat()
+   self.assertFalse(lib.ak_whole(c,path,sha));lib.ak_whole_note(c,path,sha);numbers=not os.environ.get('APKG_TEST_NO_OBJECT_NUMBERS')
+   self.assertEqual(bool(lib.ak_whole(c,path,sha)),numbers)                       # without numbers it is read again
+   other=patterned(Path(d)/'other',2*1024*1024,b'B');os.utime(other,ns=(before.st_atime_ns,before.st_mtime_ns));os.replace(other,large)
+   self.assertFalse(lib.ak_whole(c,path,sha))                                     # another file, same path, size and date
+   lib.ak_whole_note(c,os.fsencode(small),file_hash(small).encode());self.assertFalse(lib.ak_whole(c,os.fsencode(small),file_hash(small).encode()))
+   lib.apkg_close(c)
  def test_archive_tampering_missing_extra_duplicate_and_truncation(self):
   with tempfile.TemporaryDirectory() as d:
    root=Path(d)/'root';c=init(root);source=Path(d)/'source';source.write_bytes(b'contents');entry=blob('file',source);data=desc([entry]);normal=('objects/'+entry['blob'],source)
