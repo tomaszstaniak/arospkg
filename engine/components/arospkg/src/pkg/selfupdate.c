@@ -18,6 +18,7 @@
 #include "../libpkg/util.h"
 #include <proto/exec.h>
 #include <proto/dos.h>
+#include "lockname.h"
 #include <proto/intuition.h>
 #include <intuition/intuition.h>
 #include <dos/dos.h>
@@ -36,7 +37,7 @@ static int self_path(char *out, size_t n)
 {
     char name[256];
     if (!GetProgramName((STRPTR)name, sizeof name) || !name[0]) return -1;
-    if (!GetProgramDir() || !NameFromLock(GetProgramDir(), (STRPTR)out, (LONG)n)) return -1;
+    if (!GetProgramDir() || !name_from_lock(GetProgramDir(), out, n)) return -1;
     if (!AddPart((STRPTR)out, FilePart((STRPTR)name), (LONG)n)) return -1;
     return u_exists(out) ? 0 : -1;
 }

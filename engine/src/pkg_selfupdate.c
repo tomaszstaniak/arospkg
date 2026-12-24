@@ -34,6 +34,7 @@
 #endif
 #ifdef __AROS__
 #include <proto/dos.h>
+#include "apkg/lockname.h"
 #endif
 #ifndef PKG_SELFUPDATE_CHANNEL
 #define PKG_SELFUPDATE_CHANNEL "https://aros-pkg.azurewebsites.net/pkg"
@@ -136,7 +137,7 @@ static int executable(char out[PATHCAP])
     return 0;
 #elif defined(__AROS__)
     char name[PATHCAP];
-    if(!NameFromLock(GetProgramDir(),(STRPTR)out,PATHCAP)||!GetProgramName((STRPTR)name,PATHCAP)) return -1;
+    if(!name_from_lock(GetProgramDir(),out,PATHCAP)||!GetProgramName((STRPTR)name,PATHCAP)) return -1;
     { const char *base=strrchr(name,'/'), *colon=strrchr(name,':');
       if(!base||(colon&&colon>base)) base=colon;
       return AddPart((STRPTR)out,(STRPTR)(base?base+1:name),PATHCAP)?0:-1; }

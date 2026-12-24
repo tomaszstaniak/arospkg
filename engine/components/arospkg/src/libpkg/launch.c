@@ -30,6 +30,7 @@
 #include "util.h"
 #include <proto/exec.h>
 #include <proto/dos.h>
+#include "lockname.h"
 #include <proto/icon.h>
 #include <proto/workbench.h>
 #include <exec/execbase.h>
@@ -74,7 +75,7 @@ static int real_name(const char *path, char *out, size_t n, int *isdir)
     BPTR l = Lock((CONST_STRPTR)path, ACCESS_READ);
     int ok = -1;
     if (!l) return -1;
-    if (NameFromLock(l, (STRPTR)out, (LONG)n)) ok = 0;
+    if (name_from_lock(l, out, n)) ok = 0;
     if (isdir && (fib = (struct FileInfoBlock *)AllocDosObject(DOS_FIB, NULL)) != NULL) {
         *isdir = Examine(l, fib) ? (fib->fib_DirEntryType > 0) : -1;
         FreeDosObject(DOS_FIB, fib);
