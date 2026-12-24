@@ -107,13 +107,13 @@ size_t ak_name_max(const char *path) {
     return most;
 }
 int ak_stat(const char *path, ak_identity *st) {
-    if (stat(path, &st->metadata))
+    if (pkg_fs_stat(path, &st->metadata))
         return -1;
     native(path, st);
     return 0;
 }
 int ak_lstat(const char *path, ak_identity *st) {
-    if (lstat(path, &st->metadata))
+    if (pkg_fs_lstat(path, &st->metadata))
         return -1;
     /* A soft link has no object of its own to name; callers refuse links
      * from st_mode before they use its identity. */
@@ -144,12 +144,12 @@ size_t ak_name_max(const char *path) {
     return most ? (size_t)strtoul(most, NULL, 10) : AK_PATH;
 }
 int ak_stat(const char *path, ak_identity *st) {
-    int result = stat(path, &st->metadata);
+    int result = pkg_fs_stat(path, &st->metadata);
     if (!result) host(path, st);
     return result;
 }
 int ak_lstat(const char *path, ak_identity *st) {
-    int result = lstat(path, &st->metadata);
+    int result = pkg_fs_lstat(path, &st->metadata);
     if (!result) host(path, st);
     return result;
 }

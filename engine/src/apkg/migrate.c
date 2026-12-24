@@ -672,7 +672,7 @@ static apkg_status names_read(const char *path, char ***out, size_t *count) {
 }
 static int is_directory(const char *path) {
     struct stat st;
-    return lstat(path, &st) == 0 && S_ISDIR(st.st_mode);
+    return pkg_fs_lstat(path, &st) == 0 && S_ISDIR(st.st_mode);
 }
 
 /* ---- One walk serves inspection, copying and the check of the copy. The
@@ -856,7 +856,7 @@ static apkg_status walk_in(mg_walk *w, const char *rel, unsigned depth,
                           sub);
             break;
         }
-        if (lstat(from, &st)) {
+        if (pkg_fs_lstat(from, &st)) {
             code = refuse(w->m, APKG_STALE, "an entry vanished while it was read",
                           sub);
             break;
@@ -940,7 +940,7 @@ static apkg_status walk(mg *m, const char *from, const char *to, int classify_,
     w->to = to;
     w->classify = classify_;
     pkg_sha256_init(&w->inventory);
-    if (lstat(from, &st) || !S_ISDIR(st.st_mode))
+    if (pkg_fs_lstat(from, &st) || !S_ISDIR(st.st_mode))
         return refuse(m, APKG_UNSUPPORTED, "not a physical directory", from);
     if (!ak_metadata_supported(from, &st))
         return refuse(m, APKG_UNSUPPORTED,
@@ -1693,7 +1693,7 @@ static apkg_status register_row(mg *m, const char *root, const char *target,
                           p.name);
             goto done;
         }
-        if (lstat(full, &st) || !S_ISREG(st.st_mode))
+        if (pkg_fs_lstat(full, &st) || !S_ISREG(st.st_mode))
             note(notes,
                     "note: %s: the recorded program \"%s\" is not in the "
                     "drawer\n",
@@ -1768,7 +1768,7 @@ static apkg_status register_row(mg *m, const char *root, const char *target,
         if (i && !strcmp(paths[i].path, paths[i - 1].path))
             continue;
         int folder = !*paths[i].sha,
-            there = !ak_path(full, drawer, paths[i].path) && !lstat(full, &st);
+            there = !ak_path(full, drawer, paths[i].path) && !pkg_fs_lstat(full, &st);
         unsigned mode = folder ? 0755 : 0644;
         if (there && (folder ? S_ISDIR(st.st_mode) : S_ISREG(st.st_mode)))
             mode = (unsigned)(st.st_mode & 0777) | (folder ? 0500 : 0400);
@@ -2058,7 +2058,7 @@ static apkg_status mv_file(mover *v, const char *from, const char *rel) {
     if (code)
         return code;
     if (ak_path(to, v->next, rel) || mv_sibling(fresh, to, ".apkg-new") ||
-        lstat(from, &st))
+        pkg_fs_lstat(from, &st))
         return refuse(v->m, APKG_IO, "cannot copy", from);
     if (ak_exists(fresh) == 1 && unlink(fresh))
         return refuse(v->m, APKG_IO, "cannot replace", fresh);
@@ -2109,7 +2109,7 @@ static apkg_status mv_personal(mover *v, mg_package *p, const mv_choice *c,
             code = refuse(v->m, APKG_LIMIT, "path too long", names[i]);
             break;
         }
-        if (lstat(from, &st)) {
+        if (pkg_fs_lstat(from, &st)) {
             code = refuse(v->m, APKG_IO, "cannot read", whole);
             break;
         }
@@ -2193,7 +2193,7 @@ static apkg_status mv_top(mover *v, const mv_choice *choices) {
         }
         if (skip)
             continue;
-        if (ak_path(from, v->m->source, names[i]) || lstat(from, &st)) {
+        if (ak_path(from, v->m->source, names[i]) || pkg_fs_lstat(from, &st)) {
             code = refuse(v->m, APKG_IO, "cannot read", names[i]);
             break;
         }
@@ -2331,7 +2331,7 @@ static void mv_mentions_in(mover *v, const mv_choice *choices, const char *path,
     struct stat st;
     unsigned char *raw = NULL;
     size_t size = 0;
-    if (stat(path, &st))
+    if (pkg_fs_stat(path, &st))
         return;
     if (S_ISDIR(st.st_mode)) {
         char **names = NULL, *next = malloc(AK_PATH);

@@ -232,7 +232,7 @@ apkg_status ak_client_apply(int action, const char *root, const char *arg,
                         goto done;
                     }
                     if (ak_path(child, pool, entry->d_name) ||
-                        lstat(child, &st) ||
+                        pkg_fs_lstat(child, &st) ||
                         (!S_ISDIR(st.st_mode) && !S_ISREG(st.st_mode))) {
                         code = APKG_UNSUPPORTED;
                         goto done;
@@ -801,7 +801,7 @@ apkg_status ak_launch_folder(const apkg_snapshot *snapshot, const char *name,
             goto done;
         }
         struct stat st;
-        if (pkg_fs_path_is_link(absolute) != 0 || lstat(absolute, &st) ||
+        if (pkg_fs_path_is_link(absolute) != 0 || pkg_fs_lstat(absolute, &st) ||
             !S_ISREG(st.st_mode)) {
             code = ak_fail(error, APKG_INVALID,
                            "the package's application.json is missing or is a link", name);

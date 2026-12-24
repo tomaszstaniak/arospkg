@@ -564,7 +564,7 @@ static int holds_files(const char *path) {
     struct dirent *entry;
     char child[AK_PATH];
     int found = 0;
-    if (lstat(path, &st))
+    if (pkg_fs_lstat(path, &st))
         return errno == ENOENT ? 0 : -1;
     if (!S_ISDIR(st.st_mode))
         return 1;

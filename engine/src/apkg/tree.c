@@ -3,7 +3,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "internal.h"
 #include "pkg_fs.h"
-#include <dirent.h>
 #include <errno.h>
 #include <inttypes.h>
 #include <stdarg.h>
@@ -134,76 +133,37 @@ int ak_metadata_supported(const char *path, const struct stat *st) {
     return metadata_supported(path, st);
 }
 static int names(const void *a, const void *b) {
-    return strcmp(*(char *const *)a, *(char *const *)b);
+    return strcmp(((const pkg_fs_entry *)a)->name, ((const pkg_fs_entry *)b)->name);
 }
 static int scan(const char *, const char *, ak_buf *, unsigned, size_t *, int, int);
 static int scan_in(const char *base, const char *rel, ak_buf *out,
                    unsigned depth, size_t *names_memory, char *path,
                    char *sub, char *full, int plain, int volume) {
-    DIR *d;
-    struct dirent *e;
-    char **list = NULL;
-    size_t n = 0, i, capacity = 0, held = 0;
+    pkg_fs_entry *list = NULL;
+    size_t n = 0, i, held = 0;
     int bad = 0;
     if (depth > 32 ||
         (*rel ? ak_path(path, base, rel) : (strcpy(path, base), 0)))
         return APKG_LIMIT;
     if (out->bad)
         return out->bad;
-    d = opendir(path);
-    if (!d)
-        return APKG_IO;
-    errno = 0;
-    while ((e = readdir(d))) {
-        char **next;
-        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, ".."))
-            continue;
-        size_t cost = strlen(e->d_name) + 1 + 2 * sizeof(char *);
-        if (n >= AK_TOKENS || cost > out->max - *names_memory) {
-            bad = APKG_LIMIT;
-            break;
-        }
-        if (n == capacity) {
-            size_t cap = capacity ? capacity * 2 : 16;
-            if (cap > AK_TOKENS)
-                cap = AK_TOKENS;
-            next = malloc(cap * sizeof *next);
-            if (!next) {
-                bad = APKG_NOMEM;
-                break;
-            }
-            if (n)
-                memcpy(next, list, n * sizeof *next);
-            free(list);
-            list = next;
-            capacity = cap;
-        }
-        list[n] = ak_copy(e->d_name, strlen(e->d_name));
-        if (!list[n]) {
-            bad = APKG_NOMEM;
-            break;
-        }
-        *names_memory += cost;
-        held += cost;
-        n++;
-        errno = 0;
+    if (pkg_fs_entries(path, &list, &n, out->max - *names_memory, &held))
+        return errno == EFBIG ? APKG_LIMIT : errno == ENOMEM ? APKG_NOMEM : APKG_IO;
+    if (n > AK_TOKENS) {
+        pkg_fs_entries_free(list, n);
+        return APKG_LIMIT;
     }
-    if (errno && !bad)
-        bad = APKG_IO;
-    closedir(d);
+    *names_memory += held;
     if (n > 1)
         qsort(list, n, sizeof *list, names);
     for (i = 0; i < n && !bad; i++) {
-        struct stat st;
-        if ((*rel ? ak_path(sub, rel, list[i])
-                  : (strlen(list[i]) >= AK_PATH ? -1
-                                                : (strcpy(sub, list[i]), 0))) ||
+        const char *name = list[i].name;
+        struct stat st = list[i].st;
+        if ((*rel ? ak_path(sub, rel, name)
+                  : (strlen(name) >= AK_PATH ? -1
+                                             : (strcpy(sub, name), 0))) ||
             !ak_valid_path(sub) || ak_path(full, base, sub)) {
             bad = APKG_UNSUPPORTED;
-            break;
-        }
-        if (lstat(full, &st)) {
-            bad = APKG_IO;
             break;
         }
         if (!metadata_supported(full, &st)) {
@@ -212,7 +172,8 @@ static int scan_in(const char *base, const char *rel, ak_buf *out,
         }
         char *attributes = NULL;
         unsigned mode = plain ? AK_PLAIN_MODE : (unsigned)(st.st_mode & 0777);
-        bad = plain ? APKG_OK
+        bad = plain || (list[i].native && volume) ? APKG_OK
+              : list[i].native ? ak_attributes_listed(&list[i], (uint64_t)mode, &attributes)
                     : ak_attributes_read_on(volume, full, (uint64_t)mode, &attributes);
         if (bad)
             break;
@@ -258,9 +219,7 @@ static int scan_in(const char *base, const char *rel, ak_buf *out,
         if (out->bad)
             bad = out->bad;
     }
-    for (i = 0; i < n; i++)
-        free(list[i]);
-    free(list);
+    pkg_fs_entries_free(list, n);
     *names_memory -= held;
     return bad;
 }
@@ -408,7 +367,7 @@ apkg_status ak_tree_entry(const char *path, const char *name, char **out) {
     apkg_status code;
     *out = NULL;
     b.max = 32768;
-    if (lstat(path, &st))
+    if (pkg_fs_lstat(path, &st))
         return errno == ENOENT ? APKG_NOT_FOUND : APKG_IO;
     if (!metadata_supported(path, &st) ||
         (!S_ISDIR(st.st_mode) && (!S_ISREG(st.st_mode) || st.st_nlink != 1)))

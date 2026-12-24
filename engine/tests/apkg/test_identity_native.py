@@ -69,8 +69,8 @@ static int fake_stat(const char *p, struct stat *st) {
     (void)p; memset(st, 0, sizeof *st); st->st_mode = mode;
     st->st_ino = 42; st->st_dev = 999; return 0;
 }
-#define stat(p, s) fake_stat(p, s)
-#define lstat(p, s) fake_stat(p, s)
+#define pkg_fs_stat(p, s) fake_stat(p, s)
+#define pkg_fs_lstat(p, s) fake_stat(p, s)
 #include "identity.c"
 int main(void) {
     ak_identity before, after;

@@ -112,7 +112,7 @@ int ak_parent(const char *root, char *out) {
 }
 int ak_exists(const char *p) {
     struct stat s;
-    if (lstat(p, &s) == 0)
+    if (pkg_fs_lstat(p, &s) == 0)
         return 1;
     return errno == ENOENT ? 0 : -1;
 }
@@ -137,55 +137,30 @@ int ak_resolve(const char *p, char *o, ak_identity *binding) {
     return 0;
 }
 int ak_read(const char *p, unsigned char **out, size_t *size, size_t max) {
-    int fd;
+    pkg_fs_reader in;
     struct stat st;
     size_t n = 0;
     unsigned char *b;
     *out = NULL;
     *size = 0;
-    if (pkg_fs_path_is_link(p) != 0) {
-        errno = ELOOP;
+    if (pkg_fs_reader_open(&in, p, NULL, &st))
         return -1;
-    }
-    int flags = O_RDONLY;
-#ifdef O_NONBLOCK
-    flags |= O_NONBLOCK;
-#endif
-#ifdef O_NOFOLLOW
-    flags |= O_NOFOLLOW;
-#endif
-    fd = open(p, flags);
-    if (fd < 0)
-        return -1;
-    if (fstat(fd, &st)) {
-        int saved = errno;
-        close(fd);
-        errno = saved;
-        return -1;
-    }
-    if (!S_ISREG(st.st_mode)) {
-        close(fd);
-        errno = EINVAL;
-        return -1;
-    }
     if (st.st_size < 0 || (uint64_t)st.st_size > max) {
-        close(fd);
+        pkg_fs_reader_close(&in);
         errno = EFBIG;
         return -1;
     }
     b = malloc((size_t)st.st_size + 1);
     if (!b) {
-        close(fd);
+        pkg_fs_reader_close(&in);
         errno = ENOMEM;
         return -1;
     }
     while (n < (size_t)st.st_size) {
-        ssize_t r = read(fd, b + n, (size_t)st.st_size - n);
-        if (r < 0 && errno == EINTR)
-            continue;
+        ssize_t r = pkg_fs_reader_read(&in, b + n, (size_t)st.st_size - n);
         if (r <= 0) {
             free(b);
-            close(fd);
+            pkg_fs_reader_close(&in);
             errno = EIO;
             return -1;
         }
@@ -193,14 +168,14 @@ int ak_read(const char *p, unsigned char **out, size_t *size, size_t max) {
     }
     {
         unsigned char x;
-        if (read(fd, &x, 1) != 0) {
+        if (pkg_fs_reader_read(&in, &x, 1) != 0) {
             free(b);
-            close(fd);
+            pkg_fs_reader_close(&in);
             errno = EIO;
             return -1;
         }
     }
-    if (close(fd)) {
+    if (pkg_fs_reader_close(&in)) {
         free(b);
         return -1;
     }
@@ -265,37 +240,32 @@ int ak_sync_dir(const char *p) {
     return r;
 #endif
 }
+static int remove_drawer(const char *, const struct stat *);
 int ak_remove_tree(const char *p) {
     struct stat st;
-    DIR *d;
-    struct dirent *e;
-    int bad = 0;
-    if (lstat(p, &st))
+    if (pkg_fs_lstat(p, &st))
         return errno == ENOENT ? 0 : -1;
-    if (!S_ISDIR(st.st_mode))
-        return unlink(p);
+    return S_ISDIR(st.st_mode) ? remove_drawer(p, &st) : unlink(p);
+}
+static int remove_drawer(const char *p, const struct stat *st) {
+    pkg_fs_entry *v;
+    size_t n;
+    int bad = 0;
     /* This helper only discards private transaction staging, never live trees
      * or retained history. A declared read-only drawer must not strand an
      * incomplete preparation after a later allocation or I/O failure. */
-    if ((st.st_mode & 0700) != 0700 && chmod(p, (st.st_mode & 0777) | 0700))
+    if ((st->st_mode & 0700) != 0700 && chmod(p, (st->st_mode & 0777) | 0700))
         return -1;
-    d = opendir(p);
-    if (!d)
+    if (pkg_fs_entries(p, &v, &n, SIZE_MAX, NULL))
         return -1;
-    errno = 0;
-    while ((e = readdir(d))) {
-        char q[AK_PATH];
-        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, ".."))
-            continue;
-        if (ak_path(q, p, e->d_name) || ak_remove_tree(q)) {
-            bad = 1;
-            break;
-        }
-        errno = 0;
-    }
-    if (errno)
+    char *q = malloc(AK_PATH); /* heap: these calls nest */
+    if (!q)
         bad = 1;
-    closedir(d);
+    for (size_t i = 0; i < n && !bad; i++)
+        bad = ak_path(q, p, v[i].name) ||
+              (S_ISDIR(v[i].st.st_mode) ? remove_drawer(q, &v[i].st) : unlink(q));
+    free(q);
+    pkg_fs_entries_free(v, n);
     return bad ? -1 : rmdir(p);
 }
 apkg_status apkg_open(const apkg_open_options *o, apkg_ctx **out,
@@ -536,6 +506,110 @@ int ak_legacy_db(const char *root) {
     }
     return 0;
 }
+/* Readings kept for the whole program: contexts live for one step only. A
+ * slot is emptied by whoever looks into it, so that no other thread frees
+ * what is being compared. */
+#define KEPT 4
+static ak_state_core *kept[KEPT];
+void ak_state_release(ak_state_core *k) {
+    if (!k || __atomic_sub_fetch(&k->refs, 1, __ATOMIC_ACQ_REL))
+        return;
+    for (size_t i = 0; i < k->nrows; i++) {
+        free((void *)k->rows[i].authority.value.data);
+        free((void *)k->rows[i].name.value.data);
+        free((void *)k->rows[i].version.value.data);
+        free((void *)k->rows[i].target.value.data);
+        free(k->records[i]);
+    }
+    free(k->rows);
+    free(k->records);
+    free(k->root);
+    free(k->raw);
+    free(k->policy);
+    free(k->target);
+    free(k->channel_heads);
+    free(k->qualification_records);
+    free(k->sources_field);
+    free(k);
+}
+static void slot_put(size_t i, ak_state_core *k) {
+    ak_state_release(__atomic_exchange_n(&kept[i], k, __ATOMIC_ACQ_REL));
+}
+ak_state_core *ak_state_known(const void *raw, size_t len) {
+    for (size_t i = 0; i < KEPT; i++) {
+        ak_state_core *k = __atomic_exchange_n(&kept[i], NULL, __ATOMIC_ACQ_REL);
+        if (!k)
+            continue;
+        int same = k->len == len && !memcmp(k->raw, raw, len);
+        if (same)
+            __atomic_add_fetch(&k->refs, 1, __ATOMIC_ACQ_REL);
+        slot_put(i, k);
+        if (same)
+            return k;
+    }
+    return NULL;
+}
+/* The newest state of a root takes the place of its earlier one. */
+static void state_keep(ak_state_core *k) {
+    static unsigned turn;
+    size_t at = KEPT;
+    for (size_t i = 0; i < KEPT && at == KEPT; i++) {
+        ak_state_core *was = __atomic_exchange_n(&kept[i], NULL, __ATOMIC_ACQ_REL);
+        if (!was || !strcmp(was->root, k->root))
+            at = i;
+        slot_put(i, was);
+    }
+    if (at == KEPT)
+        at = __atomic_fetch_add(&turn, 1, __ATOMIC_RELAXED) % KEPT;
+    __atomic_add_fetch(&k->refs, 1, __ATOMIC_ACQ_REL);
+    slot_put(at, k);
+}
+/* What the snapshot shows of a kept reading. It holds one reference. */
+static void state_show(apkg_snapshot *s, ak_state_core *k) {
+    s->core = k;
+    s->raw = k->raw;
+    s->policy = k->policy;
+    s->target = k->target;
+    s->channel_heads = k->channel_heads;
+    s->qualification_records = k->qualification_records;
+    s->sources_field = k->sources_field;
+    s->rows = k->rows;
+    s->nrows = k->nrows;
+    s->records = k->records;
+    s->package_generation = k->package_generation;
+    s->layout = k->layout;
+    memcpy(s->view.root_id.bytes, k->root_id, 16);
+    s->view.identity_state = APKG_KNOWN;
+    s->view.generation.state = APKG_KNOWN;
+    s->view.generation.value = k->generation;
+    s->view.target.state = APKG_KNOWN;
+    s->view.target.value = text(k->target);
+    s->view.target.evidence = text("root record");
+    s->view.source_record.data = (unsigned char *)k->raw;
+    s->view.source_record.size = k->len;
+    s->view.snapshot_digest = k->digest;
+}
+/* A complete reading becomes a kept one. Without memory for that the
+ * snapshot keeps what it has. */
+static void state_share(const apkg_ctx *c, apkg_snapshot *s) {
+    ak_state_core *k = calloc(1, sizeof *k);
+    char *root = ak_copy(c->root, strlen(c->root));
+    if (!k || !root) {
+        free(k);
+        free(root);
+        return;
+    }
+    *k = (ak_state_core){.refs = 1, .root = root, .raw = s->raw,
+        .len = (size_t)s->view.source_record.size, .digest = s->view.snapshot_digest,
+        .policy = s->policy, .target = s->target, .channel_heads = s->channel_heads,
+        .qualification_records = s->qualification_records, .sources_field = s->sources_field,
+        .rows = s->rows, .nrows = s->nrows, .records = s->records,
+        .generation = s->view.generation.value,
+        .package_generation = s->package_generation, .layout = s->layout};
+    memcpy(k->root_id, s->view.root_id.bytes, 16);
+    s->core = k;
+    state_keep(k);
+}
 apkg_status ak_snapshot(apkg_ctx *c, apkg_snapshot **out, apkg_error **err) {
     apkg_snapshot *s = NULL;
     unsigned char *raw = NULL, *again = NULL;
@@ -648,6 +722,13 @@ apkg_status ak_snapshot(apkg_ctx *c, apkg_snapshot **out, apkg_error **err) {
     }
     if (len > ak_object_limit(c))
         goto limit;
+    ak_state_core *known = ak_state_known(raw, len);
+    if (known) {
+        state_show(s, known);
+        if (s->nrows > (c->memory_max / 2) / (sizeof *s->rows + sizeof *s->records))
+            goto limit;
+        goto unchanged;
+    }
     if (ak_json_parse(raw, len, &j))
         goto invalid;
     if (!ak_object(&j, "root") ||
@@ -868,10 +949,18 @@ apkg_status ak_snapshot(apkg_ctx *c, apkg_snapshot **out, apkg_error **err) {
             row++;
         }
     }
+unchanged:
     if (ak_read(path, &again, &nagain, c->object_max) || pending(c, &pend2))
         goto io;
     if (len != nagain || memcmp(raw, again, len) || pend != pend2)
         goto stale;
+    if (s->core) {
+        s->view.state = pend ? APKG_ROOT_PENDING : APKG_ROOT_READY;
+        free(raw);
+        free(again);
+        *out = s;
+        return APKG_OK;
+    }
     s->raw = (char *)raw;
     raw = NULL;
     s->view.source_record.data = (unsigned char *)s->raw;
@@ -880,6 +969,7 @@ apkg_status ak_snapshot(apkg_ctx *c, apkg_snapshot **out, apkg_error **err) {
     s->view.state = pend ? APKG_ROOT_PENDING : APKG_ROOT_READY;
     c->state_digest = state_digest;
     c->state_verified = 1;
+    state_share(c, s);
     ak_json_free(&j);
     free(again);
     *out = s;
@@ -972,6 +1062,12 @@ void apkg_snapshot_free(apkg_snapshot *s) {
     size_t i;
     if (!s)
         return;
+    if (s->core) {
+        ak_state_release(s->core);
+        free(s->diagnostic);
+        free(s);
+        return;
+    }
     for (i = 0; i < s->nrows; i++) {
         if (s->rows) {
             free((void *)s->rows[i].authority.value.data);

@@ -221,6 +221,14 @@ static int state_facts(const char *root, char id[33]) {
         return -1;
     if (ak_read(path, &raw, &n, STATE_MAX))
         return errno == ENOENT ? -2 : errno == ENOMEM ? -3 : errno == EIO ? -4 : -1;
+    ak_state_core *known = ak_state_known(raw, n);
+    if (known) {
+        r = known->layout;
+        ak_tohex(known->root_id, 16, id);
+        ak_state_release(known);
+        free(raw);
+        return r;
+    }
     {
         int parsed = ak_json_parse(raw, n, &j);
         if (parsed == -2) {
@@ -628,7 +636,7 @@ static apkg_status copy_tree(const char *from, const char *to) {
             code = APKG_LIMIT;
             break;
         }
-        if (lstat(a, &st)) {
+        if (pkg_fs_lstat(a, &st)) {
             code = APKG_IO;
         } else if (S_ISDIR(st.st_mode)) {
             code = copy_tree(a, b);

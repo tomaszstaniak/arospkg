@@ -16,6 +16,7 @@
 #include "pkg_fs.h"
 #include "pkg_fs_aside.h"
 #include "pkg.h"
+#include "pkg_stat.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -719,10 +720,280 @@ static int write_atomic_mode(const char *path, const void *buf, size_t len, int 
     return 0;
 }
 
+/* ---- what a file is (include/pkg_stat.h) --------------------------------- */
+
+#ifdef __AROS__
+static mode_t mode_of(const struct FileInfoBlock *f)
+{
+    static const struct { ULONG bit; mode_t mode; } granted[] = {
+        {FIBF_GRP_EXECUTE, 0010}, {FIBF_GRP_WRITE, 0020}, {FIBF_GRP_READ, 0040},
+        {FIBF_OTR_EXECUTE, 0001}, {FIBF_OTR_WRITE, 0002}, {FIBF_OTR_READ, 0004},
+        {FIBF_SCRIPT, 0111}
+    };
+    ULONG p = (ULONG)f->fib_Protection;
+    mode_t m = (p & FIBF_EXECUTE ? 0 : 0100) | (p & FIBF_WRITE ? 0 : 0200) | (p & FIBF_READ ? 0 : 0400);
+    size_t i;
+    for (i = 0; i < sizeof granted / sizeof granted[0]; i++)
+        if (p & granted[i].bit)
+            m |= granted[i].mode;
+    switch (f->fib_DirEntryType) {
+    case ST_PIPEFILE: return m | S_IFCHR;
+    case ST_ROOT: case ST_USERDIR: case ST_LINKDIR: return m | S_IFDIR;
+    case ST_SOFTLINK: return m | S_IFLNK;
+    default: return m | S_IFREG;
+    }
+}
+static long long seconds_of(const struct FileInfoBlock *f)
+{
+    return ((long long)f->fib_Date.ds_Days * 24 * 60 + f->fib_Date.ds_Minute) * 60
+        + f->fib_Date.ds_Tick / TICKS_PER_SECOND;
+}
+/* What the C library adds to a DOS date: 1978 and the time zone. Taken from
+ * its own answer once, so that both ways of asking give the same time. */
+static long long clock_shift;
+static int clock_known;
+static void fill(struct stat *st, const struct FileInfoBlock *f)
+{
+    memset(st, 0, sizeof *st);
+    st->st_size = (off_t)f->fib_Size;
+    st->st_mode = mode_of(f);
+    st->st_nlink = 1;
+    st->st_blksize = 1024;
+    st->st_blocks = (st->st_size + 511) / 512;
+    st->st_mtime = st->st_atime = st->st_ctime = (time_t)(seconds_of(f) + clock_shift);
+}
+static int clock_learn(const char *path, const struct FileInfoBlock *f)
+{
+    struct stat st;
+    if (__atomic_load_n(&clock_known, __ATOMIC_ACQUIRE))
+        return 0;
+    if (lstat(path, &st) != 0)
+        return -1;
+    clock_shift = (long long)st.st_mtime - seconds_of(f);
+    __atomic_store_n(&clock_known, 1, __ATOMIC_RELEASE);
+    return 0;
+}
+/* The C library handles what is not plain: a file locked exclusively, a
+ * handler without Examine, an error to be named. */
+static int look(const char *path, struct stat *st, int (*other)(const char *, struct stat *))
+{
+    BPTR lock = *path ? Lock((CONST_STRPTR)path, SHARED_LOCK) : BNULL;
+    struct FileInfoBlock *f;
+    int done = 0;
+    if (lock == BNULL) {
+        if (*path && IoErr() == ERROR_OBJECT_NOT_FOUND) { errno = ENOENT; return -1; }
+        return other(path, st);
+    }
+    f = (struct FileInfoBlock *)AllocDosObject(DOS_FIB, NULL);
+    if (f != NULL && Examine(lock, f) && clock_learn(path, f) == 0) {
+        fill(st, f);
+        st->st_dev = (dev_t)(IPTR)((struct FileLock *)BADDR(lock))->fl_Volume;
+        done = 1;
+    }
+    if (f != NULL)
+        FreeDosObject(DOS_FIB, f);
+    UnLock(lock);
+    return done ? 0 : other(path, st);
+}
+static int c_lstat(const char *path, struct stat *st) { return lstat(path, st); }
+static int c_stat(const char *path, struct stat *st) { return stat(path, st); }
+int pkg_fs_lstat(const char *path, struct stat *st) { return look(path, st, c_lstat); }
+int pkg_fs_stat(const char *path, struct stat *st) { return look(path, st, c_stat); }
+
+static int dos_errno(void)
+{
+    switch (IoErr()) {
+    case ERROR_OBJECT_NOT_FOUND: case ERROR_DIR_NOT_FOUND: return ENOENT;
+    case ERROR_NO_FREE_STORE: return ENOMEM;
+    case ERROR_OBJECT_IN_USE: return EBUSY;
+    case ERROR_READ_PROTECTED: return EACCES;
+    default: return EIO;
+    }
+}
+int pkg_fs_reader_stat(pkg_fs_reader *r, struct stat *st)
+{
+    struct FileInfoBlock *f = (struct FileInfoBlock *)AllocDosObject(DOS_FIB, NULL);
+    int rc = -1;
+    if (f == NULL) { errno = ENOMEM; return -1; }
+    if (ExamineFH((BPTR)r->file, f)) { fill(st, f); rc = 0; }
+    else errno = dos_errno();
+    FreeDosObject(DOS_FIB, f);
+    return rc;
+}
+int pkg_fs_reader_open(pkg_fs_reader *r, const char *path, const struct stat *seen, struct stat *st)
+{
+    struct stat now;
+    r->fd = -1;
+    r->file = NULL;
+    /* Open of a drawer or a device is not asked for: what the name is, is
+     * known before. */
+    if (seen == NULL) {
+        if (pkg_fs_lstat(path, &now) != 0) return -1;
+        seen = &now;
+    }
+    if (!S_ISREG(seen->st_mode)) { errno = S_ISLNK(seen->st_mode) ? ELOOP : EINVAL; return -1; }
+    r->file = (void *)Open((CONST_STRPTR)path, MODE_OLDFILE);
+    if (r->file == NULL) { errno = dos_errno(); return -1; }
+    if (pkg_fs_reader_stat(r, st) != 0 || !S_ISREG(st->st_mode)) {
+        Close((BPTR)r->file);
+        errno = EINVAL;
+        return -1;
+    }
+    return 0;
+}
+ssize_t pkg_fs_reader_read(pkg_fs_reader *r, void *buf, size_t n)
+{
+    LONG got = Read((BPTR)r->file, buf, n > 0x40000000u ? 0x40000000 : (LONG)n);
+    if (got < 0) { errno = EIO; return -1; }
+    return got;
+}
+int pkg_fs_reader_close(pkg_fs_reader *r) { return Close((BPTR)r->file) ? 0 : (errno = EIO, -1); }
+#else
+int pkg_fs_lstat(const char *path, struct stat *st) { return lstat(path, st); }
+int pkg_fs_stat(const char *path, struct stat *st) { return stat(path, st); }
+int pkg_fs_reader_stat(pkg_fs_reader *r, struct stat *st) { return fstat(r->fd, st); }
+int pkg_fs_reader_open(pkg_fs_reader *r, const char *path, const struct stat *seen, struct stat *st)
+{
+    r->file = NULL;
+    r->fd = -1;
+    if (seen ? !S_ISREG(seen->st_mode) : pkg_fs_path_is_link(path) != 0) { errno = ELOOP; return -1; }
+    r->fd = open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW);
+    if (r->fd < 0) return -1;
+    if (fstat(r->fd, st) != 0 || !S_ISREG(st->st_mode)
+        || (seen && (seen->st_dev != st->st_dev || seen->st_ino != st->st_ino))) {
+        close(r->fd);
+        errno = EINVAL;
+        return -1;
+    }
+    return 0;
+}
+ssize_t pkg_fs_reader_read(pkg_fs_reader *r, void *buf, size_t n)
+{
+    ssize_t got;
+    do got = read(r->fd, buf, n); while (got < 0 && errno == EINTR);
+    return got;
+}
+int pkg_fs_reader_close(pkg_fs_reader *r) { return close(r->fd); }
+#endif
+
+typedef struct { pkg_fs_entry *v; size_t n, cap, max, used; } listed;
+static pkg_fs_entry *listed_add(listed *l, const char *name, const char *comment)
+{
+    size_t cost = sizeof(pkg_fs_entry) + strlen(name) + 1 + (comment ? strlen(comment) + 1 : 0);
+    pkg_fs_entry *e;
+    if (cost > l->max - l->used) { errno = EFBIG; return NULL; }
+    if (l->n == l->cap) {
+        size_t cap = l->cap ? l->cap * 2u : 16u;
+        e = (pkg_fs_entry *)realloc(l->v, cap * sizeof *e);
+        if (e == NULL) { errno = ENOMEM; return NULL; }
+        l->v = e;
+        l->cap = cap;
+    }
+    e = &l->v[l->n];
+    memset(e, 0, sizeof *e);
+    e->name = strdup(name);
+    if (comment) e->comment = strdup(comment);
+    if (e->name == NULL || (comment && e->comment == NULL)) {
+        free(e->name);
+        free(e->comment);
+        errno = ENOMEM;
+        return NULL;
+    }
+    l->n++;
+    l->used += cost;
+    return e;
+}
+void pkg_fs_entries_free(pkg_fs_entry *v, size_t n)
+{
+    while (n) { n--; free(v[n].name); free(v[n].comment); }
+    free(v);
+}
+#ifdef __AROS__
+static int list_all(const char *dir, listed *l)
+{
+    BPTR lock = Lock((CONST_STRPTR)dir, SHARED_LOCK);
+    struct FileInfoBlock *f = (struct FileInfoBlock *)AllocDosObject(DOS_FIB, NULL);
+    dev_t dev;
+    int rc = -1;
+    if (lock == BNULL) errno = dos_errno();
+    else if (f == NULL) errno = ENOMEM;
+    else if (!Examine(lock, f)) errno = dos_errno();
+    else if (f->fib_DirEntryType <= 0) errno = ENOTDIR;
+    else if (clock_learn(dir, f) != 0) errno = EIO;
+    else {
+        dev = (dev_t)(IPTR)((struct FileLock *)BADDR(lock))->fl_Volume;
+        for (;;) {
+            pkg_fs_entry *e;
+            if (!ExNext(lock, f)) {
+                if (IoErr() == ERROR_NO_MORE_ENTRIES) rc = 0;
+                else errno = dos_errno();
+                break;
+            }
+            e = listed_add(l, (const char *)f->fib_FileName, f->fib_Comment[0] ? (const char *)f->fib_Comment : NULL);
+            if (e == NULL) break;
+            fill(&e->st, f);
+            e->st.st_dev = dev;
+            e->native = 1;
+            e->prot = (ULONG)f->fib_Protection;
+            if (f->fib_DirEntryType == ST_SOFTLINK) {
+                /* pkg_fs_lstat, as Lock, shows what the link leads to. */
+                char *full = pkg_join(dir, e->name);
+                int bad = full == NULL || pkg_fs_lstat(full, &e->st) != 0;
+                free(full);
+                e->native = 0;
+                if (bad) break;
+            }
+        }
+    }
+    if (f != NULL) FreeDosObject(DOS_FIB, f);
+    if (lock != BNULL) UnLock(lock);
+    return rc;
+}
+#else
+static int list_all(const char *dir, listed *l)
+{
+    DIR *d = opendir(dir);
+    struct dirent *e;
+    int rc = 0;
+    if (d == NULL) return -1;
+    for (;;) {
+        pkg_fs_entry *x;
+        char *full;
+        errno = 0;
+        if ((e = readdir(d)) == NULL) { rc = errno ? -1 : 0; break; }
+        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
+        if ((x = listed_add(l, e->d_name, NULL)) == NULL) { rc = -1; break; }
+        full = pkg_join(dir, e->d_name);
+        rc = full == NULL || lstat(full, &x->st) != 0 ? -1 : 0;
+        if (rc) { int why = errno; free(full); errno = why; break; }
+        free(full);
+    }
+    { int why = errno; closedir(d); errno = why; }
+    return rc;
+}
+#endif
+int pkg_fs_entries(const char *dir, pkg_fs_entry **out, size_t *n, size_t max, size_t *used)
+{
+    listed l = {NULL, 0, 0, max, 0};
+    *out = NULL;
+    *n = 0;
+    if (used) *used = 0;
+    if (list_all(dir, &l) != 0) {
+        int why = errno;
+        pkg_fs_entries_free(l.v, l.n);
+        errno = why;
+        return -1;
+    }
+    *out = l.v;
+    *n = l.n;
+    if (used) *used = l.used;
+    return 0;
+}
+
 int pkg_fs_exists(const char *path)
 {
     struct stat st;
-    return lstat(path, &st) == 0;
+    return pkg_fs_lstat(path, &st) == 0;
 }
 
 /* stat, following links: a directory reached through a symlink is still a
@@ -732,14 +1003,14 @@ int pkg_fs_exists(const char *path)
 int pkg_fs_path_is_link(const char *path)
 {
     struct stat st;
-    if (lstat(path, &st) != 0) return errno == ENOENT ? 0 : -1;
+    if (pkg_fs_lstat(path, &st) != 0) return errno == ENOENT ? 0 : -1;
     return S_ISLNK(st.st_mode) ? 1 : 0;
 }
 
 int pkg_fs_is_dir(const char *path)
 {
     struct stat st;
-    return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
+    return pkg_fs_stat(path, &st) == 0 && S_ISDIR(st.st_mode);
 }
 
 int pkg_fs_rename(const char *from, const char *to)
@@ -749,7 +1020,7 @@ int pkg_fs_rename(const char *from, const char *to)
 #ifdef __AROS__
     {
         struct stat st;
-        if (lstat(from, &st) != 0)
+        if (pkg_fs_lstat(from, &st) != 0)
             return -1;
         if (S_ISREG(st.st_mode))
             return replace_file(from, to);
@@ -992,7 +1263,7 @@ int pkg_fs_identity(const char *path, struct pkg_fs_id *id)
 {
     struct stat st;
     memset(id, 0, sizeof *id);
-    if (stat(path, &st) != 0)
+    if (pkg_fs_stat(path, &st) != 0)
         return errno == ENOENT ? 0 : -1;
     id->exists = 1;
     id->dev = (unsigned long long)st.st_dev;

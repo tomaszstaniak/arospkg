@@ -4,6 +4,7 @@
 #define APKG_INTERNAL_H
 #include "apkg.h"
 #include "pkg_fs.h"
+#include "pkg_stat.h"
 #include "pkg_sha256.h"
 #include <stddef.h>
 #include <stdlib.h>
@@ -81,6 +82,8 @@ apkg_status ak_attributes_read(const char *, uint64_t, char **);
 /* The same where the caller knows whether the volume is a plain one (1) or
  * not (0): asking costs a second look at every file. */
 apkg_status ak_attributes_read_on(int plain, const char *, uint64_t, char **);
+/* The same from what a listing said of the entry. */
+apkg_status ak_attributes_listed(const pkg_fs_entry *, uint64_t, char **);
 apkg_status ak_attributes_write(const char *, const char *, uint64_t);
 int ak_attributes_equal(const ak_json *, int, const ak_json *, int);
 apkg_status ak_attributes_merge(const ak_json *, int, const ak_json *, int,
@@ -521,6 +524,7 @@ typedef struct {
 typedef struct {
     ak_blob_pending *rows;
     size_t count, capacity;
+    int holds; /* the batch itself holds the objects drawer */
 } ak_blob_batch;
 struct apkg_ctx {
     char root[AK_PATH], anchor[AK_PATH];
@@ -549,6 +553,9 @@ struct apkg_ctx {
     /* The drawer of the objects, checked once for a loop over the files of
      * one package (ak_objects_hold); "" outside of such a loop. */
     char objects[AK_PATH];
+    /* What that drawer holds, listed once where each question about one
+     * file costs a search through all of them (AROS's FAT); else NULL. */
+    struct ak_objects_list *listed;
     /* Large files this context has read whole and found to carry a digest;
      * see ak_whole. A ring: the oldest entry goes first. */
     struct ak_whole {
@@ -588,7 +595,27 @@ struct apkg_snapshot {
     char **records;
     char anchor[AK_PATH];
     ak_identity binding;
+    struct ak_state_core *core; /* owns the fields above it when set */
 };
+/* A state read and validated in full is a pure function of its bytes. One
+ * command reads the same state dozens of times, each time from the disk;
+ * bytes equal to those of a kept reading are not parsed again (context.c). */
+typedef struct ak_state_core {
+    unsigned refs;
+    char *root, *raw;
+    size_t len;
+    apkg_digest digest;
+    char *policy, *target, *channel_heads, *qualification_records, *sources_field;
+    apkg_installed_view *rows;
+    size_t nrows;
+    char **records;
+    unsigned char root_id[16];
+    uint64_t generation, package_generation;
+    int layout;
+} ak_state_core;
+/* The kept reading of these bytes, to be released, or NULL. */
+ak_state_core *ak_state_known(const void *raw, size_t len);
+void ak_state_release(ak_state_core *);
 struct apkg_error {
     apkg_error_view view;
     char *message, *subject;

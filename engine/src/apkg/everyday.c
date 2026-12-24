@@ -563,7 +563,7 @@ static apkg_status their_catalogue(const char *root, ak_day *d) {
     if (ak_read(path, &raw, &d->index_size, INDEX_MAX))
         return APKG_OK;
     d->index = (char *)raw;
-    if (!stat(path, &st))
+    if (!pkg_fs_stat(path, &st))
         d->index_time = (long long)st.st_mtime;
     sha_text(raw, d->index_size, d->digest);
     their_address(root, d->catalogue, sizeof d->catalogue);
@@ -670,7 +670,7 @@ void ak_day_installed_when(const char *root, const char *name, char *out, size_t
         unsigned char *before = NULL, *after = NULL;
         struct stat st;
         size_t n;
-        if (f->d_name[0] == '.' || ak_path(op, folder, f->d_name) || ak_path(path, op, "decision") || stat(path, &st) ||
+        if (f->d_name[0] == '.' || ak_path(op, folder, f->d_name) || ak_path(path, op, "decision") || pkg_fs_stat(path, &st) ||
             st.st_mtime <= best || ak_path(path, op, "new-state") || ak_read(path, &after, &n, INDEX_MAX))
             continue;
         if (ak_path(path, op, "old-state") || ak_read(path, &before, &n, INDEX_MAX))

@@ -53,11 +53,11 @@ void ak_whole_note(apkg_ctx *c, const char *path, const char *sha) {
 static apkg_status io_status(void) {
     return errno == ENOMEM ? APKG_NOMEM : APKG_IO;
 }
-/* `seen` is the caller's own lstat of the path, which need not be asked
- * again whether it is a link; *st is the opened file's. */
-static int regular_open_as(const char *path, const struct stat *seen, struct stat *st) {
+/* A descriptor, for callers that take their bytes from archives too. */
+static int regular_open(const char *path) {
+    struct stat st;
     int flags = O_RDONLY, fd;
-    if (seen ? !S_ISREG(seen->st_mode) : pkg_fs_path_is_link(path) != 0) {
+    if (pkg_fs_path_is_link(path) != 0) {
         errno = ELOOP;
         return -1;
     }
@@ -70,47 +70,37 @@ static int regular_open_as(const char *path, const struct stat *seen, struct sta
     fd = open(path, flags);
     if (fd < 0)
         return -1;
-    if (fstat(fd, st) || !S_ISREG(st->st_mode)
-#ifndef __AROS__
-        || (seen && (seen->st_dev != st->st_dev || seen->st_ino != st->st_ino))
-#endif
-    ) {
+    if (fstat(fd, &st) || !S_ISREG(st.st_mode)) {
         close(fd);
         errno = EINVAL;
         return -1;
     }
     return fd;
 }
-static int regular_open(const char *path) {
-    struct stat st;
-    return regular_open_as(path, NULL, &st);
-}
 static apkg_status ak_stream_hash_with(unsigned char *buffer, const char *path, const struct stat *seen, uint64_t *size, char hex[65], unsigned char head[64], size_t *head_size) {
     unsigned char digest[32];
     struct pkg_sha256 hash;
     uint64_t total = 0;
     struct stat before, after;
-    int fd = regular_open_as(path, seen, &before);
-    if (fd < 0)
+    pkg_fs_reader in;
+    if (pkg_fs_reader_open(&in, path, seen, &before))
         return errno == ENOENT ? APKG_NOT_FOUND : io_status();
     if (before.st_size < 0) {
-        close(fd);
+        pkg_fs_reader_close(&in);
         return APKG_IO;
     }
     pkg_sha256_init(&hash);
     *head_size = 0;
     for (;;) {
-        ssize_t n = read(fd, buffer, AK_CHUNK);
-        if (n < 0 && errno == EINTR)
-            continue;
+        ssize_t n = pkg_fs_reader_read(&in, buffer, AK_CHUNK);
         if (n < 0) {
-            close(fd);
+            pkg_fs_reader_close(&in);
             return APKG_IO;
         }
         if (!n)
             break;
         if ((uint64_t)n > UINT64_MAX - total) {
-            close(fd);
+            pkg_fs_reader_close(&in);
             return APKG_LIMIT;
         }
         if (*head_size < 64) {
@@ -123,13 +113,13 @@ static apkg_status ak_stream_hash_with(unsigned char *buffer, const char *path, 
         total += (uint64_t)n;
         pkg_sha256_update(&hash, buffer, (size_t)n);
     }
-    if (fstat(fd, &after) || before.st_dev != after.st_dev ||
+    if (pkg_fs_reader_stat(&in, &after) || before.st_dev != after.st_dev ||
         before.st_ino != after.st_ino || before.st_size != after.st_size ||
         total != (uint64_t)after.st_size) {
-        close(fd);
+        pkg_fs_reader_close(&in);
         return APKG_STALE;
     }
-    if (close(fd))
+    if (pkg_fs_reader_close(&in))
         return APKG_IO;
     pkg_sha256_final(&hash, digest);
     ak_tohex(digest, 32, hex);
@@ -181,7 +171,7 @@ static apkg_status store_dir(apkg_ctx *c, char *out, int create) {
         return claim;
     if (ak_store_path(c, "objects", out))
         return ak_layout_errno_status(APKG_LIMIT);
-    if (lstat(out, &st)) {
+    if (pkg_fs_lstat(out, &st)) {
         if (errno != ENOENT)
             return APKG_IO;
         if (!create)
@@ -190,7 +180,7 @@ static apkg_status store_dir(apkg_ctx *c, char *out, int create) {
             return APKG_POLICY;
         if (mkdir(out, 0700) && errno != EEXIST)
             return APKG_IO;
-        if (lstat(out, &st))
+        if (pkg_fs_lstat(out, &st))
             return APKG_IO;
     }
     if (!S_ISDIR(st.st_mode) || pkg_fs_path_is_link(out) != 0)
@@ -204,14 +194,98 @@ static apkg_status store_dir(apkg_ctx *c, char *out, int create) {
     }
     return APKG_OK;
 }
+/* The objects by name with their sizes. It answers only whether an object
+ * is there: its bytes are read and hashed wherever they are used. */
+typedef struct {
+    char sha[65];
+    uint64_t size;
+} object_row;
+struct ak_objects_list {
+    object_row *rows;
+    size_t count, room;
+};
+static int by_sha(const void *a, const void *b) {
+    return strcmp(((const object_row *)a)->sha, ((const object_row *)b)->sha);
+}
+static void objects_list(apkg_ctx *c) {
+    pkg_fs_entry *v;
+    size_t n;
+    unsigned char digest[32];
+    struct ak_objects_list *l;
+    if (pkg_fs_entries(c->objects, &v, &n, c->memory_max / 4, NULL))
+        return; /* asked one by one then */
+    l = calloc(1, sizeof *l);
+    if (l && (l->rows = malloc((n + 64) * sizeof *l->rows))) {
+        l->room = n + 64;
+        for (size_t i = 0; i < n; i++)
+            if (strlen(v[i].name) == 64 && !ak_hex(v[i].name, digest, 32) && S_ISREG(v[i].st.st_mode)) {
+                strcpy(l->rows[l->count].sha, v[i].name);
+                l->rows[l->count++].size = (uint64_t)v[i].st.st_size;
+            }
+        if (l->count > 1)
+            qsort(l->rows, l->count, sizeof *l->rows, by_sha);
+        c->listed = l;
+    } else
+        free(l);
+    pkg_fs_entries_free(v, n);
+}
+static size_t object_at(const struct ak_objects_list *l, const char *sha, int *there) {
+    size_t low = 0, high = l->count;
+    *there = 0;
+    while (low < high && !*there) {
+        size_t middle = low + (high - low) / 2;
+        int order = strcmp(l->rows[middle].sha, sha);
+        if (!order)
+            low = middle, *there = 1;
+        else if (order < 0)
+            low = middle + 1;
+        else
+            high = middle;
+    }
+    return low;
+}
+static void object_forget(apkg_ctx *c) {
+    if (c->listed)
+        free(c->listed->rows);
+    free(c->listed);
+    c->listed = NULL;
+}
+/* One of ours got its name. Without memory for it the list goes. */
+static void object_added(apkg_ctx *c, const char *sha, uint64_t size) {
+    struct ak_objects_list *l = c->listed;
+    int there;
+    if (!l)
+        return;
+    size_t at = object_at(l, sha, &there);
+    if (there)
+        return;
+    if (l->count == l->room) {
+        object_row *more = realloc(l->rows, (l->room *= 2) * sizeof *more);
+        if (!more) {
+            object_forget(c);
+            return;
+        }
+        l->rows = more;
+    }
+    memmove(l->rows + at + 1, l->rows + at, (l->count - at) * sizeof *l->rows);
+    strcpy(l->rows[at].sha, sha);
+    l->rows[at].size = size;
+    l->count++;
+}
 /* A store that is not there yet is not held: the first object makes it. */
 void ak_objects_hold(apkg_ctx *c) {
     char dir[AK_PATH];
-    c->objects[0] = 0;
-    if (!store_dir(c, dir, 0))
+    ak_objects_release(c);
+    if (!store_dir(c, dir, 0)) {
         strcpy(c->objects, dir);
+        if (c->binding.by_path)
+            objects_list(c);
+    }
 }
-void ak_objects_release(apkg_ctx *c) { c->objects[0] = 0; }
+void ak_objects_release(apkg_ctx *c) {
+    c->objects[0] = 0;
+    object_forget(c);
+}
 apkg_status ak_blob_path(apkg_ctx *c, const char *sha, char *out) {
     char dir[AK_PATH];
     unsigned char digest[32];
@@ -231,9 +305,12 @@ apkg_status ak_blob_check(apkg_ctx *c, const char *sha, uint64_t size,
     unsigned char head[64];
     size_t hn = 0;
     uint64_t n;
+    int there = 1;
     apkg_status code = ak_blob_path(c, sha, path);
     if (code)
         return code;
+    if (c->listed && (object_at(c->listed, sha, &there), !there))
+        return APKG_NOT_FOUND;
     if (size >= AK_WHOLE_MIN && ak_whole(c, path, sha)) {
         int fd = regular_open(path);
         ssize_t got;
@@ -270,17 +347,31 @@ apkg_status ak_blob_present(apkg_ctx *c, const char *sha, uint64_t size) {
     apkg_status code = ak_blob_path(c, sha, path);
     if (code)
         return code;
-    if (lstat(path, &st))
+    if (c->listed) {
+        int there;
+        size_t at = object_at(c->listed, sha, &there);
+        return !there ? APKG_NOT_FOUND : c->listed->rows[at].size != size ? APKG_INTEGRITY : APKG_OK;
+    }
+    if (pkg_fs_lstat(path, &st))
         return errno == ENOENT ? APKG_NOT_FOUND : APKG_IO;
     return !S_ISREG(st.st_mode) || (uint64_t)st.st_size != size ? APKG_INTEGRITY : APKG_OK;
 }
 static apkg_status temp_open(apkg_ctx *c, char *dir, char *path, int *out) {
     unsigned char random[16];
     char id[33], leaf[64];
-    /* In a batch the first object has seen to the drawer already. */
-    apkg_status code = store_dir(c, dir, !(c->batch && c->batch->count));
-    if (code)
-        return code;
+    /* In a batch the first object has seen to the drawer; the end of the
+     * batch sees to it once more before anything gets its name. */
+    if (c->batch && c->batch->count && *c->objects)
+        strcpy(dir, c->objects);
+    else {
+        apkg_status code = store_dir(c, dir, 1);
+        if (code)
+            return code;
+        if (c->batch && !*c->objects) {
+            ak_objects_hold(c);
+            c->batch->holds = 1;
+        }
+    }
     if (c->mode != APKG_WRITE)
         return APKG_POLICY;
     if (pkg_fs_random(random, sizeof random))
@@ -320,7 +411,7 @@ static apkg_status ak_blob_ingest_with(unsigned char *buffer, apkg_ctx *c, const
         return APKG_INVALID;
     /* An object the store already holds whole is not written a second time.
      * The stream is still read and hashed: a wrong one is refused. */
-    held = c->mode == APKG_WRITE && size >= AK_WHOLE_MIN &&
+    held = c->mode == APKG_WRITE && ak_blob_present(c, sha, size) == APKG_OK &&
            ak_blob_check(c, sha, size, NULL) == APKG_OK;
     if (!held) {
         code = temp_open(c, dir, temp, &output);
@@ -404,12 +495,14 @@ static apkg_status ak_blob_ingest_with(unsigned char *buffer, apkg_ctx *c, const
     if (ak_publish(temp, final)) {
         /* Another context may have won; identical bytes are reusable, corrupt
          * or linked objects are never silently replaced. */
+        object_forget(c);
         code = ak_blob_check(c, sha, size, NULL);
         if (!code && ak_sync_dir(dir))
             code = APKG_IO;
         goto done;
     }
     retain = 1;
+    object_added(c, sha, size);
     if (size >= AK_WHOLE_MIN)
         ak_whole_note(c, final, sha);
     code = ak_fault(1003) || ak_sync_dir(dir) ? APKG_IO : APKG_OK;
@@ -430,6 +523,8 @@ apkg_status ak_blob_batch_end(apkg_ctx *c, apkg_status code) {
     size_t named = 0;
     c->batch = NULL;
     if (!b->count) {
+        if (b->holds)
+            ak_objects_release(c);
         free(b->rows);
         return code;
     }
@@ -447,9 +542,11 @@ apkg_status ak_blob_batch_end(apkg_ctx *c, apkg_status code) {
             code = APKG_LIMIT;
         else if (ak_publish(temp, final)) {
             /* As in ak_blob_ingest: the same bytes may be there already. */
+            object_forget(c);
             code = ak_blob_check(c, row->sha, row->size, NULL);
             unlink(temp);
-        }
+        } else
+            object_added(c, row->sha, row->size);
         if (code)
             break;
     }
@@ -459,6 +556,8 @@ apkg_status ak_blob_batch_end(apkg_ctx *c, apkg_status code) {
         for (; named < b->count; named++)
             if (!ak_path(temp, dir, b->rows[named].leaf))
                 unlink(temp);
+    if (b->holds)
+        ak_objects_release(c);
     free(b->rows);
     return code;
 }
@@ -560,23 +659,23 @@ static apkg_status ak_blob_copy_with(unsigned char *buffer, apkg_ctx *c, const c
     code = ak_blob_path(c, sha, path);
     if (code)
         return code;
-    int input = regular_open(path), output = -1;
+    pkg_fs_reader in;
+    struct stat held;
+    int output = -1;
     unsigned char digest[32];
     struct pkg_sha256 hash;
     char actual[65];
     uint64_t copied = 0;
-    if (input < 0)
+    if (pkg_fs_reader_open(&in, path, NULL, &held))
         return APKG_IO;
     output = open(destination, O_CREAT | O_EXCL | O_WRONLY, 0600);
     if (output < 0) {
-        close(input);
+        pkg_fs_reader_close(&in);
         return APKG_IO;
     }
     pkg_sha256_init(&hash);
     for (;;) {
-        ssize_t n = read(input, buffer, AK_CHUNK);
-        if (n < 0 && errno == EINTR)
-            continue;
+        ssize_t n = pkg_fs_reader_read(&in, buffer, AK_CHUNK);
         if (n < 0) {
             code = APKG_IO;
             break;
@@ -603,7 +702,7 @@ static apkg_status ak_blob_copy_with(unsigned char *buffer, apkg_ctx *c, const c
     /* The copies of a staged tree are flushed with it (stage_package). */
     if (!code && !FLUSH_IS_VOLUME && fsync(output))
         code = APKG_IO;
-    if (close(input) && !code)
+    if (pkg_fs_reader_close(&in) && !code)
         code = APKG_IO;
     if (close(output) && !code)
         code = APKG_IO;

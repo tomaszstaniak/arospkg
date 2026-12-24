@@ -35,7 +35,7 @@ static int hash_of(const char *path, char hex[65]) {
     struct stat st;
     size_t n;
     hex[0] = 0;
-    if (lstat(path, &st))
+    if (pkg_fs_lstat(path, &st))
         return errno == ENOENT ? 0 : -1;
     if (!S_ISREG(st.st_mode) || ak_read(path, &raw, &n, PROGRAM_MAX))
         return -1;

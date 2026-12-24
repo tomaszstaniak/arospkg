@@ -350,7 +350,7 @@ apkg_status ak_package_source(apkg_ctx *c, const char *source,
     if (!source || !out)
         return APKG_INVALID;
     *out = NULL;
-    if (lstat(source, &st))
+    if (pkg_fs_lstat(source, &st))
         return APKG_IO;
     if (S_ISREG(st.st_mode)) {
         apkg_text archive = {source, strlen(source)};

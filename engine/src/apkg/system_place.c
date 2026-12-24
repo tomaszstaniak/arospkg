@@ -147,7 +147,7 @@ static apkg_status live_read(const char *root, int plain, const char *relative,
     *mode = 0;
     if (ak_path(full, root, relative))
         return APKG_LIMIT;
-    if (lstat(full, &st)) {
+    if (pkg_fs_lstat(full, &st)) {
         if (errno != ENOENT && errno != ENOTDIR)
             return APKG_IO;
         *kind = LIVE_ABSENT;
@@ -699,7 +699,7 @@ static apkg_status participant(apkg_ctx *c, ak_installed old, int old_entry,
             if (ak_string(nj, ak_member(nj, n->token, "sha256"), hex,
                           sizeof hex))
                 code = APKG_INVALID;
-            else if (ak_blob_path(c, hex, full) || lstat(full, &st))
+            else if (ak_blob_path(c, hex, full) || pkg_fs_lstat(full, &st))
                 code = refuse(e, APKG_NOT_FOUND,
                               "the store holds no bytes for this file: fetch "
                               "the package again, or name the store it was "
@@ -1192,7 +1192,7 @@ static void progress(const ak_place_progress *p, const char *subject,
         p->result->view.cancellation_requested = 1;
 }
 static int regular(const char *path, struct stat *st) {
-    if (lstat(path, st))
+    if (pkg_fs_lstat(path, st))
         return errno == ENOENT || errno == ENOTDIR ? 0 : -1;
     return S_ISREG(st->st_mode) ? 1 : -1;
 }
@@ -1419,7 +1419,7 @@ apkg_status ak_place_busy(apkg_ctx *c, const ak_json *plan, int point,
                 held = ak_in_use_object(full);
                 /* The test build's stand-in for a holder; only what exists
                  * can be held. */
-                if (!held && !lstat(full, &st) && ak_fault(point))
+                if (!held && !pkg_fs_lstat(full, &st) && ak_fault(point))
                     held = 1;
                 if (held < 0)
                     code = refuse(e, APKG_IO,
@@ -1478,7 +1478,7 @@ static apkg_status writable(apply *a, const char *full) {
         return APKG_IO;
     if (!strcmp(a->writable, a->directory))
         return APKG_OK;
-    if (stat(a->directory, &st))
+    if (pkg_fs_stat(a->directory, &st))
         return APKG_IO;
     if (S_ISDIR(st.st_mode) && !(st.st_mode & 0200)) {
         if (a->nrestores == a->crestores) {
@@ -1717,7 +1717,7 @@ static apkg_status remove_file(apply *a, const ak_json *oj, const table *was,
     apkg_status code;
     if (!o || ak_path(a->full, a->c->root, relative))
         return APKG_INVALID;
-    if (lstat(a->full, &st))
+    if (pkg_fs_lstat(a->full, &st))
         return errno == ENOENT || errno == ENOTDIR ? APKG_OK : APKG_IO;
     if (o->directory) {
         if (!S_ISDIR(st.st_mode))
@@ -1788,7 +1788,7 @@ static apkg_status clear_ready(apply *a, const ak_json *oj, const table *was,
         apkg_status code = APKG_OK;
         if (!o || ak_path(a->full, a->c->root, relative))
             return APKG_INVALID;
-        if (lstat(a->full, &st)) {
+        if (pkg_fs_lstat(a->full, &st)) {
             if (errno == ENOENT || errno == ENOTDIR)
                 continue;
             return APKG_IO;
@@ -2056,7 +2056,7 @@ apkg_status ak_place_apply(apkg_ctx *c, const ak_json *plan,
                      * applied when nothing is left to put inside. Presence
                      * is tested, never read from mkdir's errno: AROS posixc
                      * does not report an existing directory as EEXIST. */
-                    if (lstat(a.full, &st)) {
+                    if (pkg_fs_lstat(a.full, &st)) {
                         code = errno == ENOENT ? writable(&a, a.full) : APKG_IO;
                         if (!code && mkdir(a.full, (mode_t)mode | 0700))
                             code = APKG_IO;

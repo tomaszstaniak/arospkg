@@ -51,7 +51,7 @@ static int contained_path(const char *folder, const char *relative, char *out,
     if (directory)
         return pkg_fs_canonical_dir(out, canonical, sizeof canonical) ||
                strcmp(canonical, out);
-    return lstat(out, &st) || !S_ISREG(st.st_mode);
+    return pkg_fs_lstat(out, &st) || !S_ISREG(st.st_mode);
 }
 /* `quick`: the program's first bytes only, for a list of many programs; else
  * the whole file is read, so that a damaged disk is found before a start. */
@@ -110,7 +110,7 @@ apkg_status ak_bundle_inspect(const char *folder, const char *target, int quick,
         struct stat st;
         if (snprintf(path, sizeof path, "%s.info", program) >=
                 (int)sizeof path ||
-            pkg_fs_path_is_link(path) != 0 || lstat(path, &st) ||
+            pkg_fs_path_is_link(path) != 0 || pkg_fs_lstat(path, &st) ||
             !S_ISREG(st.st_mode)) {
             code = ak_fail(e, APKG_NOT_FOUND,
                            "a Workbench start needs the program's icon inside the application drawer",

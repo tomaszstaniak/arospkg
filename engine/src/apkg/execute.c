@@ -318,7 +318,7 @@ static int mkdir_parents(const char *base, const char *rel) {
         if (path[i] == '/') {
             struct stat s;
             path[i] = 0;
-            if (lstat(path, &s)) {
+            if (pkg_fs_lstat(path, &s)) {
                 if (errno != ENOENT || mkdir(path, 0700))
                     return -1;
             } else if (!S_ISDIR(s.st_mode))
@@ -581,7 +581,7 @@ static int walk_known(const char *base, const char *prefix,
             }
             strcpy(rel, e->d_name);
         }
-        if (ak_path(full, base, rel) || lstat(full, &st) ||
+        if (ak_path(full, base, rel) || pkg_fs_lstat(full, &st) ||
             S_ISLNK(st.st_mode) || !known_path(k, rel, S_ISDIR(st.st_mode)) ||
             (S_ISDIR(st.st_mode) && walk_known(base, rel, k))) {
             result = -1;
@@ -600,7 +600,7 @@ static int verify_tree(const char *tree, const ak_json *j) {
     struct stat root;
     known_index k;
     int plain = ak_plain_volume(tree);
-    if (lstat(tree, &root) || !S_ISDIR(root.st_mode) || known_build(j, &k))
+    if (pkg_fs_lstat(tree, &root) || !S_ISDIR(root.st_mode) || known_build(j, &k))
         return -1;
     int walked = walk_known(tree, "", &k);
     known_free(&k);
@@ -613,7 +613,7 @@ static int verify_tree(const char *tree, const ak_json *j) {
         size_t hn = 0;
         struct stat st;
         ak_path_string(j, ak_member(j, (int)i, "path"), rel, sizeof rel);
-        if (ak_path(path, tree, rel) || lstat(path, &st))
+        if (ak_path(path, tree, rel) || pkg_fs_lstat(path, &st))
             return -1;
         if (ak_equal(j, ak_member(j, (int)i, "type"), "directory")) {
             if (!S_ISDIR(st.st_mode))
@@ -661,6 +661,9 @@ static int tree_identity(const char *txn, const char *tree, int save) {
     return result;
 }
 static int sync_tree(const char *path) {
+#ifdef __AROS__
+    return ak_sync_dir(path); /* one flush writes back the whole volume */
+#else
     DIR *d = opendir(path);
     struct dirent *e;
     int bad = 0;
@@ -672,7 +675,7 @@ static int sync_tree(const char *path) {
         struct stat st;
         if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, ".."))
             continue;
-        if (ak_path(p, path, e->d_name) || lstat(p, &st)) {
+        if (ak_path(p, path, e->d_name) || pkg_fs_lstat(p, &st)) {
             bad = 1;
             break;
         }
@@ -686,6 +689,7 @@ static int sync_tree(const char *path) {
         bad = 1;
     closedir(d);
     return bad ? -1 : ak_sync_dir(path);
+#endif
 }
 static int state_publish(const char *state, const char *txn, size_t max) {
     unsigned char *bytes = NULL;

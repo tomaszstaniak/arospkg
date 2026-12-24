@@ -114,7 +114,7 @@ static apkg_status copy_drawer(const char *from, const char *to) {
             continue;
         if (ak_path(a, from, entry->d_name) || ak_path(b, to, entry->d_name))
             code = APKG_LIMIT;
-        else if (lstat(a, &st))
+        else if (pkg_fs_lstat(a, &st))
             code = APKG_IO;
         else if (S_ISDIR(st.st_mode))
             code = copy_drawer(a, b);
@@ -154,7 +154,7 @@ static int remove_drawer(const char *path) {
     for (size_t i = 0; i < count && !failed; i++) {
         char p[AK_PATH];
         struct stat st;
-        if (ak_path(p, path, names[i]) || lstat(p, &st))
+        if (ak_path(p, path, names[i]) || pkg_fs_lstat(p, &st))
             failed = 1;
         else if (S_ISDIR(st.st_mode))
             failed = remove_drawer(p) != 0;
@@ -218,7 +218,7 @@ static apkg_status export_objects(apkg_ctx *c, const apkg_snapshot *s,
                 code = APKG_LIMIT;
                 break;
             }
-            if (!lstat(to, &st))
+            if (!pkg_fs_lstat(to, &st))
                 continue; /* the same bytes for another file */
             code = APKG_NOT_FOUND;
             if (!ak_path(from, store, sha))
@@ -261,7 +261,7 @@ static apkg_status export_objects(apkg_ctx *c, const apkg_snapshot *s,
             }
             if (!code) {
                 ++*count;
-                if (!lstat(to, &st))
+                if (!pkg_fs_lstat(to, &st))
                     *bytes += (uint64_t)st.st_size;
             }
         }

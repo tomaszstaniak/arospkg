@@ -1158,9 +1158,17 @@ pkg_status pkg_plan_install(pkg_ctx *c, const char *index_path, const char *id, 
 
 /* ---- changing: one transaction of the engine --------------------------------- */
 
+/* What a drawer held beside the record, taken before it goes. */
+typedef struct {
+    int read, n;
+    pkg_verify_result v;
+    vf_item *items;
+} seen;
+static pkg_status compare(pkg_ctx *, const char *, const char *tree, pkg_verify_result *, vf_item **, int *, pkg_err *);
 typedef struct {
     pkg_ctx *c;
     const char *id;
+    seen *drawer;
     const pkg_install_plan *shown;
     int dry, asked, declined, removing;
     char *text;
@@ -1197,10 +1205,26 @@ static int was_shown(const asking *a, const char *name) {
             return 1;
     return 0;
 }
+/* The plan has just listed the drawer it is about, each file with its sum,
+ * and nothing has changed yet: that list is compared, not read once more. */
+static void look(asking *a, const apkg_plan *plan) {
+    ak_json j = {0};
+    pkg_err ignored;
+    char *tree = NULL;
+    if (plan->changes && !ak_json_parse(plan->changes, strlen(plan->changes), &j)) {
+        for (size_t i = 1; !tree && i < j.tokens[0].next; i = j.tokens[i].next)
+            if (ak_equal(&j, ak_member(&j, (int)i, "name"), a->id))
+                tree = ak_slice(&j, ak_member(&j, (int)i, "before"));
+        ak_json_free(&j);
+    }
+    a->drawer->read = compare(a->c, a->id, tree, &a->drawer->v, &a->drawer->items, &a->drawer->n, &ignored) == PKG_OK;
+    free(tree);
+}
 static int agree(void *user, const apkg_plan *plan, const char *text) {
     asking *a = user;
     int more = 0;
-    (void)plan;
+    if (a->drawer)
+        look(a, plan);
     a->asked = 1;
     if (a->dry) {
         a->text = ak_copy(text, strlen(text));
@@ -1238,8 +1262,8 @@ static apkg_status engine(asking *a, apkg_client_action action, apkg_result **r,
     q.observer = &o;
     return apkg_client_request_apply(&q, r, err);
 }
-static pkg_status change(pkg_ctx *c, const char *index_path, const char *id, apkg_client_action action,
-                         const pkg_install_plan *plan, pkg_err *e) {
+static pkg_status change_seen(pkg_ctx *c, const char *index_path, const char *id, apkg_client_action action,
+                              const pkg_install_plan *plan, seen *drawer, pkg_err *e) {
     asking *a = calloc(1, sizeof *a);
     apkg_result *r = NULL;
     apkg_error *err = NULL;
@@ -1259,6 +1283,7 @@ static pkg_status change(pkg_ctx *c, const char *index_path, const char *id, apk
     a->c = c;
     a->id = id;
     a->shown = plan;
+    a->drawer = drawer;
     a->removing = action == APKG_CLIENT_REMOVE;
     apkg_status code = engine(a, action, &r, &err);
     if (code == APKG_CANCELLED && a->declined) {
@@ -1278,6 +1303,10 @@ static pkg_status change(pkg_ctx *c, const char *index_path, const char *id, apk
     free(a);
     view_reload(c);
     return st;
+}
+static pkg_status change(pkg_ctx *c, const char *index_path, const char *id, apkg_client_action action,
+                         const pkg_install_plan *plan, pkg_err *e) {
+    return change_seen(c, index_path, id, action, plan, NULL, e);
 }
 /* After a change: what is in the place now, for when it is away. The next
  * change writes it if this cannot. */
@@ -1490,7 +1519,8 @@ static void icon_verdict(pkg_ctx *c, const char *id, char *out, size_t n) {
     else
         snprintf(out, n, sha256_file(path, sha) == 0 && !strcmp(sha, want) ? "ours" : "changed locally");
 }
-static pkg_status compare(pkg_ctx *c, const char *id, pkg_verify_result *out, vf_item **items, int *nitems, pkg_err *e) {
+/* `given`: the drawer as already read, or NULL to read it here. */
+static pkg_status compare(pkg_ctx *c, const char *id, const char *given, pkg_verify_result *out, vf_item **items, int *nitems, pkg_err *e) {
     const char *txt = recorded(c, id, NULL);
     inv_ent *reg = NULL, *live = NULL;
     int nreg = 0, nlive = 0, n;
@@ -1503,7 +1533,9 @@ static pkg_status compare(pkg_ctx *c, const char *id, pkg_verify_result *out, vf
         return pkg_fail(e, PKG_E_NOT_FOUND, "not installed", "", id);
     drawer_of(c, id, dest, sizeof dest);
     int rc = files_of(txt, "contents", &reg, &nreg);
-    if (!rc && ak_exists(dest) == 1) {
+    if (!rc && given)
+        rc = strcmp(given, "null") ? files_of(given, "files", &live, &nlive) : 0;
+    else if (!rc && ak_exists(dest) == 1) {
         if (ak_tree_read(dest, INDEX_LIMIT, &tree, &identity)) {
             free(reg);
             return pkg_fail(e, PKG_E_IO, "cannot read the drawer", "", dest);
@@ -1531,7 +1563,7 @@ pkg_status pkg_verify(pkg_ctx *c, const char *id, pkg_verify_result *out, char *
     ak_buf b = {0};
     int n;
     FIND(c, id, e);
-    pkg_status st = compare(c, id, out, &items, &n, e);
+    pkg_status st = compare(c, id, NULL, out, &items, &n, e);
     if (listing)
         *listing = NULL;
     if (st != PKG_OK || !listing)
@@ -1553,11 +1585,8 @@ pkg_status pkg_remove(pkg_ctx *c, const char *id, pkg_stop stop, pkg_err *e) {
     pkg_ctx *top = c;
     FIND(c, id, e);
     pkg_removal *r = &c->removal;
-    pkg_verify_result v;
-    vf_item *items = NULL;
-    pkg_err ignored;
+    seen was = {0};
     char dest[PKG_MAXPATH], path[AK_PATH], icon[AK_PATH], leaf[PKG_MAXID + 8];
-    int n = 0;
     (void)stop;
     memset(r, 0, sizeof *r);
     if (!recorded(c, id, NULL))
@@ -1566,8 +1595,9 @@ pkg_status pkg_remove(pkg_ctx *c, const char *id, pkg_stop stop, pkg_err *e) {
     snprintf(leaf, sizeof leaf, "%s.info", id);
     int had_icon = !ak_path(icon, c->root, leaf) && ak_exists(icon) == 1;
     /* What stays is known from the state before: read first, said after. */
-    int read = compare(c, id, &v, &items, &n, &ignored) == PKG_OK;
-    pkg_status st = change(c, NULL, id, APKG_CLIENT_REMOVE, NULL, e);
+    pkg_status st = change_seen(c, NULL, id, APKG_CLIENT_REMOVE, NULL, &was, e);
+    vf_item *items = was.items;
+    int read = was.read, n = was.n;
     if (st == PKG_OK) {
         for (int i = 0; read && i < n; i++) {
             if ((items[i].state != VF_CHANGED && items[i].state != VF_UNKNOWN) || ak_path(path, dest, items[i].rel) ||
@@ -1585,7 +1615,7 @@ pkg_status pkg_remove(pkg_ctx *c, const char *id, pkg_stop stop, pkg_err *e) {
         }
         if (ak_exists(dest) == 1)
             snprintf(r->dir, sizeof r->dir, "%s", dest);
-        if (had_icon && read && !strcmp(v.icon, "changed locally") && ak_exists(icon) == 1 && !r->dir[0])
+        if (had_icon && read && !strcmp(was.v.icon, "changed locally") && ak_exists(icon) == 1 && !r->dir[0])
             snprintf(r->icon, sizeof r->icon, "%s", icon);
     }
     noted(top, c);

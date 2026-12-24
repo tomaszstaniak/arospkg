@@ -241,7 +241,7 @@ static int tree_problem(const char *base, const char *rel, unsigned depth,
             break;
         }
         if (!(why = ak_path_problem(sub)) && !ak_path(full, base, sub)) {
-            if (lstat(full, &st))
+            if (pkg_fs_lstat(full, &st))
                 why = "it cannot be read";
             else if (S_ISLNK(st.st_mode))
                 why = "links are not supported";

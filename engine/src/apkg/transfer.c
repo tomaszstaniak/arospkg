@@ -19,12 +19,12 @@ static apkg_status cache_dir(apkg_ctx *ctx, char out[AK_PATH]) {
         return claim;
     if (ak_store_path(ctx, "archives", out))
         return ak_layout_errno_status(APKG_LIMIT);
-    if (lstat(out, &st)) {
+    if (pkg_fs_lstat(out, &st)) {
         if (errno != ENOENT)
             return APKG_IO;
         if (mkdir(out, 0700) && errno != EEXIST)
             return APKG_IO;
-        if (lstat(out, &st))
+        if (pkg_fs_lstat(out, &st))
             return APKG_IO;
         if (ak_parent(out, parent))
             return APKG_INVALID;
@@ -47,24 +47,15 @@ static apkg_status file_bytes_with(unsigned char *buffer, const char *path,
                                    const unsigned char wanted[32],
                                    ak_import_progress *progress,
                                    const apkg_observer *observer) {
-    int flags = O_RDONLY, fd = -1;
+    pkg_fs_reader in;
     struct stat before, after;
     unsigned char digest[32];
     struct pkg_sha256 hash;
     uint64_t total = 0;
     apkg_status code = APKG_OK;
-#ifdef O_NONBLOCK
-    flags |= O_NONBLOCK;
-#endif
-#ifdef O_NOFOLLOW
-    flags |= O_NOFOLLOW;
-#endif
-    if (pkg_fs_path_is_link(path) != 0)
-        return APKG_INVALID;
-    fd = open(path, flags);
-    if (fd < 0)
-        return errno == ENOENT ? APKG_NOT_FOUND : APKG_IO;
-    if (fstat(fd, &before) || !S_ISREG(before.st_mode) || before.st_size < 0) {
+    if (pkg_fs_reader_open(&in, path, NULL, &before))
+        return errno == ENOENT ? APKG_NOT_FOUND : errno == ELOOP ? APKG_INVALID : APKG_IO;
+    if (before.st_size < 0) {
         code = APKG_IO;
         goto done;
     }
@@ -78,9 +69,7 @@ static apkg_status file_bytes_with(unsigned char *buffer, const char *path,
             code = APKG_CANCELLED;
             goto done;
         }
-        ssize_t count = read(fd, buffer, (size_t)FILE_CHUNK);
-        if (count < 0 && errno == EINTR)
-            continue;
+        ssize_t count = pkg_fs_reader_read(&in, buffer, (size_t)FILE_CHUNK);
         if (count < 0) {
             code = APKG_IO;
             goto done;
@@ -113,7 +102,7 @@ static apkg_status file_bytes_with(unsigned char *buffer, const char *path,
                 goto done;
         }
     }
-    if (fstat(fd, &after) || before.st_dev != after.st_dev ||
+    if (pkg_fs_reader_stat(&in, &after) || before.st_dev != after.st_dev ||
         before.st_ino != after.st_ino || before.st_size != after.st_size ||
         total != expected) {
         code = APKG_STALE;
@@ -123,7 +112,7 @@ static apkg_status file_bytes_with(unsigned char *buffer, const char *path,
     if (memcmp(digest, wanted, 32))
         code = APKG_INTEGRITY;
 done:
-    if (close(fd) && !code)
+    if (pkg_fs_reader_close(&in) && !code)
         code = APKG_IO;
     return code;
 }

@@ -234,7 +234,7 @@ static apkg_status old_archives(apkg_ctx *c, const uint64_t *limit, uint64_t *fi
     apkg_status code = APKG_OK;
     if (ak_store_path(c, "archives", dir))
         return ak_layout_errno_status(APKG_LIMIT);
-    if (lstat(dir, &st))
+    if (pkg_fs_lstat(dir, &st))
         return errno == ENOENT ? APKG_OK : APKG_IO;
     if (!S_ISDIR(st.st_mode) || pkg_fs_path_is_link(dir) != 0)
         return APKG_UNSUPPORTED;
@@ -257,7 +257,7 @@ static apkg_status old_archives(apkg_ctx *c, const uint64_t *limit, uint64_t *fi
     closedir(d);
     for (size_t i = 0; i < count && !code; i++) {
         all[i].when = 0, all[i].size = 0;
-        if (ak_path(path, dir, all[i].name) || lstat(path, &st) || !S_ISREG(st.st_mode))
+        if (ak_path(path, dir, all[i].name) || pkg_fs_lstat(path, &st) || !S_ISREG(st.st_mode))
             continue;
         all[i].when = (long long)st.st_mtime;
         all[i].size = (uint64_t)st.st_size;
@@ -302,7 +302,7 @@ static apkg_status prune_directory(apkg_ctx *c, const char *kind,
     apkg_status code = APKG_OK;
     if (ak_store_path(c, kind, dir))
         return ak_layout_errno_status(APKG_LIMIT);
-    if (lstat(dir, &st))
+    if (pkg_fs_lstat(dir, &st))
         return errno == ENOENT ? APKG_OK : APKG_IO;
     if (!S_ISDIR(st.st_mode) || pkg_fs_path_is_link(dir) != 0)
         return APKG_UNSUPPORTED;
@@ -340,7 +340,7 @@ static apkg_status prune_directory(apkg_ctx *c, const char *kind,
     for (size_t i = 0; i < count && !code; i++) {
         if (ak_path(path, dir, names[i]))
             code = APKG_LIMIT;
-        else if (lstat(path, &st))
+        else if (pkg_fs_lstat(path, &st))
             code = errno == ENOENT ? APKG_OK : APKG_IO;
         else if (!S_ISREG(st.st_mode))
             continue; /* not something the engine stored */

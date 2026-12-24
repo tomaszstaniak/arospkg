@@ -185,6 +185,46 @@ apkg_status ak_attributes_normalize(const char *raw, uint64_t mode,
         *out = b.data;
     return APKG_OK;
 }
+/* The file's own protection and comment as a record has them. */
+#define COMMENT 256
+static apkg_status native_format(unsigned long long word, const char *comment,
+                                 uint64_t mode, char **out) {
+    uint64_t ordinary = mode & 0100 ? 0 : 2;
+#ifdef __AROS__
+    ordinary = native_mode_protection(mode);
+#endif
+    if (word == ordinary && !*comment)
+        return APKG_OK;
+    unsigned char utf8[2 * COMMENT];
+    size_t count = 0;
+    for (size_t x = 0; comment[x] && x < COMMENT - 1; x++) {
+        unsigned c = (unsigned char)comment[x];
+        if (c >= 128) {
+            utf8[count++] = (unsigned char)(0xc0 | (c >> 6));
+            utf8[count++] = (unsigned char)(0x80 | (c & 63));
+        } else
+            utf8[count++] = (unsigned char)c;
+    }
+    char hex[sizeof utf8 * 2 + 1];
+    ak_tohex(utf8, count, hex);
+    ak_buf b = {0};
+    b.max = AK_ATTR_MAX;
+    ak_buf_add(&b,
+               "{\"comment\":\"%s\",\"extra\":[],\"gid\":null,\"protection\":"
+               "\"%llu\",\"uid\":null}",
+               hex, word);
+    if (b.bad) {
+        free(b.data);
+        return (apkg_status)b.bad;
+    }
+    *out = b.data;
+    return APKG_OK;
+}
+apkg_status ak_attributes_listed(const pkg_fs_entry *entry, uint64_t mode, char **out) {
+    *out = NULL;
+    return entry->native ? native_format(entry->prot, entry->comment ? entry->comment : "", mode, out)
+                         : APKG_UNSUPPORTED;
+}
 apkg_status ak_attributes_read(const char *path, uint64_t mode, char **out) {
     return ak_attributes_read_on(-1, path, mode, out);
 }
@@ -220,38 +260,7 @@ apkg_status ak_attributes_read_on(int plain, const char *path, uint64_t mode,
     int native = pkg_fs_amiga_get(path, &word, comment, sizeof comment);
     if (native < 0)
         return APKG_IO;
-    if (!native)
-        return APKG_OK;
-    uint64_t ordinary = mode & 0100 ? 0 : 2;
-#ifdef __AROS__
-    ordinary = native_mode_protection(mode);
-#endif
-    if (word == ordinary && !*comment)
-        return APKG_OK;
-    unsigned char utf8[sizeof comment * 2];
-    size_t count = 0;
-    for (size_t x = 0; comment[x]; x++) {
-        unsigned c = (unsigned char)comment[x];
-        if (c >= 128) {
-            utf8[count++] = (unsigned char)(0xc0 | (c >> 6));
-            utf8[count++] = (unsigned char)(0x80 | (c & 63));
-        } else
-            utf8[count++] = (unsigned char)c;
-    }
-    char hex[sizeof utf8 * 2 + 1];
-    ak_tohex(utf8, count, hex);
-    ak_buf b = {0};
-    b.max = AK_ATTR_MAX;
-    ak_buf_add(&b,
-               "{\"comment\":\"%s\",\"extra\":[],\"gid\":null,\"protection\":"
-               "\"%llu\",\"uid\":null}",
-               hex, word);
-    if (b.bad) {
-        free(b.data);
-        return (apkg_status)b.bad;
-    }
-    *out = b.data;
-    return APKG_OK;
+    return native ? native_format(word, comment, mode, out) : APKG_OK;
 #endif
 }
 apkg_status ak_attributes_write(const char *path, const char *raw,

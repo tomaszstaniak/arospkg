@@ -27,7 +27,7 @@ static int hex_name(const char *s, size_t n) {
 }
 static int is_directory(const char *path) {
     struct stat st;
-    return !lstat(path, &st) && S_ISDIR(st.st_mode);
+    return !pkg_fs_lstat(path, &st) && S_ISDIR(st.st_mode);
 }
 static apkg_status directory(const char *path) {
     if (is_directory(path))
@@ -185,7 +185,7 @@ static void sweep(const char *dir, const char *keep, int snapshots) {
     closedir(d);
     for (size_t i = 0; i < count; i++) {
         struct stat st;
-        if (ak_path(path, dir, names[i]) || lstat(path, &st))
+        if (ak_path(path, dir, names[i]) || pkg_fs_lstat(path, &st))
             continue;
         if (!snapshots) {
             if (S_ISREG(st.st_mode))
