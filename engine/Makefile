@@ -2,7 +2,7 @@
 # Copyright (c) 2026 John Knipper
 
 CC       ?= cc
-CFLAGS   ?= -std=c99 -Wall -Wextra -Werror -O2
+CFLAGS   ?= -std=c99 -Wall -Wextra -Werror -Wno-format-truncation -O2
 CPPFLAGS  = -Iinclude -Ithird_party/bzip2 $(VERFLAGS)
 
 # The version this binary says it is: the release in include/pkg.h, a patch
@@ -341,18 +341,18 @@ test-ubsan:
 			test_activity) with="src/pkg_activity.c" ;; \
 			*)             with="$(CORE)" ;; \
 		esac; \
-		$(CC) -std=c99 -Wall -Wextra -Werror $(SAN) $(CPPFLAGS) \
+		$(CC) -std=c99 -Wall -Wextra -Werror -Wno-format-truncation $(SAN) $(CPPFLAGS) \
 			-o build/san/$$t tests/$$t.c $$with || exit 1; \
 		./build/san/$$t > /dev/null || { echo "test-ubsan: $$t FAILED"; exit 1; }; \
 	done
-	@$(CC) -std=c99 -Wall -Wextra -Werror $(SAN) $(CPPFLAGS) \
+	@$(CC) -std=c99 -Wall -Wextra -Werror -Wno-format-truncation $(SAN) $(CPPFLAGS) \
 		-o build/san/test_api tests/test_api.c $(LIB) $(CORE) $(HOST)
 	@./build/san/test_api > /dev/null || { echo "test-ubsan: test_api FAILED"; exit 1; }
-	@$(CC) -std=c99 -Wall -Wextra -Werror $(SAN) $(CPPFLAGS) \
+	@$(CC) -std=c99 -Wall -Wextra -Werror -Wno-format-truncation $(SAN) $(CPPFLAGS) \
 		-o build/san/test_events tests/test_events.c $(LIB) $(CORE) $(HOST)
 	@TEST_EVENTS=./build/san/test_events sh tests/events.sh > build/san/events.log 2>&1 \
 		|| { tail -20 build/san/events.log; echo "test-ubsan: events FAILED"; exit 1; }
-	@$(CC) -std=c99 -Wall -Wextra -Werror $(SAN) $(CPPFLAGS) \
+	@$(CC) -std=c99 -Wall -Wextra -Werror -Wno-format-truncation $(SAN) $(CPPFLAGS) \
 		-o build/san/pkg src/pkg_main.c $(CLI) $(LIB) $(CORE) $(HOST)
 	@PKG=./build/san/pkg sh tests/e2e.sh > build/san/e2e.log 2>&1 \
 		|| { tail -20 build/san/e2e.log; echo "test-ubsan: e2e FAILED"; exit 1; }
@@ -372,7 +372,7 @@ check-m68k:
 	@if command -v "$(M68K_CC)" >/dev/null 2>&1; then \
 		mkdir -p build/m68k; \
 		for f in $(CORE); do \
-			$(M68K_CC) -std=c99 -Wall -Wextra -Werror -O2 $(CPPFLAGS) \
+			$(M68K_CC) -std=c99 -Wall -Wextra -Werror -Wno-format-truncation -O2 $(CPPFLAGS) \
 				-c $$f -o build/m68k/$$(basename $$f .c).o || exit 1; \
 		done; \
 		echo "check-m68k: PASS, the portable core builds for a big-endian target"; \
@@ -394,7 +394,10 @@ clean:
 # The everyday commands of apkg; they share PkgManager's words.
 APKG_CLI_SHELL = src/apkg/classic.c src/apkg/view.c src/apkg/everyday.c components/arospkg/src/pkgmanager/pm_plan.c components/arospkg/src/pkg/present.c components/arospkg/src/pkg/hint.c $(addprefix components/arospkg/src/libpkg/,json.c entries.c listing.c updates.c news.c relations.c upgrade.c req.c app.c err.c sha256.c verify.c)
 APKG_CLI = $(APKG_CLI_SHELL) src/apkg/host_shell.c
-APKG_CLI_FLAGS = -Icomponents/arospkg/tests/presentation-stubs
+# host: the few names of AROS's Shell the common sources use.
+# -Wno-format-truncation in the rules: texts for the screen are cut to their
+# line on purpose, which GCC would refuse.
+APKG_CLI_FLAGS = -Isrc/apkg/host
 .PHONY: print-apkg-cli-sources
 print-apkg-cli-sources:
 	@echo $(APKG_CLI_SHELL)
@@ -402,7 +405,7 @@ APKG_ENGINE = src/apkg/places.c src/apkg/drawer_icon.c src/apkg/startable.c src/
 APKG_SERVICES = src/pkg_ameta.c src/pkg_container.c src/pkg_sha256.c src/pkg_sha512.c src/pkg_ed25519.c src/pkg_target.c src/pkg_application.c src/pkg_fs_posix.c
 build/libapkg-test.dylib: $(APKG_ENGINE) $(APKG_SERVICES) include/apkg.h include/apkg_client.h include/pkg_ameta.h src/apkg/internal.h src/apkg/changes.inc
 	@mkdir -p build
-	$(CC) -std=c99 -Wall -Wextra -Werror -O1 -DPKG_FS_LOCAL_ONLY -DAPKG_TESTING -fPIC -shared -Iinclude -Isrc/apkg $(APKG_ENGINE) $(APKG_SERVICES) -o $@
+	$(CC) -std=c99 -Wall -Wextra -Werror -Wno-format-truncation -O1 -DPKG_FS_LOCAL_ONLY -DAPKG_TESTING -fPIC -shared -Iinclude -Isrc/apkg $(APKG_ENGINE) $(APKG_SERVICES) -o $@
 
 # A synthetic SDK of 20,000 files built, installed, upgraded, interrupted,
 # recovered and removed; a few minutes, so outside test-fusion.
@@ -428,7 +431,7 @@ test-apkg: build/test_preparation_memory build/test_channel_memory build/libapkg
 # system with no curl (AROS), on plain http here: TLS is that system's own.
 build/libapkg-test-client.dylib: $(APKG_ENGINE) $(APKG_SERVICES) include/apkg.h include/pkg_ameta.h include/pkg_fs.h src/apkg/internal.h src/apkg/changes.inc
 	@mkdir -p build
-	$(CC) -std=c99 -Wall -Wextra -Werror -O1 -DAPKG_HTTP_CLIENT -DAPKG_TESTING -fPIC -shared -Iinclude -Isrc/apkg $(APKG_ENGINE) $(APKG_SERVICES) -o $@
+	$(CC) -std=c99 -Wall -Wextra -Werror -Wno-format-truncation -O1 -DAPKG_HTTP_CLIENT -DAPKG_TESTING -fPIC -shared -Iinclude -Isrc/apkg $(APKG_ENGINE) $(APKG_SERVICES) -o $@
 .PHONY: test-apkg-http-client
 test-apkg-http-client: build/libapkg-test-client.dylib build/apkg build/apkg-core
 	cd tests/apkg && APKG_TEST_LIBRARY=$(CURDIR)/build/libapkg-test-client.dylib python3 -m unittest -v test_http_channel test_fetch.FetchThroughLibrary
@@ -446,30 +449,30 @@ test-apkg-fat: test-apkg
 
 build/test_pm_dispatch: tests/apkg/test_pm_dispatch.c components/arospkg/src/pkgmanager/worker.c include/pkg_fs.h components/arospkg/src/pkgmanager/job.h components/arospkg/src/pkgmanager/common_catalogue.h components/arospkg/src/pkgmanager/rexxcmd.h include/apkg.h include/apkg_client.h $(wildcard tests/pm_stubs/proto/*.h tests/pm_stubs/exec/*.h tests/pm_stubs/dos/*.h)
 	@mkdir -p build
-	$(CC) -std=c99 -Wall -Wextra -Werror -O1 -DAPKG_FUSION -pthread -Iinclude -Itests/pm_stubs tests/apkg/test_pm_dispatch.c -o $@
+	$(CC) -std=c99 -Wall -Wextra -Werror -Wno-format-truncation -O1 -DAPKG_FUSION -pthread -Iinclude -Itests/pm_stubs tests/apkg/test_pm_dispatch.c -o $@
 
 # PkgManager's Software Sources model and catalogue: plain C, no AROS.
 PM_SOURCES_SOURCES = components/arospkg/src/pkgmanager/pm_sources.c components/arospkg/src/pkgmanager/pm_news.c $(addprefix components/arospkg/src/libpkg/,news.c entries.c app.c listing.c req.c err.c json.c)
 build/test_pm_sources: tests/apkg/test_pm_sources.c $(PM_SOURCES_SOURCES) components/arospkg/src/pkgmanager/pm_sources.h components/arospkg/src/pkgmanager/pm_news.h $(wildcard components/arospkg/src/libpkg/*.h)
 	@mkdir -p build
-	$(CC) -std=gnu99 -Wall -Wextra -Werror -O1 tests/apkg/test_pm_sources.c $(PM_SOURCES_SOURCES) -o $@
+	$(CC) -std=gnu99 -Wall -Wextra -Werror -Wno-format-truncation -O1 tests/apkg/test_pm_sources.c $(PM_SOURCES_SOURCES) -o $@
 
 # PkgManager's presentation layer and its plan, progress and refusal texts.
 PM_PRESENT_SOURCES = components/arospkg/src/pkgmanager/pm_present.c components/arospkg/src/pkgmanager/pm_plan.c components/arospkg/src/libpkg/json.c
 build/test_pm_present: tests/apkg/test_pm_present.c $(PM_PRESENT_SOURCES) components/arospkg/src/pkgmanager/pm_present.h components/arospkg/src/pkgmanager/pm_plan.h include/apkg.h
 	@mkdir -p build
-	$(CC) -std=c99 -Wall -Wextra -Werror -O1 -Iinclude tests/apkg/test_pm_present.c $(PM_PRESENT_SOURCES) -o $@
+	$(CC) -std=c99 -Wall -Wextra -Werror -Wno-format-truncation -O1 -Iinclude tests/apkg/test_pm_present.c $(PM_PRESENT_SOURCES) -o $@
 
 # PkgManager's ARexx answers from the same reading of the root as apkg show.
 PM_MEDIA_SOURCES = components/arospkg/src/pkgmanager/pm_media.c components/arospkg/src/pkgmanager/pm_present.c $(addprefix components/arospkg/src/libpkg/,json.c)
 build/test_pm_media: tests/apkg/test_pm_media.c $(PM_MEDIA_SOURCES) components/arospkg/src/pkgmanager/pm_media.h components/arospkg/src/pkgmanager/pm_present.h include/apkg_client.h
 	@mkdir -p build
-	$(CC) -std=gnu99 -Wall -Wextra -Werror -O1 -DAPKG_FUSION -DPKG_FS_LOCAL_ONLY -Iinclude -Itests/pm_stubs tests/apkg/test_pm_media.c $(PM_MEDIA_SOURCES) -o $@
+	$(CC) -std=gnu99 -Wall -Wextra -Werror -Wno-format-truncation -O1 -DAPKG_FUSION -DPKG_FS_LOCAL_ONLY -Iinclude -Itests/pm_stubs tests/apkg/test_pm_media.c $(PM_MEDIA_SOURCES) -o $@
 
 PM_VIEW_SOURCES = components/arospkg/src/pkgmanager/pm_view.c components/arospkg/src/pkgmanager/rexxcmd.c $(filter-out src/apkg/classic.c,$(APKG_CLI))
 build/test_pm_view: tests/apkg/test_pm_view.c $(PM_VIEW_SOURCES) components/arospkg/src/pkgmanager/pm_view.h components/arospkg/src/pkgmanager/rexxcmd.h src/apkg/view.h src/apkg/everyday.h $(APKG_ENGINE) $(APKG_SERVICES) $(APKG_UNPACK) include/apkg_client.h
 	@mkdir -p build
-	$(CC) -std=gnu99 -Wall -Wextra -Werror -O1 -DAPKG_FUSION -DPKG_FS_LOCAL_ONLY $(APKG_UNPACK_FLAGS) -Iinclude -Isrc/apkg $(APKG_CLI_FLAGS) tests/apkg/test_pm_view.c $(PM_VIEW_SOURCES) $(APKG_ENGINE) $(APKG_SERVICES) $(APKG_UNPACK) -lz -o $@
+	$(CC) -std=gnu99 -Wall -Wextra -Werror -Wno-format-truncation -O1 -DAPKG_FUSION -DPKG_FS_LOCAL_ONLY $(APKG_UNPACK_FLAGS) -Iinclude -Isrc/apkg $(APKG_CLI_FLAGS) tests/apkg/test_pm_view.c $(PM_VIEW_SOURCES) $(APKG_ENGINE) $(APKG_SERVICES) $(APKG_UNPACK) -lz -o $@
 
 PM_REXX_SOURCES = components/arospkg/tests/test_rexxcmd.c components/arospkg/src/pkgmanager/rexxcmd.c $(addprefix components/arospkg/src/libpkg/,updates.c entries.c app.c json.c listing.c req.c upgrade.c err.c)
 build/test_pm_rexx: include/apkg.h $(PM_REXX_SOURCES) components/arospkg/src/pkgmanager/rexxcmd.h $(wildcard components/arospkg/src/libpkg/*.h)
@@ -490,7 +493,7 @@ print-apkg-unpack-sources:
 
 build/apkg-core: src/apkg/main.c src/apkg/view.h src/apkg/everyday.h src/apkg/classic.h $(APKG_CLI) $(APKG_ENGINE) $(APKG_SERVICES) $(APKG_UNPACK) include/apkg.h include/apkg_client.h include/apkg_release.h include/pkg_ameta.h src/apkg/internal.h src/apkg/changes.inc
 	@mkdir -p build
-	$(CC) -std=c99 -Wall -Wextra -Werror -O2 -DPKG_FS_LOCAL_ONLY -DPKG_BUILD_ID='"$(COMMIT)"' $(APKG_UNPACK_FLAGS) -Iinclude -Isrc/apkg $(APKG_CLI_FLAGS) src/apkg/main.c $(APKG_CLI) $(APKG_ENGINE) $(APKG_SERVICES) $(APKG_UNPACK) -lz -o $@
+	$(CC) -std=c99 -Wall -Wextra -Werror -Wno-format-truncation -O2 -DPKG_FS_LOCAL_ONLY -DPKG_BUILD_ID='"$(COMMIT)"' $(APKG_UNPACK_FLAGS) -Iinclude -Isrc/apkg $(APKG_CLI_FLAGS) src/apkg/main.c $(APKG_CLI) $(APKG_ENGINE) $(APKG_SERVICES) $(APKG_UNPACK) -lz -o $@
 
 # A refresh by the worker writes the record apkg recent reads (everyday.c).
 PM_EVERYDAY = $(filter-out src/apkg/classic.c src/apkg/view.c src/apkg/host_shell.c components/arospkg/src/pkg/% %/pm_plan.c,$(APKG_CLI))
@@ -499,11 +502,11 @@ print-pm-everyday-sources:
 	@echo $(PM_EVERYDAY)
 build/test_pm_common: $(PM_EVERYDAY) tests/apkg/test_pm_worker.c components/arospkg/src/pkgmanager/common_worker.c components/arospkg/src/pkgmanager/common_browser.c components/arospkg/src/pkgmanager/pm_plan.c components/arospkg/src/pkgmanager/pm_plan.h $(APKG_ENGINE) $(APKG_SERVICES) include/apkg.h include/apkg_client.h include/pkg_ameta.h components/arospkg/src/pkgmanager/job.h components/arospkg/src/pkgmanager/common_catalogue.h components/arospkg/src/pkgmanager/rexxcmd.h src/apkg/changes.inc src/apkg/internal.h
 	@mkdir -p build
-	$(CC) -std=c99 -Wall -Wextra -Werror -O1 -DPKG_FS_LOCAL_ONLY -DAPKG_FUSION -Iinclude -Isrc/apkg -Itests/pm_stubs -Icomponents/arospkg/src/pkgmanager $(PM_EVERYDAY) tests/apkg/test_pm_worker.c components/arospkg/src/pkgmanager/common_worker.c components/arospkg/src/pkgmanager/common_browser.c components/arospkg/src/pkgmanager/pm_plan.c $(APKG_ENGINE) $(APKG_SERVICES) -o $@
+	$(CC) -std=c99 -Wall -Wextra -Werror -Wno-format-truncation -O1 -DPKG_FS_LOCAL_ONLY -DAPKG_FUSION -Iinclude -Isrc/apkg -Itests/pm_stubs -Icomponents/arospkg/src/pkgmanager $(PM_EVERYDAY) tests/apkg/test_pm_worker.c components/arospkg/src/pkgmanager/common_worker.c components/arospkg/src/pkgmanager/common_browser.c components/arospkg/src/pkgmanager/pm_plan.c $(APKG_ENGINE) $(APKG_SERVICES) -o $@
 
 build/test_channel_memory: tests/apkg/test_channel_memory.c $(APKG_ENGINE) $(APKG_SERVICES) include/apkg.h include/apkg_client.h src/apkg/internal.h src/apkg/changes.inc
 	@mkdir -p build
-	$(CC) -std=c99 -Wall -Wextra -Werror -O1 -DPKG_FS_LOCAL_ONLY -Iinclude -Isrc/apkg tests/apkg/test_channel_memory.c $(APKG_ENGINE) $(APKG_SERVICES) -o $@
+	$(CC) -std=c99 -Wall -Wextra -Werror -Wno-format-truncation -O1 -DPKG_FS_LOCAL_ONLY -Iinclude -Isrc/apkg tests/apkg/test_channel_memory.c $(APKG_ENGINE) $(APKG_SERVICES) -o $@
 
 APKG_OBJECTS = $(patsubst %.c,build/common/%.o,$(APKG_ENGINE) $(APKG_SERVICES))
 build/libapkg.a: $(APKG_OBJECTS)
@@ -525,7 +528,7 @@ check-common-symbols: build/libapkg.a build/apkg-core build/apkg
 
 build/test_preparation_memory: tests/apkg/test_preparation_memory.c $(APKG_ENGINE) $(APKG_SERVICES) include/apkg.h src/apkg/internal.h src/apkg/changes.inc
 	@mkdir -p build
-	$(CC) -std=c99 -Wall -Wextra -Werror -O1 -DPKG_FS_LOCAL_ONLY -DAPKG_TESTING -Iinclude -Isrc/apkg tests/apkg/test_preparation_memory.c $(APKG_ENGINE) $(APKG_SERVICES) -o $@
+	$(CC) -std=c99 -Wall -Wextra -Werror -Wno-format-truncation -O1 -DPKG_FS_LOCAL_ONLY -DAPKG_TESTING -Iinclude -Isrc/apkg tests/apkg/test_preparation_memory.c $(APKG_ENGINE) $(APKG_SERVICES) -o $@
 
 # Product platform targets always select the common engine. Inherited variants
 # retain explicit provisional names above; they are never a product fallback.

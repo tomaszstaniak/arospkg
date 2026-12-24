@@ -14,7 +14,7 @@ class Presentation(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory(prefix="apkg-presentation-")
         cls.exe = pathlib.Path(cls.tmp.name) / "driver"
         subprocess.run([os.environ.get("CC", "cc"), "-std=c99", "-Wall", "-Wextra", "-Werror",
-                        "-I" + str(ROOT / "tests/presentation-stubs"),
+                        "-I" + str(ROOT.parents[1] / "src/apkg/host"),
                         str(ROOT / "tests/presentation-driver.c"),
                         str(ROOT / "src/pkg/present.c"), "-o", str(cls.exe)], check=True)
 

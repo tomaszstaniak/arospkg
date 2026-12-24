@@ -15,6 +15,7 @@
  * Two renames and no journal: FILE to FILE.update, FILE.old to FILE. What a
  * cut leaves between them says for itself where it stopped, and the same
  * call finishes it after proving the same things again. */
+#define _POSIX_C_SOURCE 200809L
 #include "apkg_client.h"
 #include "internal.h"
 #include "pkg_fs.h"
