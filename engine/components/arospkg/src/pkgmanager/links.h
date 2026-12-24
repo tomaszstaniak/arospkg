@@ -25,8 +25,9 @@
 
 /* The places with text. */
 /* LK_PREFS: the selected Software Source in Preferences. LK_SELECTED: the
-   selected application's description, under the list. */
-enum { LK_ABOUT, LK_RELEASE, LK_DETAIL, LK_PKGABOUT, LK_CONFIRM, LK_STATUS, LK_PREFS, LK_SELECTED, LK_AREAS };
+   selected application's description, under the list. LK_SIMILAR:
+   the projects a project index answered (pm_similar.h). */
+enum { LK_ABOUT, LK_RELEASE, LK_DETAIL, LK_PKGABOUT, LK_CONFIRM, LK_STATUS, LK_PREFS, LK_SELECTED, LK_SIMILAR, LK_AREAS };
 
 typedef struct {
     /* The main window's status line, set as it is: what links report there

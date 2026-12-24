@@ -29,7 +29,10 @@ typedef enum { JOB_NONE, JOB_INSTALL, JOB_REMOVE, JOB_UPDATE,
                   applications drawer, and the system's update check */
                JOB_COMMON_SOURCE_DISCOVER, JOB_COMMON_SETUP, JOB_COMMON_SYSTEM_CHECK,
                /* PkgManager 1.1: the applications of arospkg 0.8, where they are */
-               JOB_TAKEOVER } job_kind;
+               JOB_TAKEOVER,
+               /* Similar projects from a project index (pm_similar.c): the
+                  engine's request, no root */
+               JOB_SIMILAR } job_kind;
 #ifdef APKG_FUSION
 /* ARexx mutations still use the window's common-plan approval flow. */
 static inline job_kind job_for_common_rexx(rx_cmd command) {
@@ -124,8 +127,9 @@ typedef struct {
     char            common_current[64];
     int             common_at, common_pass;
 #endif
-    /* Work that is not the engine's (JOB_PRESENT_*): run by the worker in
-       place of the engine call, with the job as its argument. */
+    /* Work that is not an operation on the root (JOB_PRESENT_*,
+       JOB_SIMILAR): run by the worker in place of the engine call, with the
+       job as its argument. */
     pkg_status    (*run)(void *job, pkg_err *);
     su_job         *su;         /* JOB_SU_*: the window's record of the update */
 } job;

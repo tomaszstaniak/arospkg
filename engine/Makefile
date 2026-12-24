@@ -401,7 +401,7 @@ APKG_CLI_FLAGS = -Isrc/apkg/host
 .PHONY: print-apkg-cli-sources
 print-apkg-cli-sources:
 	@echo $(APKG_CLI_SHELL)
-APKG_ENGINE = src/apkg/places.c src/apkg/drawer_icon.c src/apkg/startable.c src/apkg/needs.c src/apkg/history.c src/apkg/handover.c src/apkg/program_restore.c src/apkg/staging.c src/apkg/renew.c src/apkg/fetch.c src/apkg/client_mirror.c src/apkg/store.c src/apkg/system_place.c src/apkg/client_update.c src/apkg/inuse.c src/apkg/migrate.c src/apkg/unsigned.c src/apkg/drawer.c src/apkg/packages_policy.c src/apkg/news.c src/apkg/recent.c src/apkg/presentation.c src/apkg/legacy.c src/apkg/verify.c src/apkg/system.c src/apkg/sources.c src/apkg/sources_local.c src/apkg/sources_address.c src/apkg/layout.c src/apkg/export.c src/apkg/policy.c src/apkg/self_update.c src/apkg/identity.c src/apkg/adopt.c src/apkg/qualification.c src/apkg/channel_attestation.c src/apkg/attestation.c src/apkg/source_config.c src/apkg/summary.c src/apkg/inspect.c src/apkg/client_channel.c src/apkg/channel_install.c src/apkg/heads.c src/apkg/origin.c src/apkg/transfer.c src/apkg/upstream.c src/apkg/http.c src/apkg/channel.c src/apkg/author.c src/apkg/source.c src/apkg/attributes.c src/apkg/blob.c src/apkg/archive.c src/apkg/client_ops.c src/apkg/bundle.c src/apkg/relations.c src/apkg/version.c src/apkg/tree.c src/apkg/names.c src/apkg/operations.c src/apkg/alloc.c src/apkg/json.c src/apkg/context.c src/apkg/schema.c src/apkg/signed.c src/apkg/plan.c src/apkg/events.c src/apkg/execute.c src/apkg/client.c
+APKG_ENGINE = src/apkg/discover.c src/apkg/loose_json.c src/apkg/places.c src/apkg/drawer_icon.c src/apkg/startable.c src/apkg/needs.c src/apkg/history.c src/apkg/handover.c src/apkg/program_restore.c src/apkg/staging.c src/apkg/renew.c src/apkg/fetch.c src/apkg/client_mirror.c src/apkg/store.c src/apkg/system_place.c src/apkg/client_update.c src/apkg/inuse.c src/apkg/migrate.c src/apkg/unsigned.c src/apkg/drawer.c src/apkg/packages_policy.c src/apkg/news.c src/apkg/recent.c src/apkg/presentation.c src/apkg/legacy.c src/apkg/verify.c src/apkg/system.c src/apkg/sources.c src/apkg/sources_local.c src/apkg/sources_address.c src/apkg/layout.c src/apkg/export.c src/apkg/policy.c src/apkg/self_update.c src/apkg/identity.c src/apkg/adopt.c src/apkg/qualification.c src/apkg/channel_attestation.c src/apkg/attestation.c src/apkg/source_config.c src/apkg/summary.c src/apkg/inspect.c src/apkg/client_channel.c src/apkg/channel_install.c src/apkg/heads.c src/apkg/origin.c src/apkg/transfer.c src/apkg/upstream.c src/apkg/http.c src/apkg/channel.c src/apkg/author.c src/apkg/source.c src/apkg/attributes.c src/apkg/blob.c src/apkg/archive.c src/apkg/client_ops.c src/apkg/bundle.c src/apkg/relations.c src/apkg/version.c src/apkg/tree.c src/apkg/names.c src/apkg/operations.c src/apkg/alloc.c src/apkg/json.c src/apkg/context.c src/apkg/schema.c src/apkg/signed.c src/apkg/plan.c src/apkg/events.c src/apkg/execute.c src/apkg/client.c
 APKG_SERVICES = src/pkg_ameta.c src/pkg_container.c src/pkg_sha256.c src/pkg_sha512.c src/pkg_ed25519.c src/pkg_target.c src/pkg_application.c src/pkg_fs_posix.c
 build/libapkg-test.dylib: $(APKG_ENGINE) $(APKG_SERVICES) include/apkg.h include/apkg_client.h include/pkg_ameta.h src/apkg/internal.h src/apkg/changes.inc
 	@mkdir -p build
@@ -419,7 +419,7 @@ test-system-staging: build/apkg build/libapkg-test.dylib
 	cd tests/apkg && APKG_TEST_REPLACE_ASIDE=1 python3 -m unittest -v test_system_staging
 
 .PHONY: test-apkg
-test-apkg: build/test_preparation_memory build/test_channel_memory build/libapkg-test.dylib build/apkg build/apkg-core build/test_pm_common build/test_pm_rexx build/test_pm_dispatch build/test_pm_sources build/test_pm_present build/test_pm_media build/test_pm_view build/test_pm_queue build/libapkg.a check-common-symbols
+test-apkg: build/test_preparation_memory build/test_channel_memory build/libapkg-test.dylib build/apkg build/apkg-core build/test_pm_common build/test_pm_similar build/test_pm_rexx build/test_pm_dispatch build/test_pm_sources build/test_pm_present build/test_pm_media build/test_pm_view build/test_pm_queue build/libapkg.a check-common-symbols
 	./build/test_pm_rexx
 	./build/test_pm_sources
 	./build/test_pm_present
@@ -503,6 +503,13 @@ print-apkg-unpack-sources:
 build/apkg-core: src/apkg/main.c src/apkg/view.h src/apkg/everyday.h src/apkg/classic.h $(APKG_CLI) $(APKG_ENGINE) $(APKG_SERVICES) $(APKG_UNPACK) include/apkg.h include/apkg_client.h include/apkg_release.h include/pkg_ameta.h src/apkg/internal.h src/apkg/changes.inc
 	@mkdir -p build
 	$(CC) -std=c99 -Wall -Wextra -Werror -Wno-format-truncation -O2 -DPKG_FS_LOCAL_ONLY -DPKG_BUILD_ID='"$(COMMIT)"' $(APKG_UNPACK_FLAGS) -Iinclude -Isrc/apkg $(APKG_CLI_FLAGS) src/apkg/main.c $(APKG_CLI) $(APKG_ENGINE) $(APKG_SERVICES) $(APKG_UNPACK) -lz -o $@
+
+# PkgManager's similar-projects job (pm_similar.c) with the engine, driven by
+# tests/apkg/test_discover.py.
+PM=components/arospkg/src/pkgmanager
+build/test_pm_similar: tests/apkg/test_pm_similar.c $(PM)/pm_similar.c $(PM)/pm_similar.h $(PM)/job.h $(APKG_ENGINE) $(APKG_SERVICES) include/apkg.h include/apkg_client.h src/apkg/internal.h src/apkg/changes.inc
+	@mkdir -p build
+	$(CC) -std=c99 -Wall -Wextra -Werror -O1 -DPKG_FS_LOCAL_ONLY -DAPKG_FUSION -Iinclude -Isrc/apkg -Itests/pm_stubs -I$(PM) tests/apkg/test_pm_similar.c $(PM)/pm_similar.c $(APKG_ENGINE) $(APKG_SERVICES) -o $@
 
 # A refresh by the worker writes the record apkg recent reads (everyday.c).
 PM_EVERYDAY = $(filter-out src/apkg/classic.c src/apkg/view.c src/apkg/host_shell.c components/arospkg/src/pkg/% %/pm_plan.c,$(APKG_CLI))

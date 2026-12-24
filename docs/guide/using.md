@@ -215,6 +215,19 @@ apkg recent --json --limit 0
 
 Exit status of `recent`: 0 when it answered, also with nothing to list; 10 when there is no catalogue, or for `--since-last-update` when no update was recorded or the catalogue was replaced since; 5 for a wrong combination of options.
 
+### Similar projects
+
+`apkg discover WORDS` asks a project index which projects resemble a name or a few words of description. It can answer whether something like it exists for another Amiga system. The rows are links to the projects' pages. They are not packages, and apkg installs none of them.
+
+apkg knows no index of its own and sends nothing until you name one:
+
+```
+SetEnv SAVE APKG_DISCOVER "https://example.org/search?q={searchTerms}"
+apkg discover paint program
+```
+
+`{searchTerms}` is where your words go. They are sent to that address only. `--service ADDRESS` asks another index once, and `--json` prints the rows for a script. In PkgManager it is **Catalogue > Similar projects...**.
+
 ### Listed, Reviewed and runtime tests
 
 `apkg show <id>` says what has been checked about the build it describes:
@@ -338,7 +351,8 @@ same window. **Back** returns to the list.
   **Update apkg**.
 - **Catalogue**: **Refresh** (Right Amiga+U) fetches the catalogue;
   **Update all...** updates every application that can be. Both are also
-  buttons above the list.
+  buttons above the list. **Similar projects...** asks a
+  [project index](#similar-projects) you chose.
 - **Package**: **Details...**, **Install**, **Install in...**, **Update**,
   **Run**, **Roll back**, **Verify**, **Open folder** and **Remove**, for the
   selected package. **Install in...** asks for the drawer, and whether it is
