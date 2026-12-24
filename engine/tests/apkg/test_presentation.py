@@ -123,9 +123,6 @@ class Presentation(unittest.TestCase):
             launched = cli('run', root, 'demo')
             self.assertEqual(launched.returncode, 2, launched.stdout + launched.stderr)
             self.assertIn('AROS execution is unavailable on this host', launched.stderr)
-            launched = subprocess.run([str(WORKER), str(worker_root), 'demo', '12'],
-                                      capture_output=True, text=True)
-            self.assertEqual(launched.returncode, 0, launched.stdout + launched.stderr)
             for installed_root in (root, worker_root):
                 (installed_root / 'demo/personal.txt').write_text('keep my data')
                 (installed_root / 'demo/Drawer/.hidden').write_text('personal configuration')

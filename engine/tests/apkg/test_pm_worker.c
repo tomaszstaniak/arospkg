@@ -711,18 +711,6 @@ int main(int argc, char **argv) {
            strlen(argv[2]) < sizeof j.common_package);
     strcpy(j.root, argv[1]);
     strcpy(j.common_package, argv[2]);
-    if (choice == 12) {
-        j.kind = JOB_RUN;
-        assert(strlen(argv[2]) < sizeof j.id);
-        strcpy(j.id, argv[2]);
-        result = pm_common_install(&j, &error);
-        /* A valid AROS bundle reaches the host's explicit runtime boundary;
-         * truncating the name would instead yield NOT_FOUND before this. */
-        assert(result == PKG_E_IO && final.common_status == APKG_UNSUPPORTED);
-        assert(!previews && final.common_outcome == APKG_UNCHANGED);
-        assert(allocations == 0);
-        return 0;
-    }
     if ((choice >= 9 && choice <= 11) || choice == 16 || choice == 17 ||
         choice == 18 || (choice >= 20 && choice <= 23) || choice == 25) {
         assert(argc == 6 || ((choice == 17 || choice == 18 ||

@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import unittest
 from support import *
-from test_client import WORKER
+from test_client import cli, WORKER
 from test_operations import install
 
 
@@ -36,7 +36,7 @@ def installed(root):
 
 
 class InstalledBrowser(unittest.TestCase):
-    def test_run_worker_keeps_full_name_to_the_explicit_host_runtime_boundary(self):
+    def test_run_keeps_full_name_to_the_explicit_host_runtime_boundary(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / 'root'
             state(root, policy=policy())
@@ -60,9 +60,9 @@ class InstalledBrowser(unittest.TestCase):
             finally:
                 lib.apkg_close(ctx)
             before = (root / '.apkg/state').read_bytes()
-            result = subprocess.run([str(WORKER), str(root), name, '12'],
-                capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            result = cli('run', root, name)
+            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+            self.assertIn('AROS execution is unavailable on this host', result.stderr)
             self.assertEqual((root / '.apkg/state').read_bytes(), before)
 
     def test_full_values_and_record_evidence_survive_context_close(self):

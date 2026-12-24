@@ -49,8 +49,6 @@ class Authors(unittest.TestCase):
    # A live file not declared by the package cannot override its application.
    (root/'demo/application.json').write_text('{}')
    result=cli('run',root,'demo');self.assertEqual(result.returncode,2,result.stderr)
-   worker=subprocess.run([str(clients.WORKER),str(root),'demo','12'],capture_output=True,text=True)
-   self.assertEqual(worker.returncode,0,worker.stdout+worker.stderr)
    self.assertEqual((root/'.apkg/state').read_bytes(),before)
 
  def test_managed_launch_refuses_ambiguous_declared_applications(self):
