@@ -2403,6 +2403,12 @@ static apkg_status mv_switch(mover *v) {
     }
     return APKG_OK;
 }
+static int mv_pending(const char *root) {
+    char *state = NULL;
+    int pending = !apkg_client_root_status(root, 0, &state, NULL) && state && !strncmp(state, "pending", 7);
+    apkg_client_text_free(state);
+    return pending;
+}
 static apkg_status mv_build(mover *v, const char *digest) {
     mg *m = v->m;
     mv_choice *choices = calloc(m->count, sizeof *choices);
@@ -2414,8 +2420,9 @@ static apkg_status mv_build(mover *v, const char *digest) {
     mg_walk w;
     if (!choices)
         return refuse(m, APKG_NOMEM, "out of memory", "");
-    /* A change of the new root that was cut off is finished first. */
-    if (mv_has(v->next, ".apkg")) {
+    /* A change of the new root that was cut off is finished first; also its
+     * very first one, which is recorded before the drawer has an .apkg. */
+    if (mv_pending(v->next) || mv_has(v->next, ".apkg")) {
         code = apkg_client_apply(APKG_CLIENT_RECOVER, v->next, "", NULL,
                                  mv_yes, NULL, NULL, &r, &e);
         apkg_result_free(r);

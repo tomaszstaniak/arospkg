@@ -5,6 +5,7 @@ engine. Its packages come from their signed archives, the user's files follow
 into the new drawers, and the old root stays as it was."""
 import hashlib
 import json
+import shutil
 import subprocess
 import tempfile
 import time
@@ -202,6 +203,35 @@ class Move(unittest.TestCase):
         self.assertEqual(sorted(self.installed()), ['local', 'newer', 'same'])
         self.assertEqual((self.root / 'same/Drawer/scores').read_bytes(), b'100')
         self.assertIn('failed=0', cli('verify', self.root, '--all').stdout)
+
+    def test_killed_while_the_new_drawer_is_set_up(self):
+        """The first change of the new drawer is recorded before the drawer
+        has an .apkg: the next run finishes it by itself."""
+        before = tree(self.root)
+        with serve(self.repo) as (url, _):
+            for _ in range(20):
+                run = subprocess.Popen([str(clients.CLI), *map(str, self.args(url, '--yes'))],
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                while run.poll() is None:
+                    if any(self.d.glob('.apkg/roots/*/transaction/ready')):
+                        run.kill()
+                        break
+                run.communicate()
+                state = cli('root-status', self.new).stdout
+                if state.startswith('pending') and not (self.new / '.apkg').exists():
+                    break
+                if (self.root / 'db').exists():  # too late or too early: again
+                    shutil.rmtree(self.new, ignore_errors=True)
+                    shutil.rmtree(self.d / '.apkg', ignore_errors=True)
+                else:
+                    self.skipTest('the move ended before it could be stopped')
+            else:
+                self.skipTest('the moment was not met')
+            self.assertEqual(tree(self.root), before)
+            time.sleep(0.2)
+            result = self.move(url)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(sorted(self.installed()), ['local', 'newer', 'same'])
 
     def test_cut_off_before_the_first_index_is_not_an_empty_catalogue(self):
         with serve(self.repo) as (url, _):
