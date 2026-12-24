@@ -419,10 +419,11 @@ test-system-staging: build/apkg build/libapkg-test.dylib
 	cd tests/apkg && APKG_TEST_REPLACE_ASIDE=1 python3 -m unittest -v test_system_staging
 
 .PHONY: test-apkg
-test-apkg: build/test_preparation_memory build/test_channel_memory build/libapkg-test.dylib build/apkg build/apkg-core build/test_pm_common build/test_pm_rexx build/test_pm_dispatch build/test_pm_sources build/test_pm_present build/test_pm_media build/test_pm_view build/libapkg.a check-common-symbols
+test-apkg: build/test_preparation_memory build/test_channel_memory build/libapkg-test.dylib build/apkg build/apkg-core build/test_pm_common build/test_pm_rexx build/test_pm_dispatch build/test_pm_sources build/test_pm_present build/test_pm_media build/test_pm_view build/test_pm_queue build/libapkg.a check-common-symbols
 	./build/test_pm_rexx
 	./build/test_pm_sources
 	./build/test_pm_present
+	./build/test_pm_queue
 	./build/test_pm_media
 	./build/test_pm_dispatch
 	python3 -m unittest discover -s tests/apkg -v
@@ -459,6 +460,9 @@ build/test_pm_sources: tests/apkg/test_pm_sources.c $(PM_SOURCES_SOURCES) compon
 
 # PkgManager's presentation layer and its plan, progress and refusal texts.
 PM_PRESENT_SOURCES = components/arospkg/src/pkgmanager/pm_present.c components/arospkg/src/pkgmanager/pm_plan.c components/arospkg/src/libpkg/json.c
+build/test_pm_queue: tests/apkg/test_pm_queue.c components/arospkg/src/pkgmanager/pm_queue.c components/arospkg/src/pkgmanager/pm_queue.h components/arospkg/src/pkgmanager/pm_plan.h components/arospkg/src/pkgmanager/pm_sources.h
+	@mkdir -p build
+	$(CC) -std=gnu99 -Wall -Wextra -Werror -Wno-format-truncation -O1 -DAPKG_FUSION -Iinclude -Isrc/apkg tests/apkg/test_pm_queue.c components/arospkg/src/pkgmanager/pm_queue.c -o $@
 build/test_pm_present: tests/apkg/test_pm_present.c $(PM_PRESENT_SOURCES) components/arospkg/src/pkgmanager/pm_present.h components/arospkg/src/pkgmanager/pm_plan.h include/apkg.h
 	@mkdir -p build
 	$(CC) -std=c99 -Wall -Wextra -Werror -Wno-format-truncation -O1 -Iinclude tests/apkg/test_pm_present.c $(PM_PRESENT_SOURCES) -o $@

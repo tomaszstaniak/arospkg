@@ -110,6 +110,13 @@ program needs and whether it runs on this machine; for an installed
 program it has **Open folder** and **Remove**. Installed programs go into
 their own drawers in `SYS:Packages`, or [where you want them](#install-programs-elsewhere).
 
+You can go on browsing while a program is installed, updated or removed. Choose
+**Install**, **Update** or **Remove** for another one and it waits its turn: its
+button says **Waiting**, and the status line shows how many wait. Click
+**Waiting** to take it back. If a program turns out to need more than you agreed
+to, PkgManager shows the plan and asks again. Closing the window drops what
+waits.
+
 In a Shell:
 
 ```text

@@ -19,6 +19,7 @@
 #include "links.h"
 #include "pm_sources.h"
 #include "pm_plan.h"
+#include "pm_queue.h"
 #include "pm_present.h"
 #include "pm_media.h"
 #include "pm_news.h"
@@ -69,7 +70,7 @@ enum { ID_SEARCH = 1, ID_INSTALL, ID_REMOVE, ID_UPDATE, ID_CANCEL, ID_SELECT, ID
        ID_SYSUPDATES, ID_MAIN, ID_DETAILS, ID_BACK, ID_QUIT, ID_ROWCLICK, ID_ROWDOUBLE, ID_ONLYINST,
        ID_UPGRADEALL, ID_PREFS, ID_PREFS_CLOSE, ID_SRC_SELECT, ID_SRC_CLICK, ID_SRC_DOUBLE, ID_SRC_ADD,
        ID_SRC_REMOVE, ID_SRC_TOGGLE, ID_SRC_REFRESH, ID_SYS_CHECK, ID_SYS_DETAILS, ID_DL_LIMIT, ID_DL_CLEAR, ID_ADD_OK, ID_ADD_CANCEL,
-       ID_ADD_ADVANCED, ID_SETUP, ID_INSTALL_IN, ID_PLACES, ID_TECH, ID_CHECK, ID_SELFUPDATE,
+       ID_ADD_ADVANCED, ID_SETUP, ID_INSTALL_IN, ID_PLACES, ID_TECH, ID_CHECK, ID_SELFUPDATE, ID_UNQUEUE,
        ID_PREV, ID_NEXT };
 
 static Object *app, *win, *menus, *str_search, *lst_side, *lst_sidelist, *txt_view, *lst, *lst_list,
@@ -165,6 +166,28 @@ static struct { rexx_msg *m; long job; char field[24]; } waits[MAXWAITS];
 static int in_flight;
 static void wrap_text(const char *text, int width, char *out, size_t n);
 static int busy_now(void) { return in_flight || confirming; }
+
+/* What was asked for while an operation ran, and the one of it that runs. */
+static pm_queue queue;
+static pm_qitem queued_now;
+static const char *title_of(const char *name);
+static int origin_is(const char *);
+static const char *row_label(const pm_app *);
+static int legacy_root(void);
+/* An operation can wait for the running one, but not for the end of
+   PkgManager itself: it closes for its own update. */
+static int may_queue(void)
+{
+    return in_flight && !quit_pending && !su_confirming && cur.kind != JOB_SU_LOCATE && cur.kind != JOB_SU_STAGE
+        && cur.kind != JOB_TAKEOVER && cur.kind != JOB_COMMON_SETUP && !legacy_root();
+}
+/* The words after the amount in the gauge. */
+static const char *queue_waits(void)
+{
+    static char text[40];
+    if (queue.n) snprintf(text, sizeof text, "  (%d waiting)", queue.n); else text[0] = 0;
+    return text;
+}
 
 static FILE *logf;
 static void logline(const char *fmt, ...)
@@ -282,7 +305,7 @@ AROS_UFH3S(void, display_func,
         mark[0] = img[0] = 0;
         if (at >= 0 && at < row_n && row_mark && row_mark[at])
             snprintf(mark, sizeof mark, "\33O[%08lx]", (unsigned long)(IPTR)row_mark[at]);
-        else snprintf(mark, sizeof mark, "%s", pm_row_label(a));
+        else snprintf(mark, sizeof mark, "%s", row_label(a));
         if (at >= 0 && at < row_n && row_img && row_img[at])
             snprintf(img, sizeof img, "\33O[%08lx]", (unsigned long)(IPTR)row_img[at]);
         snprintf(name, sizeof name, "%s", pm_app_title(a));
@@ -366,6 +389,15 @@ static void columns_measure(const char *term, const char *button)
 
 /* After the rows are read and before they are inserted, while the list is
    empty: it may have one column more or less than before. */
+/* An application that waits for its turn says so in its row. */
+static int changing(const char *name)
+{
+    return busy_now() && !strcmp(cur.id, name) && (cur.kind == JOB_COMMON_SOURCE_INSTALL || cur.kind == JOB_COMMON_INSTALL || cur.kind == JOB_UPGRADE || cur.kind == JOB_REMOVE);
+}
+static const char *row_label(const pm_app *a)
+{
+    return pm_queue_has(&queue, a->name) ? "Waiting" : changing(a->name) ? "Working" : pm_row_label(a);
+}
 static void row_images_make(const char *term, int enabled_sources)
 {
     int i, sources = pm_apps_show_source(&apps, enabled_sources);
@@ -387,10 +419,10 @@ static void row_images_make(const char *term, int enabled_sources)
     row_n = apps.n;
     /* The buttons are as wide as the longest word on one in this view. */
     for (i = 0; i < apps.n; i++)
-        if (passes_filters(&apps.v[i], term) && strlen(pm_row_label(&apps.v[i])) > strlen(widest)) widest = pm_row_label(&apps.v[i]);
+        if (passes_filters(&apps.v[i], term) && strlen(row_label(&apps.v[i])) > strlen(widest)) widest = row_label(&apps.v[i]);
     for (i = 0; i < apps.n; i++) {
         char path[PKG_MAXPATH];
-        const char *label = pm_row_label(&apps.v[i]);
+        const char *label = row_label(&apps.v[i]);
         Object *o;
         if (!passes_filters(&apps.v[i], term)) continue;
         if (label[0] && (o = pic_label_button(label, widest))) {
@@ -964,6 +996,10 @@ static void refill(const char *term, const char *keep, const char *why)
 {
     int i, rank, again = -1, shown = 0, inst = 0;
     char msg[400];
+    /* The list stays where it was scrolled to, if the row kept is in sight. */
+    IPTR first = 0, visible = 0;
+    GetAttr(MUIA_List_First, lst_list, &first);
+    GetAttr(MUIA_List_Visible, lst_list, &visible);
     SetAttrs(lst, MUIA_List_Quiet, TRUE, TAG_DONE);
     DoMethod(lst, MUIM_List_Clear);
     row_images_free();
@@ -1001,7 +1037,11 @@ static void refill(const char *term, const char *keep, const char *why)
     status_list(msg);
     SetAttrs(lst, MUIA_List_Quiet, FALSE, TAG_DONE);
     DoMethod(lst_list, MUIM_List_Redraw, MUIV_List_Redraw_All);
-    if (again >= 0) SetAttrs(lst, MUIA_List_Active, again, TAG_DONE);
+    if (again >= 0) {
+        SetAttrs(lst, MUIA_List_Active, again, TAG_DONE);
+        if ((LONG)visible > 0 && again >= (LONG)first && again < (LONG)first + (LONG)visible)
+            SetAttrs(lst_list, MUIA_List_First, first, TAG_DONE);
+    }
     show_detail();
 }
 
@@ -1050,31 +1090,36 @@ static void show_actions(int off)
     /* The word on the row's button; Open folder is then the main button and
        not beside it again. */
     const char *label = a && pm_row_label(a)[0] ? pm_row_label(a) : "Install";
+    /* While an operation runs, what changes packages can wait for it. */
+    pm_qkind waits_for = a ? pm_queue_has(&queue, a->name) : (pm_qkind)0;
+    int wait = off && may_queue() && a && strcmp(a->name, cur.id);
+    int off_install = off && !(wait && (can.install || can.upgrade)), off_remove = off && !wait;
     int open_too = can.open && does != PM_ROW_OPEN;
     main_action = can.upgrade ? ID_UPGRADE : can.restart ? 0 : can.install ? ID_INSTALL : does == PM_ROW_RUN && can.run ? ID_RUN
                 : does == PM_ROW_OPEN ? ID_OPEN : 0;
+    if (waits_for) { label = "Do not wait"; main_action = ID_UNQUEUE; off_install = 0; }
     {
         /* The page's header is laid out again when its buttons change. */
         static int was_open = -1, was_remove = -1;
         static const char *was_label;
         int change = was_open != open_too || was_remove != !!can.remove || was_label != label;
         if (change) DoMethod(grp_head, MUIM_Group_InitChange);
-        SetAttrs(btn_main2, MUIA_Text_Contents, (IPTR)label, MUIA_Disabled, off || !main_action, TAG_DONE);
+        SetAttrs(btn_main2, MUIA_Text_Contents, (IPTR)label, MUIA_Disabled, off_install || !main_action, TAG_DONE);
         SetAttrs(btn_open2,   MUIA_ShowMe, open_too, MUIA_Disabled, off, TAG_DONE);
-        SetAttrs(btn_remove2, MUIA_ShowMe, can.remove, MUIA_Disabled, off, TAG_DONE);
+        SetAttrs(btn_remove2, MUIA_ShowMe, can.remove, MUIA_Disabled, off_remove, TAG_DONE);
         if (change) DoMethod(grp_head, MUIM_Group_ExitChange);
         was_open = open_too; was_remove = !!can.remove; was_label = label;
     }
     SetAttrs(btn_open,    MUIA_ShowMe, can.open, MUIA_Disabled, off, TAG_DONE);
     SetAttrs(btn_details, MUIA_Disabled, !a, TAG_DONE);
     DoMethod(menus, MUIM_SetUData, ID_DETAILS,  MUIA_Menuitem_Enabled, a != NULL);
-    DoMethod(menus, MUIM_SetUData, ID_INSTALL,  MUIA_Menuitem_Enabled, !off && can.install);
+    DoMethod(menus, MUIM_SetUData, ID_INSTALL,  MUIA_Menuitem_Enabled, !off_install && can.install);
     DoMethod(menus, MUIM_SetUData, ID_RUN,      MUIA_Menuitem_Enabled, !off && can.run);
-    DoMethod(menus, MUIM_SetUData, ID_UPGRADE,  MUIA_Menuitem_Enabled, !off && can.upgrade);
+    DoMethod(menus, MUIM_SetUData, ID_UPGRADE,  MUIA_Menuitem_Enabled, !off_install && can.upgrade);
     DoMethod(menus, MUIM_SetUData, ID_ROLLBACK, MUIA_Menuitem_Enabled, !off && can.rollback);
     DoMethod(menus, MUIM_SetUData, ID_VERIFY,   MUIA_Menuitem_Enabled, !off && can.verify);
     DoMethod(menus, MUIM_SetUData, ID_OPEN,     MUIA_Menuitem_Enabled, !off && can.open);
-    DoMethod(menus, MUIM_SetUData, ID_REMOVE,   MUIA_Menuitem_Enabled, !off && can.remove);
+    DoMethod(menus, MUIM_SetUData, ID_REMOVE,   MUIA_Menuitem_Enabled, !off_remove && can.remove);
     DoMethod(menus, MUIM_SetUData, ID_UPDATE,   MUIA_Menuitem_Enabled, !off);
     SetAttrs(btn_upall,  MUIA_ShowMe, apps.updates > 0, MUIA_Disabled, off, TAG_DONE);
     SetAttrs(btn_update, MUIA_Disabled, off, TAG_DONE);
@@ -1750,6 +1795,9 @@ static int script_gate(rx_job *j, job_kind kind)
 static int script_unattended(void)
 {
     int i, changed = 0, own = 0;
+    /* Asked for while another operation ran: that press was the answer, for
+       just this package in the version the row showed. */
+    if (origin_is("queue")) return confirm_readable && !confirm_blocked && pm_queue_plan_is(&queued_now, &plan_shown);
     if (!active || strcmp(active->origin, "arexx") || !confirm_readable || confirm_blocked || plan_shown.overflow
         || plan_shown.req_missing) return 0;
     if (!(cur.kind == JOB_COMMON_SOURCE_INSTALL && !was_installed && !strcmp(active->op, "install"))
@@ -1793,6 +1841,86 @@ static rx_job *begin_args(job_kind kind, const job_args *ja, const char *origin)
     if (!strcmp(origin, "arexx") && script_gate(j, kind)) return j;
     if (start(kind, ja) != 0) finish(j, RXJ_FAILED, "CANNOTSTART", "Could not start the operation.");
     return j;
+}
+
+static int origin_is(const char *origin) { return active && !strcmp(active->origin, origin); }
+static rx_job *begin(job_kind kind, const char *pkg, const char *origin);
+/* A press on Install, Update or Remove: now, or after what runs. */
+static void ask_for(pm_qkind kind, const pm_app *a, const char *place)
+{
+    static char line[600];
+    char list[300];
+    const char *shown = pm_app_title(a);
+    int rc;
+    if (!busy_now()) {
+        job_args ja;
+        memset(&ja, 0, sizeof ja);
+        ja.id = a->name; ja.place = place;
+        begin_args(kind == PM_Q_INSTALL ? JOB_COMMON_SOURCE_INSTALL : kind == PM_Q_UPDATE ? JOB_UPGRADE : JOB_REMOVE, &ja, "window");
+        if (busy_now()) relist_keep("began");
+        return;
+    }
+    if (!may_queue() || !strcmp(a->name, cur.id)) return;
+    /* Pictures are not worth waiting for: they come again later. */
+    if (cur.kind == JOB_PRESENT_FETCH || cur.kind == JOB_PRESENT_GALLERY) { cur.cancel = 1; apkg_cancel_request(cur.common_cancel); }
+    if (kind == PM_Q_REMOVE && !auto_yes) {
+        /* It is removed later without another question, so ask now. The
+           rows may be made again while the requester is open. */
+        pm_app was = *a;
+        static char name[200];
+        snprintf(name, sizeof name, "%.190s", shown);
+        if (MUI_Request(app, win, 0, (STRPTR)"Remove", (STRPTR)"_Remove|_Cancel",
+                        (STRPTR)"Remove %s after the current operation?", (IPTR)name) != 1) return;
+        rc = pm_queue_add(&queue, kind, &was, name, place);
+    } else rc = pm_queue_add(&queue, kind, a, shown, place);
+    pm_queue_text(&queue, list, sizeof list);
+    if (rc < 0) snprintf(line, sizeof line, "It cannot wait: %s", queue.n == PM_QUEUE_MAX ? "too much is waiting already." : "it is not offered now.");
+    else snprintf(line, sizeof line, "Waiting: %s.", list);
+    logline("queue: %d %s rc=%d waiting=%d", (int)kind, queue.n ? queue.v[queue.n - 1].name : "-", rc, queue.n);
+    relist_keep("queue");
+    status(line);
+}
+static void unqueue(const pm_app *a)
+{
+    char list[300], line[400];
+    if (!a || !pm_queue_drop(&queue, a->name)) return;
+    pm_queue_text(&queue, list, sizeof list);
+    snprintf(line, sizeof line, "%s does not wait any more.%s%s", pm_app_title(a), queue.n ? " Waiting: " : "", list);
+    logline("queue: %s taken back, waiting=%d", a->name, queue.n);
+    relist_keep("queue");
+    status(line);
+}
+/* The window is idle: the next wish, read against the rows as they are
+ * now; after the last one, what became of them all. */
+static void queue_step(void)
+{
+    static char text[1200];
+    if (busy_now() || quit_pending || su_handed_off || (!queue.n && !queue.done && !queue.failed && !queue.skipped)) return;
+    while (pm_queue_next(&queue, &apps, &queued_now)) {
+        job_args ja;
+        memset(&ja, 0, sizeof ja);
+        ja.id = queued_now.name;
+        ja.place = queued_now.place[0] ? queued_now.place : NULL;
+        begin_args(queued_now.kind == PM_Q_INSTALL ? JOB_COMMON_SOURCE_INSTALL : queued_now.kind == PM_Q_UPDATE ? JOB_UPGRADE : JOB_REMOVE,
+                   &ja, "queue");
+        if (busy_now()) { relist_keep("began"); return; }
+        pm_queue_ended(&queue, &queued_now, 0, "it could not be started");
+    }
+    pm_queue_result(&queue, text, sizeof text);
+    logline("queue: empty, %s", text);
+    {
+        char line[200];
+        int more = queue.done + queue.failed + queue.skipped > 1 || queue.failed || queue.skipped;
+        snprintf(line, sizeof line, "All that waited is finished: %s.", text);
+        if (more) status(line);
+    }
+    snprintf(text, sizeof text, "%s", queue.trouble);
+    memset(&queue, 0, sizeof queue);
+    if (text[0] && !auto_yes) {
+        static char broken[1300];
+        wrap_text(text, 72, broken, sizeof broken);
+        MUI_Request(app, win, 0, (STRPTR)"PkgManager", (STRPTR)"OK", (STRPTR)"\33bNot everything that waited was done\33n\n\n%s", (IPTR)broken);
+    }
 }
 
 static rx_job *begin(job_kind kind, const char *pkg, const char *origin)
@@ -2672,13 +2800,7 @@ static int rule_set(const char *kind, const char *name, const char *place)
     return code == APKG_OK;
 }
 
-static void install_to(const pm_app *a, const char *place)
-{
-    job_args ja;
-    memset(&ja, 0, sizeof ja);
-    ja.id = a->name; ja.place = place;
-    begin_args(JOB_COMMON_SOURCE_INSTALL, &ja, "window");
-}
+static void install_to(const pm_app *a, const char *place) { ask_for(PM_Q_INSTALL, a, place); }
 
 /* Package > Install in...: where it would go and why, another drawer, and for
    what that drawer is to be used from now on. */
@@ -2825,6 +2947,7 @@ static void progress_show(void)
                      m->all_at, upall_count, what) >= (int)sizeof info)
             info[sizeof info - 1] = 0;
     } else snprintf(info, sizeof info, "%s", what);
+    if (queue.n) { size_t k = strlen(info); snprintf(info + k, sizeof info - k, "%s", queue_waits()); }
     SetAttrs(gauge, MUIA_Gauge_Current, pct < 0 ? 0 : pct, MUIA_Gauge_InfoText, (IPTR)info, TAG_DONE);
     SetAttrs(btn_cancel, MUIA_Disabled, !m->can_cancel || quit_pending, TAG_DONE);
 }
@@ -2909,7 +3032,7 @@ static int on_message(pm_msg *m)
             else proceed("confirmed automatically (--yes)");
             return 0;
         }
-        if (script_unattended()) { proceed("started by a script, and nothing else changes"); return 0; }
+        if (script_unattended()) { proceed("agreed to before, and nothing else changes"); return 0; }
         SetAttrs(win_confirm, MUIA_Window_Open, TRUE, TAG_DONE);
         /* Floattext lays its text out only in an open window. */
         confirm_show();
@@ -2931,7 +3054,7 @@ static int on_message(pm_msg *m)
         int code = m->common_status, ok = code == APKG_OK, declined = cur.common_decision < 0 && !cur.cancel;
         /* Started by a button or a menu: the user is there to read a
            requester. Not at the start, nor from a script. */
-        int from_window = j && !strcmp(j->origin, "window");
+        int from_window = j && !strcmp(j->origin, "window"), from_queue = origin_is("queue");
         pm_restart restart = PM_RESTART_NONE;
         static char line[1000];
         char why[700], todo[700] = "", name[256], shown[256];
@@ -3098,6 +3221,13 @@ static int on_message(pm_msg *m)
                          "first.", again);
             }
         }
+        if (origin_is("queue")) {
+            /* The user's own No needs no explaining at the end. */
+            if (code == APKG_CANCELLED) queue.skipped++;
+            else pm_queue_ended(&queue, &queued_now, ok, why);
+        }
+        /* Nothing else may change before the recovery. */
+        if (restart == PM_RESTART_RECOVER) { queue.skipped += queue.n; queue.n = 0; }
         if (j) {
             rx_jobstate st = kind == JOB_COMMON_UPGRADE_ALL
                 ? (declined ? RXJ_DECLINED : m->all_failed ? RXJ_FAILED : m->all_stopped ? RXJ_CANCELLED : RXJ_DONE)
@@ -3154,7 +3284,7 @@ static int on_message(pm_msg *m)
             }
             /* After a refresh of every source, the catalogue's pictures and
                dates, which describe what the sources now offer. */
-            if (kind == JOB_COMMON_SOURCES_REFRESH && !*name && j && strcmp(j->origin, "arexx") && !no_auto && !auto_yes) {
+            if (kind == JOB_COMMON_SOURCES_REFRESH && !*name && j && strcmp(j->origin, "arexx") && !no_auto && !auto_yes && !queue.n) {
                 snprintf(refresh_said, sizeof refresh_said, "%s", line);
                 status(line);
                 begin(JOB_PRESENT_FETCH, NULL, "window");
@@ -3162,15 +3292,20 @@ static int on_message(pm_msg *m)
             }
         } else {
             IPTR t = 0;
+            pm_app *now = selected();
+            /* The user went on to another row meanwhile: they stay there,
+               also when its page is open. */
+            int elsewhere = now && strcmp(now->name, name);
             GetAttr(MUIA_String_Contents, str_search, &t);
-            refill((const char *)t, name[0] ? name : NULL, "done");
+            if (elsewhere) refill_keep("done");
+            else refill((const char *)t, name[0] ? name : NULL, "done");
             /* Removed while its page was open, and the list shows installed
                ones only: there is nothing left for the page to show. */
             {
                 pm_app *a = selected();
                 IPTR page = 0;
                 GetAttr(MUIA_Group_ActivePage, pg_main, &page);
-                if (page == 1 && (!a || strcmp(a->name, name))) page_close();
+                if (page == 1 && (!a || (!elsewhere && strcmp(a->name, name)))) page_close();
             }
         }
         if (ok && (m->common_outcome == APKG_COMMITTED || m->all_done) && another_self()) {
@@ -3181,7 +3316,7 @@ static int on_message(pm_msg *m)
         status(line);
         /* What went wrong and what to do, or what a restart has to do with
            it, in a requester when the user started it here. */
-        if (from_window && !auto_yes && (todo[0] || restart == PM_RESTART_PROGRAM)) {
+        if (!auto_yes && ((from_window && todo[0]) || ((from_window || from_queue) && restart == PM_RESTART_PROGRAM))) {
             const char *title = restart == PM_RESTART_SYSTEM ? "System update"
                               : restart == PM_RESTART_PROGRAM ? "Restart PkgManager"
                               : restart == PM_RESTART_RECOVER ? "Recovery required"
@@ -3209,6 +3344,7 @@ static void close_requested(void)
 {
     if (!in_flight) return;
     quit_pending = 1;
+    queue.n = 0;
     cur.cancel = 1;
     apkg_cancel_request(cur.common_cancel);
     if (active) active->cancel_asked = 1;
@@ -4201,8 +4337,12 @@ static int real_main(int argc, char **argv)
         case ID_ROWCLICK: {
             IPTR col = 0;
             GetAttr(MUIA_Listview_ClickColumn, lst_list, &col);
-            if ((LONG)col == ACTION_COLUMN && selected() && !busy_now()) {
+            if ((LONG)col == ACTION_COLUMN && selected() && (!busy_now() || may_queue())) {
+                pm_rowdoes does;
                 show_detail();
+                if (pm_queue_has(&queue, selected()->name)) { unqueue(selected()); break; }
+                does = pm_row_does(selected());
+                if (busy_now() && does != PM_ROW_INSTALL && does != PM_ROW_UPDATE) break;
                 /* An installed application is started; without a program to
                    start its drawer is opened. */
                 if (pm_row_does(selected()) == PM_ROW_PAGE) page_open(-1);
@@ -4214,11 +4354,12 @@ static int real_main(int argc, char **argv)
         case ID_MAIN:    if (main_action) DoMethod(app, MUIM_Application_ReturnID, main_action); break;
         case ID_UPDATE:  if (!busy_now()) begin(JOB_COMMON_SOURCES_REFRESH, NULL, "window"); break;
         case ID_UPGRADEALL: if (!busy_now()) begin(JOB_COMMON_UPGRADE_ALL, NULL, "window"); break;
-        case ID_INSTALL: { pm_app *a = selected(); if (a && can.install) begin(JOB_COMMON_SOURCE_INSTALL, a->name, "window"); } break;
+        case ID_INSTALL: { pm_app *a = selected(); if (a && can.install) ask_for(PM_Q_INSTALL, a, NULL); } break;
         case ID_INSTALL_IN: install_in(); break;
         case ID_PLACES: places_settings(); break;
-        case ID_UPGRADE: { pm_app *a = selected(); if (a && can.upgrade) begin(JOB_UPGRADE, a->name, "window"); } break;
-        case ID_REMOVE:  { pm_app *a = selected(); if (a && can.remove) begin(JOB_REMOVE, a->name, "window"); } break;
+        case ID_UPGRADE: { pm_app *a = selected(); if (a && can.upgrade) ask_for(PM_Q_UPDATE, a, NULL); } break;
+        case ID_REMOVE:  { pm_app *a = selected(); if (a && can.remove) ask_for(PM_Q_REMOVE, a, NULL); } break;
+        case ID_UNQUEUE: unqueue(selected()); break;
         case ID_OPEN:    { pm_app *a = selected(); if (a && can.open) open_folder(a->name); } break;
         case ID_RUN:     { pm_app *a = selected(); if (a && can.run) begin(JOB_RUN, a->name, "window"); } break;
         case ID_VERIFY:  { pm_app *a = selected(); if (a && can.verify) begin(JOB_VERIFY, a->name, "window"); } break;
@@ -4230,6 +4371,13 @@ static int real_main(int argc, char **argv)
             SetAttrs(reg_prefs, MUIA_Group_ActivePage, 1, TAG_DONE);
             break;
         case ID_CANCEL:
+            if (in_flight && queue.n && !auto_yes) {
+                long seq = cur.seq;
+                LONG said = MUI_Request(app, win, 0, (STRPTR)"Cancel", (STRPTR)"_Cancel it|Cancel _everything|_Go on",
+                                        (STRPTR)"Cancel the running operation?\n\nOperations waiting after it: %ld", (IPTR)queue.n);
+                if (!said || !in_flight || cur.seq != seq) break;
+                if (said == 2) queue.n = 0;
+            }
             if (in_flight) {
                 cur.cancel = 1;
                 apkg_cancel_request(cur.common_cancel);
@@ -4258,6 +4406,7 @@ static int real_main(int argc, char **argv)
             if (sigs & rxsig) rexx_poll(rexx_command);
             if (sigs & lk_signal()) lk_poll();
         }
+        queue_step();
         /* The summary column is sized to the list's width, so a window that
            changed size has its rows made again, once for each size. */
         if (row_list_width && list_rows_width() > 0 && list_rows_width() != row_list_width && !busy_now()) {

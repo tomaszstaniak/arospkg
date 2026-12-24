@@ -467,7 +467,8 @@ int pm_progress_text(int phase, const char *unit, const char *subject, unsigned 
         /* A name, not a path or a digest: the last part, shortened. */
         const char *s = strrchr(subject, '/');
         s = s ? s + 1 : subject;
-        if (strlen(s) != 64 || strspn(s, "0123456789abcdef") != 64) snprintf(what, sizeof what, " %s", s);
+        if (!strcmp(s, "current")) s = "the catalogue";     /* a channel's newest snapshot */
+        if (strspn(s, "0123456789abcdef") < 32 && !strchr(s, ':')) snprintf(what, sizeof what, " %s", s);
         if (what[0] && strlen(s) > 32) snprintf(what + 30, sizeof what - 30, "...");
     }
     if (known && total) pct = done >= total ? 100 : (int)(done * 100 / total);
