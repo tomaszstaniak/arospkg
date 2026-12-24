@@ -715,6 +715,20 @@ static void snapshot_keep(const char *endpoint, const char *digest,
     kept[i].size[1] = sn;
     memcpy(kept[i].digest, digest, 65);
 }
+/* The list kept in this root since the last update, for an operation that
+ * would download the same bytes again. It is used only when the source names
+ * its SHA-256 now, and is read and checked like a downloaded one; a damaged
+ * one is not taken, so it is downloaded. */
+void ak_snapshot_offer(const char *endpoint, apkg_bytes document, apkg_bytes signature) {
+    unsigned char key[32];
+    char digest[65];
+    apkg_digest d;
+    if (!document.size || !signature.size ||
+        ak_signature_check(document, signature, "channel", key, &d))
+        return;
+    ak_tohex(d.bytes, 32, digest);
+    snapshot_keep(endpoint, digest, document.data, document.size, signature.data, signature.size);
+}
 apkg_status ak_snapshot_get(const char *endpoint, const char *digest, int signature,
                             uint64_t maximum, unsigned char **bytes, size_t *size,
                             ak_import_progress *progress) {

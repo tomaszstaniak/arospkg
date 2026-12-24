@@ -166,6 +166,7 @@ const char *ak_http_why(void);
  * One operation asks for the same snapshot at every step, and a snapshot never
  * changes: its name is its digest. Those read and verified in this operation
  * are kept until ak_snapshots_forget. */
+void ak_snapshot_offer(const char *endpoint, apkg_bytes document, apkg_bytes signature);
 apkg_status ak_snapshot_get(const char *endpoint, const char *digest, int signature,
                             uint64_t maximum, unsigned char **bytes, size_t *size,
                             ak_import_progress *progress);
@@ -286,6 +287,7 @@ apkg_status ak_source_keep(const char *root, const ak_source *,
  * APKG_NOT_FOUND when nothing usable is kept. */
 apkg_status ak_source_kept(apkg_ctx *, const ak_source *, apkg_channel **,
                            ak_source_kept_info *);
+void ak_source_offer(const char *root, const ak_source *);
 void ak_source_kept_facts(const char *root, const ak_source *,
                           ak_source_kept_info *);
 void ak_source_forget(const char *root, const char *name);

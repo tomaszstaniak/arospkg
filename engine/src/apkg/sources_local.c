@@ -307,6 +307,16 @@ apkg_status ak_source_kept(apkg_ctx *c, const ak_source *r,
     }
     return APKG_OK;
 }
+void ak_source_offer(const char *root, const ak_source *r) {
+    char path[AK_PATH];
+    apkg_source_config *config = NULL;
+    if (source_file(root, r->name, ".idx", path) ||
+        apkg_source_config_read(path, &config, NULL))
+        return;
+    const apkg_source_config_view *v = apkg_source_config_get(config);
+    ak_snapshot_offer(r->endpoint, v->observation, v->signature);
+    apkg_source_config_free(config);
+}
 void ak_source_forget(const char *root, const char *name) {
     char path[AK_PATH];
     ak_sources_local local;

@@ -322,6 +322,8 @@ apkg_status ak_source_open(apkg_ctx *c, const source *r, uint64_t floor,
     apkg_text endpoint = {r->endpoint, strlen(r->endpoint)};
     if (ak_hex(r->id, id.bytes, 16))
         return APKG_INVALID;
+    if (ak_http_url(r->endpoint))
+        ak_source_offer(c->root, r);
     return ak_http_url(r->endpoint)
                ? apkg_channel_open_http(c, endpoint, &id, floor, observer, out,
                                         e)

@@ -138,10 +138,10 @@ class UpstreamArchives(unittest.TestCase):
                 self.assertEqual((app / 'program').read_bytes(), b'version one')
                 self.assertFalse((root / 'app' / 'ReadMe.txt').exists())
                 self.assertIn('/authors/app-1.0.zip', server.requests)
-                # The preview reads the catalogue once; the installation
-                # reads it to plan, and again before it changes anything.
+                # Planning uses the catalogue kept in this root; the
+                # installation reads the source's before it changes anything.
                 for leaf in ('channel.json', 'channel.signature.json'):
-                    self.assertEqual(sum(r.endswith('/' + leaf) for r in server.requests), 3, server.requests)
+                    self.assertEqual(sum(r.endswith('/' + leaf) for r in server.requests), 1, server.requests)
                 self.assertIn(f'/channel/upstream/{sha1}/upstream.json', server.requests)
                 self.assertEqual((store(root) / (sha1 + '.pkg')).stat().st_size,
                                  int(json.loads((up1 / 'upstream.json').read_text())['archive']['size']))

@@ -131,6 +131,33 @@ class KeptIndexes(unittest.TestCase):
             result = confirmed('source-install', s.root, 'client')
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_the_kept_index_is_not_downloaded_again(self):
+        from test_takeover import serve
+        with tempfile.TemporaryDirectory() as d:
+            s = Sources(Path(d)); s.offer(s.main, 'client', '1.0', b'one')
+            with serve(s.main) as (url, server):
+                seen = server.requests
+                self.assertEqual(confirmed('source-add', s.root, 'main', url, CHANNEL).returncode, 0)
+                lists = lambda: [p for p in seen if p.endswith(('channel.json', 'channel.signature.json'))]
+                del seen[:]
+                result = confirmed('source-install', s.root, 'client')
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertTrue(any(p.endswith('/current') for p in seen), seen)
+                # Planned from the kept one; read once more, from the source,
+                # before anything is changed.
+                self.assertEqual(len(lists()), 2)
+                self.assertFalse(any(p.endswith('.pkg') for p in seen[seen.index(lists()[0]):]), seen)
+                # A newer one is, once.
+                s.offer(s.main, 'client', '1.1', b'two'); del seen[:]
+                self.assertEqual(by_name(cli('source-refresh', s.root))['main'][1], 'updated')
+                self.assertEqual(len(lists()), 2)
+                # And so is a damaged one, which is repaired by it.
+                for path in kept(s.root).glob('*.idx'):
+                    data = bytearray(path.read_bytes()); data[-10] ^= 1; path.write_bytes(bytes(data))
+                del seen[:]
+                self.assertEqual(cli('source-refresh', s.root).returncode, 0)
+                self.assertEqual(len(lists()), 2)
+
     def test_a_source_without_a_kept_index_and_no_server_is_reported(self):
         with tempfile.TemporaryDirectory() as d:
             s = Sources(Path(d)); s.offer(s.main, 'client', '1.0', b'one'); s.offer(s.extra, 'tool', '1.0', b't')
