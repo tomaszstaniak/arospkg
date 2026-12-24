@@ -1062,7 +1062,12 @@ apkg_status ak_origin_check(apkg_ctx *ctx, const ak_json *j, int row,
     if (code)
         goto done;
     char member[128], path[AK_PATH];
+    int fetched = 1;
     if (bound.remote) {
+        /* Both parts in memory: nothing is read from the source between the
+         * question above and the one below, which would be the same one. */
+        int held = kept_find(endpoint, text);
+        fetched = held < 0 || kept[held].size[0] > ctx->object_max || kept[held].size[1] > 16384;
         ak_import_progress progress = {0};
         progress.observer = &silent;
         progress.total = (uint64_t)ctx->object_max + 16384;
@@ -1113,7 +1118,8 @@ apkg_status ak_origin_check(apkg_ctx *ctx, const ak_json *j, int row,
         code = APKG_TRUST;
         goto done;
     }
-    code = source_current(&bound, &silent);
+    if (fetched)
+        code = source_current(&bound, &silent);
 done:
     free(document);
     free(signature);

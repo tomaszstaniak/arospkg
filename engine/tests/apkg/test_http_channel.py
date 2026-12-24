@@ -48,7 +48,10 @@ def serve(directory):
     return
    if mode=='redirect' and not self.path.startswith('/real/'):
     self.send_response(302);self.send_header('Location','/real'+self.path);self.send_header('Content-Length','0');self.end_headers();return
+   if mode=='moved' and not self.path.startswith(server.prefix+'/'):
+    self.send_response(302);self.send_header('Location',server.address+server.prefix+self.path);self.send_header('Content-Length','0');self.end_headers();return
    if self.path.startswith('/real/'):self.path=self.path[5:]
+   elif mode=='moved' and self.path.startswith(server.prefix+'/'):self.path=self.path[len(server.prefix):]
    if self.path.startswith('/archives/') and mode in ('tamper','short','slow','missing','stall'):
     if mode=='missing':self.send_error(404);return
     data=(directory/self.path.lstrip('/')).read_bytes()
@@ -104,6 +107,21 @@ class HttpChannels(unittest.TestCase):
     self.assertEqual(http_open(c,url)[0],1)
    with serve(endpoint) as (url,server):
     server.mode='oversized-current';self.assertEqual(http_open(c,url)[0],3);server.mode='redirect';code,ch=http_open(c,url);self.assertEqual(code,0);lib.apkg_channel_free(ch);self.assertTrue(any(path.startswith('/real/') for path in server.requests));self.assertEqual((root/'.apkg/state').read_bytes(),before);self.assertFalse(store_dir(root,'archives').exists());lib.apkg_close(c)
+ @unittest.skipUnless('client' in os.environ.get('APKG_TEST_LIBRARY',''),'the inherited client only')
+ def test_an_address_that_sends_every_file_on_is_asked_once(self):
+  with tempfile.TemporaryDirectory() as d:
+   d=Path(d);package,endpoint,published=fixture(d);root=d/'root';state(root,policy=seed());code,c=open_ctx(root,1)
+   with serve(endpoint) as (url,server):
+    server.mode='moved';server.address=url;server.prefix='/channel'
+    code,ch=http_open(c,url);self.assertEqual(code,0)
+    own=[p for p in server.requests if not p.startswith('/channel/')];self.assertEqual(own,['/current']);self.assertEqual(len(server.requests),5)
+    # The files move while the program runs: the address says where to.
+    server.prefix='/elsewhere';del server.requests[:]
+    code,obj=fetch(c,ch);self.assertEqual(code,0);lib.apkg_package_free(obj)
+    self.assertTrue(any(p.startswith('/elsewhere/') for p in server.requests))
+    # Not there at either: said once the address was asked too.
+    lib.apkg_channel_free(ch);(endpoint/'current').unlink();del server.requests[:]
+    self.assertEqual(http_open(c,url)[0],5);self.assertEqual(server.requests,['/elsewhere/current','/current']);lib.apkg_close(c)
  def test_actual_cli_opens_and_prepares_http_without_managed_commit(self):
   with tempfile.TemporaryDirectory() as d:
    d=Path(d);package,endpoint,published=fixture(d);root=d/'root';before=state(root,policy=seed())

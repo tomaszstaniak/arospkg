@@ -2278,11 +2278,51 @@ static int http_get_once(const char *url, int tls, int fd, char *location, size_
     return 0;
 }
 
+/* A channel's address may be one name that sends every file on to another
+ * place: https://a/packages/X to https://b/channel/X. Where it sends them is
+ * learnt from the first answer and used for the next files under the same
+ * name, which are then one request each. It is forgotten after five minutes,
+ * and a file that is not there is asked for at its own address. */
+static struct {
+    char from[1024], to[1024];          /* both without the part they share */
+    long long at;
+} moved;
+
+static void moved_learn(const char *from, const char *to)
+{
+    size_t f = strlen(from), t = strlen(to), i, same = 0;
+    const char *host = strstr(from, "://"), *path = host ? strchr(host + 3, '/') : NULL;
+    const char *there = strstr(to, "://"), *tpath = there ? strchr(there + 3, '/') : NULL;
+
+    if (path == NULL || tpath == NULL || strpbrk(from, "?#") || strpbrk(to, "?#"))
+        return;
+    for (i = 1; i <= f - (size_t)(path - from) && i <= t - (size_t)(tpath - to)
+                && from[f - i] == to[t - i]; i++)
+        if (from[f - i] == '/')
+            same = i;
+    if (same < 2 || f - same >= sizeof moved.from || t - same >= sizeof moved.to)
+        return;
+    snprintf(moved.from, sizeof moved.from, "%.*s", (int)(f - same), from);
+    snprintf(moved.to, sizeof moved.to, "%.*s", (int)(t - same), to);
+    moved.at = pkg_fs_now_ms();
+}
+
+/* 1 when `url` is known to be sent on; its other address is in `out`. */
+static int moved_to(const char *url, char *out, size_t size)
+{
+    size_t n = strlen(moved.from);
+
+    if (n == 0 || pkg_fs_now_ms() - moved.at > 300000 || strncmp(url, moved.from, n) != 0
+        || url[n] != '/' || strpbrk(url, "?#"))
+        return 0;
+    return (size_t)snprintf(out, size, "%s%s", moved.to, url + n) < size;
+}
+
 int pkg_net_get(const char *url, const char *dest, char *err, size_t errlen)
 {
     size_t dl = strlen(dest);
-    char *tmp = (char *)malloc(dl + 16), cur[2100], loc[2100];
-    int hops, tries, rc = -1, fd, tls;
+    char *tmp = (char *)malloc(dl + 16), cur[2100], loc[2100], gone[2100] = "";
+    int hops, tries, rc = -1, fd, tls, known;
 
     if (tmp == NULL) { snprintf(err, errlen, "out of memory"); return -1; }
     fd = open_tmp_beside(dest, tmp, dl + 16, 0600);
@@ -2292,7 +2332,9 @@ int pkg_net_get(const char *url, const char *dest, char *err, size_t errlen)
         return -1;
     }
     close(fd);
-    snprintf(cur, sizeof cur, "%s", url);
+    known = moved_to(url, cur, sizeof cur);
+    if (!known)
+        snprintf(cur, sizeof cur, "%s", url);
     for (hops = 0; hops < 6; hops++) {
         tls = strncmp(cur, "https://", 8) == 0;
 #if !defined(__AROS__)
@@ -2324,7 +2366,14 @@ int pkg_net_get(const char *url, const char *dest, char *err, size_t errlen)
             nettr("net: %s had closed the connection that was being kept; asking again on a new one", cur);
         }
         if (rc == 4) { snprintf(err, errlen, "cannot send to %s", cur); rc = -1; }
+        if (rc == 1 && known) {                  /* not there: is that still the place? */
+            snprintf(gone, sizeof gone, "%s", cur);
+            snprintf(cur, sizeof cur, "%s", url);
+            known = 0;
+            continue;
+        }
         if (rc != 3) break;
+        if (gone[0] != '\0' && strcmp(gone, loc) == 0) { rc = 1; break; }
         if (loc[0] == '\0') { snprintf(err, errlen, "a redirect with no Location"); rc = -1; break; }
         if (loc[0] == '/') {                     /* same host */
             const char *h = strchr(cur + 8, '/');
@@ -2337,6 +2386,8 @@ int pkg_net_get(const char *url, const char *dest, char *err, size_t errlen)
                 rc = -1;
                 break;
             }
+            if (strcmp(cur, url) == 0)
+                moved_learn(url, loc);
             snprintf(cur, sizeof cur, "%s", loc);
         }
         rc = -1;
@@ -2345,6 +2396,8 @@ int pkg_net_get(const char *url, const char *dest, char *err, size_t errlen)
     if (rc == 0 && replace_file(tmp, dest) != 0) { snprintf(err, errlen, "cannot keep %s: %s", dest, strerror(errno)); rc = -1; }
     if (rc != 0) unlink(tmp);
     free(tmp);
+    if (known && rc != 0)
+        moved.from[0] = '\0';
     return rc;
 }
 
