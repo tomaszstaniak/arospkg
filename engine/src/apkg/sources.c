@@ -661,10 +661,12 @@ static apkg_status install_named(apkg_ctx *c, const apkg_snapshot *s,
                        "only its kept index was read",
                        rows[best_k].name);
     if (!code && best) {
+        c->applies = 1;
         code = ak_plan_channels_install(
             c, s, (const apkg_channel *const *)channels, count, best_k,
             &best->descriptor_digest, recommendations, rows != NULL, observer,
             &p, e);
+        c->applies = 0;
         if (!code)
             code = apkg_plan_format(p, &text);
         if (!code && ((confirm && !confirm(user, p, text)) || ak_cancelled(observer)))

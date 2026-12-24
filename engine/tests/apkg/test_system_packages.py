@@ -1708,6 +1708,18 @@ class SystemClients(unittest.TestCase):
                 self.assertTrue(any(path.startswith('/archives/') for path in server.requests))
                 self.assertEqual(tree(root), {'C': None, 'C/Copy': 'copy-1', 'S': None, 'S/Startup': 'startup-1'})
                 self.published(d, {'C/Copy': 'copy-2', 'S/Startup': 'startup-1'}, '2.0', 'v2')
+                # On the running system it is refused before an archive comes.
+                before = [path for path in server.requests if path.startswith('/archives/')]
+                options = update_options(root, url, seed.read_bytes())
+                result, error = C.c_void_p(), C.c_void_p()
+                lib.apkg_test_fault(1306, 1)
+                self.assertEqual(lib.apkg_client_channel_update(C.byref(options), C.byref(result), C.byref(error)),
+                                 UNSUPPORTED)
+                lib.apkg_test_fault(0, 0)
+                self.assertIn('running system', raw(lib.apkg_error_get(error).contents.message).decode())
+                lib.apkg_error_free(error)
+                self.assertEqual([path for path in server.requests if path.startswith('/archives/')], before)
+                self.assertEqual((root / 'C/Copy').read_text(), 'copy-1')
                 done = clients.cli(*update)
                 self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
                 self.assertEqual((root / 'C/Copy').read_text(), 'copy-2')

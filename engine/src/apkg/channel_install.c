@@ -306,6 +306,16 @@ apkg_status ak_plan_channels_install(apkg_ctx *ctx, const apkg_snapshot *s,
             }
         }
     }
+    /* System files of the running system are not placed (ak_place_offline).
+     * Said here, before minutes of fetching and hashing. */
+    for (size_t i = 0; ctx->applies && i < resolution.count; i++) {
+        const apkg_package *r = resolution.packages[i];
+        int kept = !ak_package_system(r);
+        for (size_t k = 0; k < 128 && !kept; k++)
+            kept = installed[k] && !memcmp(installed[k]->digest.bytes, r->digest.bytes, 32);
+        if (!kept && (code = ak_place_running(ctx, 1306, error)))
+            goto done;
+    }
     /* Prepare every selected archive from the source that offers it. */
     for (size_t i = 0; i < resolution.count; i++) {
         size_t from = SIZE_MAX;

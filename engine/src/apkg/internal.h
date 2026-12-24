@@ -449,6 +449,8 @@ apkg_status ak_place_ready(apkg_ctx *, const ak_json *plan, apkg_error **);
  * in one step. Nothing is changed. */
 apkg_status ak_place_offline(apkg_ctx *, const ak_json *plan, int point,
                              apkg_error **);
+/* The same refusal without a plan: the root is the running system. */
+apkg_status ak_place_running(apkg_ctx *, int point, apkg_error **);
 /* Refuses with APKG_BUSY and the path while a file or directory the plan
  * replaces or removes is held, and as ak_place_offline does for the running
  * system. Nothing is changed. */
@@ -536,6 +538,9 @@ struct apkg_ctx {
     /* Planning input: later plans may replace unowned files that stand in
      * the way of a system package. Recorded in every such plan. */
     int takeover;
+    /* Planning input: the plan is made to be carried out at once, so what
+     * carrying it out refuses anyway is refused before the archives come. */
+    int applies;
     /* Set between ak_blob_batch_begin and _end: many objects, one flush. */
     ak_blob_batch *batch;
     /* The drawer of the objects, checked once for a loop over the files of
