@@ -567,6 +567,8 @@ struct apkg_ctx {
 apkg_status ak_sources_refresh(const char *root, const char *name, int json,
                                const apkg_observer *, char **report,
                                int *changed, apkg_error **);
+/* Told of files and bytes read or copied (blob.c). */
+void ak_work_watch(void (*)(void *, int file, uint64_t bytes), void *);
 void ak_objects_hold(apkg_ctx *);
 void ak_objects_release(apkg_ctx *);
 /* Between these two an object taken in by ak_blob_ingest is written, but has
