@@ -518,6 +518,18 @@ apkg_status ak_upstream_fetch(apkg_ctx *ctx, const char *endpoint, int remote,
     code = APKG_OK;
     why = NULL;
 done:
+    /* A volume that filled up explains whatever failed first. What was
+       unpacked is still there, so ask before it goes. */
+    if (code && code != APKG_CANCELLED && (*author || *unpacked)) {
+        unsigned long long left = 0, unit = 0;
+        if (!pkg_fs_free_bytes(directory, &left, &unit) &&
+            left < 2 * unit + 131072u) {
+            code = APKG_IO;
+            snprintf(detail, sizeof detail, "%s", directory);
+            why = "too little free space on the volume to unpack the author's "
+                  "archive; nothing was changed";
+        }
+    }
     /* Stopped by the user: that is not a fault of the download. */
     if (code && code != APKG_CANCELLED && why && e && !*e)
         ak_fail(e, code, why, *detail ? detail : endpoint);

@@ -229,6 +229,42 @@ class UpstreamArchives(unittest.TestCase):
             self.assertEqual(versions(other), {})
 
 
+@unittest.skipUnless(sys.platform == 'darwin' and shutil.which('hdiutil'), 'needs a small volume (hdiutil)')
+class UnpackingFillsTheVolume(UpstreamArchives):
+    test_install_upgrade_refusals_and_offline_cache = None
+
+    def test_the_full_volume_is_named_and_not_the_archive(self):
+        """The ZIP is small and its contents are not: the volume fills while
+        it is unpacked. The archive is not to blame."""
+        with tempfile.TemporaryDirectory() as d:
+            self.d = d = Path(d).resolve(); top = d / 'www'; self.endpoint = top / 'channel'; self.authors = top / 'authors'
+            self.authors.mkdir(parents=True)
+            key_fixture(d / 'author-key'); channel_key(d / 'channel-key')
+            policy = d / 'policy.json'; policy.write_bytes(seed())
+            image = d / 'small.dmg'
+            subprocess.run(['hdiutil', 'create', '-size', '4m', '-fs', 'HFS+', '-volname', 'apkgzip', str(image)],
+                           check=True, capture_output=True)
+            out = subprocess.run(['hdiutil', 'attach', '-nobrowse', '-mountrandom', str(d), str(image)],
+                                 check=True, capture_output=True, text=True).stdout
+            volume = Path(out.strip().split('\t')[-1].strip()); root = volume / 'Packages'
+            try:
+                self.assertEqual(cli('init', root, TARGET, policy, '--yes').returncode, 0)
+                with serve(top) as (url, server):
+                    self.url = url
+                    self.release('1.0', bytes(12 * 1024 * 1024))
+                    self.assertEqual(confirmed('source-add', root, 'main', url + '/channel', CHANNEL)[1].returncode, 0)
+                    state = (root / '.apkg/state').read_bytes()
+                    first, second = confirmed('source-install', root, 'app')
+                    said = first if second is None else second
+                    self.assertEqual(said.returncode, 6, said.stdout + said.stderr)
+                    self.assertIn('too little free space', said.stdout + said.stderr)
+                    self.assertEqual((root / '.apkg/state').read_bytes(), state)
+                    self.assertFalse((root / 'app').exists())
+                    self.assert_clean(root)
+            finally:
+                subprocess.run(['hdiutil', 'detach', str(volume)], capture_output=True)
+
+
 @unittest.skipUnless(os.environ.get('APKG_UPSTREAM_REAL'), 'APKG_UPSTREAM_REAL names a channel made by '
                      "arospkg's mkchannel.py from real catalogue entries")
 class RealCatalogue(unittest.TestCase):
