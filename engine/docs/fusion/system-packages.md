@@ -154,7 +154,9 @@ Each file whose resulting mode is not what writing it with its signed mode
 would leave, or that needs no write but a mode change, is listed in `modes`
 with that mode. Repair is therefore how a mode drifted from its signed value
 (by hand, or by an earlier engine that applied modes only to written files)
-returns to it: `verify` reports such a file, and an upgrade keeps it.
+returns to it: `verify` names such a file with both modes and still counts it
+as `ok`, because InstallAROS copies files with the owner's bits alone, and an
+upgrade keeps it.
 
 **Install** treats every listed path as not owned before. **Upgrade** requires
 a newer version or revision from the same authority, as for bundles.

@@ -2366,8 +2366,11 @@ apkg_status ak_place_verify(apkg_ctx *c, const ak_json *descriptor,
             state = kind == LIVE_DIRECTORY ? 0 : 1;
         else if (kind == LIVE_FILE &&
                  ak_equal(descriptor, ak_member(descriptor, (int)f, "sha256"),
-                          live) &&
-                 (plain || live_mode == mode))
+                          live))
+            /* Contents decide. A mode that differs is said below and does
+             * not count: InstallAROS copies every file with the owner's bits
+             * alone, so a system just installed from its own medium differs
+             * from the signed modes in nearly every file. */
             state = 0;
         else
             state = config && kind == LIVE_FILE ? 2 : 1;
@@ -2377,7 +2380,7 @@ apkg_status ak_place_verify(apkg_ctx *c, const ak_json *descriptor,
                                          "missing"}[state]);
         ak_buf_shown(rows, path);
         ak_buf_add(rows, "%s", config ? " [configuration]" : "");
-        if (state && kind == LIVE_FILE && !directory && !plain && live_mode != mode &&
+        if (kind == LIVE_FILE && !directory && !plain && live_mode != mode &&
             ak_equal(descriptor, ak_member(descriptor, (int)f, "sha256"), live))
             /* The signed bytes with another mode. */
             ak_buf_add(rows, " [mode %03" PRIo64 ", signed %03" PRIo64 "]",

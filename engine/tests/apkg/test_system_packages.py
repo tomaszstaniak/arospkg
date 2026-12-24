@@ -1552,10 +1552,10 @@ class SystemModes(unittest.TestCase):
             self.assertEqual((root / 'C/Bin').read_text(), 'bin-2')
             code, report = verify(root)
             self.assertEqual(code, 0)
-            self.assertIn('\nok 3\nchanged 3\nedited 1\nmissing 0\n', report)
-            for line in ('changed C/Tool [mode 700, signed 755]', 'changed C/Lib [mode 711, signed 755]',
-                         'changed C/Bin [mode 700, signed 755]', 'ok C/Same',
-                         'edited S/Prefs [configuration] [mode 600, signed 644]'):
+            self.assertIn('\nok 7\nchanged 0\nedited 0\nmissing 0\n', report)   # contents decide
+            for line in ('ok C/Tool [mode 700, signed 755]', 'ok C/Lib [mode 711, signed 755]',
+                         'ok C/Bin [mode 700, signed 755]', 'ok C/Same',
+                         'ok S/Prefs [configuration] [mode 600, signed 644]'):
                 self.assertIn(line + '\n', report)
             # Repair restores the signed mode of an ordinary file; a
             # configuration file's mode stays its user's.
@@ -1568,7 +1568,7 @@ class SystemModes(unittest.TestCase):
             lib.apkg_plan_free(p)
             self.assertEqual({p: mode_of(root / p) for p in ('C/Tool', 'C/Lib', 'C/Bin', 'S/Prefs')},
                              {'C/Tool': 0o755, 'C/Lib': 0o755, 'C/Bin': 0o755, 'S/Prefs': 0o600})
-            self.assertIn('\nok 6\nchanged 0\nedited 1\nmissing 0\n', verify(root)[1])
+            self.assertIn('\nok 7\nchanged 0\nedited 0\nmissing 0\n', verify(root)[1])
             lib.apkg_close(c)
 
     def test_install_gives_an_identical_unowned_file_its_signed_mode(self):
