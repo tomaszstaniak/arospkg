@@ -16,6 +16,7 @@
 #include "pkg_fs.h"
 #include "pkg_fs_aside.h"
 #include "pkg.h"
+#include "apkg/lockname.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -380,7 +381,7 @@ int pkg_fs_fullpath(const char *path, char *out, size_t ol)
     BPTR l = Lock((CONST_STRPTR)path, SHARED_LOCK);
     int ok;
     if (l == BNULL) return 0;
-    ok = NameFromLock(l, (STRPTR)out, (LONG)ol) != 0;
+    ok = name_from_lock(l, out, ol);
     UnLock(l);
     return ok;
 }
@@ -413,7 +414,7 @@ int pkg_fs_canonical_dir(const char *path, char *out, size_t len)
         if (!fib) { UnLock(lock); errno = ENOMEM; return -1; }
         if (!Examine(lock, fib)) errno = EIO;
         else if (fib->fib_DirEntryType <= 0) errno = ENOTDIR;
-        else if (len > 0x7fffffffUL || !NameFromLock(lock, (STRPTR)out, (LONG)len))
+        else if (!name_from_lock(lock, out, len))
             errno = ENAMETOOLONG;
         else rc = 0;
         FreeDosObject(DOS_FIB, fib);

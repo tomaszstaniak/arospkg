@@ -28,6 +28,7 @@
 #include <dos/dostags.h>
 #include <proto/exec.h>
 #include <proto/dos.h>
+#include "lockname.h"
 #include <proto/intuition.h>
 #include <proto/muimaster.h>
 #include <libraries/asl.h>
@@ -3650,7 +3651,7 @@ static int real_main(int argc, char **argv)
         /* This program's file: what a self-update replaces. */
         char name[256] = "", drawer[PKG_MAXPATH] = "";
         if (!GetProgramName((STRPTR)name, sizeof name) || !name[0]) snprintf(name, sizeof name, "PkgManager");
-        if (GetProgramDir() && NameFromLock(GetProgramDir(), (STRPTR)drawer, sizeof drawer)) {
+        if (GetProgramDir() && name_from_lock(GetProgramDir(), drawer, sizeof drawer)) {
             snprintf(self_program, sizeof self_program, "%s", drawer);
             AddPart((STRPTR)self_program, FilePart((STRPTR)name), sizeof self_program);
         }
