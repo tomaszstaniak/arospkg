@@ -27,6 +27,8 @@ PACK=runpy.run_path(str(HERE/'components/arospkg/tools/apkg-pack'),run_name='apk
 RULES=PACK['mkindex']
 ALLOWED=set(PACK['ORDER'])|{'launch','requires_system','source','config','recommends'}
 RESERVED='Package.arospkg.toml'
+# What one package holds: the engine's AK_TREE_MAX and the PKG/1 envelope.
+PACKAGE_MAX=2147483647
 
 class Refusal(Exception):pass
 
@@ -68,6 +70,15 @@ def inventory(engine,path):
 def selected_entry(engine,path):return json.loads(run(engine,'source-entry',path))
 def physical_record(record):
  return {key:value for key,value in record.items() if key!='amiga'}
+
+def check_size(name,files):
+ """Said before anything is copied: a file counts once for every path it has,
+ as the engine counts it."""
+ rows=[(int(entry['size']),entry['path']) for entry in files if entry['type']=='file']
+ total=sum(size for size,_ in rows)
+ if total<=PACKAGE_MAX:return
+ largest=', '.join(f'{path} ({size})' for size,path in sorted(rows,reverse=True)[:3])
+ raise Refusal(f'{name}: {len(rows)} files add up to {total} bytes, and one package holds at most {PACKAGE_MAX}. The largest: {largest}. Divide the content between packages.')
 
 def verify_snapshot(original,copied):
  # Some host copy primitives omit xattrs. Their validated semantic values
@@ -158,6 +169,7 @@ def build(args):
  # A system drawer stands for the root itself and is no payload entry.
  root_entry=None if system else selected_entry(args.engine,source)
  original=inventory(args.engine,source)
+ check_size(m['id'],original['files'])
  icon=m.get('icon')
  if icon and icon!=source.name+'.info':raise Refusal('icon must name the drawer sibling NAME.info')
  selected={} if system else {source.name:root_entry}
@@ -274,7 +286,7 @@ def write_archive(args,m,files,objects,target,key,output,temp):
  members=[('descriptor.json',descriptor),('signature.json',signature_bytes)]+[('objects/'+sha,path) for sha,path in sorted(objects.items())]
  def size(value):return value.stat().st_size if isinstance(value,Path) else len(value)
  total=8+sum(9+len(name.encode())+size(value) for name,value in members)
- if total>2147483647:raise Refusal('PKG/1 archive exceeds its 2 GiB envelope limit')
+ if total>PACKAGE_MAX:raise Refusal(f"{m['id']}: the archive would be {total} bytes, and a PKG/1 archive is at most {PACKAGE_MAX}. Divide the content between packages.")
  # Publish only a fully written, flushed artifact, without replacing an old
  # output. A failed build leaves neither a partial artifact nor source edits.
  fd,stage=tempfile.mkstemp(prefix='.apkg-build-',dir=output.parent)

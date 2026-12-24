@@ -347,6 +347,44 @@ class SystemPackages(unittest.TestCase):
             lib.apkg_snapshot_free(s)
             lib.apkg_close(c)
 
+    def test_a_file_handed_over_with_new_content_is_an_update_not_a_stranger(self):
+        """A package split in two: each file that moves to the new package is
+        decided on as before the split: new bytes over the old signed ones,
+        edited configuration kept, an edited ordinary file replaced and named."""
+        with tempfile.TemporaryDirectory() as d:
+            root, c = system_root(d)
+            conf = dict(config='preserve')
+            apply(self, c, system([folder('Games'), payload('Games/a', 'a-1'), payload('Games/b', 'b-1'), payload('Games/gone', 'g'),
+                                   dict(payload('Games/prefs', 'p-1'), **conf), dict(payload('Games/set', 's-1'), **conf),
+                                   payload('S-base', '1')]))
+            (root / 'Games/b').write_text('patched by hand')
+            (root / 'Games/set').write_text('my settings')
+            first = system([payload('S-base', '2')], version='2.0')
+            second = system([folder('Games'), payload('Games/a', 'a-2'), payload('Games/b', 'b-2'),
+                             dict(payload('Games/prefs', 'p-2'), **conf), dict(payload('Games/set', 's-2'), **conf)],
+                            name='second-system')
+            code, s = snapshot(c)
+            packages = (C.c_void_p * 2)()
+            for index, data in enumerate((first, second)):
+                code, pkg = package(c, data, sign(data))
+                self.assertEqual(code, 0)
+                packages[index] = pkg
+            p = C.c_void_p()
+            self.assertEqual(lib.apkg_plan_resolve(c, s, packages, 2, None, 0, 0, C.byref(p), None), 0)
+            new = {r['name']: r for r in records(p)}['second-system']
+            self.assertEqual((new['write'], new['overwrite'], new['keep'], new['taken'], new['takeover']),
+                             (['Games/a', 'Games/prefs'], ['Games/b'], ['Games/set'], [], '0'))
+            self.assertEqual(run_plan(c, p), (0, COMMITTED))
+            self.assertEqual(tree(root), {'Games': None, 'Games/a': 'a-2', 'Games/b': 'b-2', 'Games/prefs': 'p-2',
+                                          'Games/set': 'my settings', 'S-base': '2'})
+            lib.apkg_plan_free(p)
+            lib.apkg_snapshot_free(s)
+            # A file nobody owned is still in the way.
+            (root / 'Games/user').write_text('mine')
+            more = system([folder('Games'), payload('Games/user', 'theirs')], name='third-system')
+            self.assertEqual(plan(c, more)[0], CONFLICT)
+            lib.apkg_close(c)
+
     def test_upgrade_three_way_per_file(self):
         with tempfile.TemporaryDirectory() as d:
             root, c = system_root(d, populate={'S/User-Startup': 'mine'})

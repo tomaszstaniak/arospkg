@@ -18,7 +18,7 @@ typedef struct {
 #define AK_MAX 16777216u
 /* The largest single record a context holds (descriptor, root state, plan,
  * journal and history records) is this fraction of its working-memory
- * budget, and never above max_object_bytes: 8 MiB of the default 64 MiB.
+ * budget, and never above max_object_bytes: 16 MiB of the default 128 MiB.
  * Planning holds several parsed copies of the largest record at once; on
  * the host the heap peaks near twenty times its size. A larger budget
  * (apkg_client_memory, --memory) admits larger file lists, up to AK_MAX. */
@@ -28,7 +28,7 @@ typedef struct {
 /* Tokens of one canonical object. A 16 MiB channel snapshot of system
  * packages (about 13 tokens per listed file) stays under it; the token array
  * grows with the object, so small objects never pay for the bound. At 32
- * bytes a token the full array is half the default 64 MiB working memory,
+ * bytes a token the full array is a quarter of the default 128 MiB working memory,
  * which is what ak_json_parse_within charges it to. */
 #define AK_TOKENS 1048576u
 /* Total declared file bytes of one descriptor, shared blob references

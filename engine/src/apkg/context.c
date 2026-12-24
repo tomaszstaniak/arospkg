@@ -319,7 +319,7 @@ apkg_status apkg_open(const apkg_open_options *o, apkg_ctx **out,
         return APKG_NOMEM;
     c->object_max = o->max_object_bytes ? (size_t)o->max_object_bytes : AK_MAX;
     c->memory_max =
-        o->max_memory_bytes ? (size_t)o->max_memory_bytes : 64u * 1024u * 1024u;
+        o->max_memory_bytes ? (size_t)o->max_memory_bytes : 128u * 1024u * 1024u;
     if ((o->max_object_bytes && o->max_object_bytes > SIZE_MAX) ||
         (o->max_memory_bytes && o->max_memory_bytes > SIZE_MAX) ||
         c->object_max > AK_MAX || c->object_max > c->memory_max ||
@@ -415,8 +415,10 @@ apkg_status ak_limit_fail(const apkg_ctx *c, apkg_error **e,
     char message[256];
     snprintf(message, sizeof message,
              "%s exceeds the %zu KiB record limit of the %zu MiB "
-             "working-memory budget (--memory raises it)",
-             what, ak_object_limit(c) / 1024, c->memory_max / 1048576);
+             "working-memory budget (%s)",
+             what, ak_object_limit(c) / 1024, c->memory_max / 1048576,
+             ak_object_limit(c) < AK_MAX ? "--memory raises it"
+                                         : "the most one record may be");
     return ak_fail(e, APKG_LIMIT, message, subject);
 }
 size_t ak_object_limit(const apkg_ctx *c) {

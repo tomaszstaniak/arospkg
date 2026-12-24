@@ -115,7 +115,7 @@ The old bridge restrictions are not removed by this implementation.
 The parser enforces canonical encoding, Unicode scalar validity, sorted unique
 keys, uint64 overflow checks, depth 32 and 1,048,576 tokens. This backend additionally
 limits keys to 255 bytes, payload paths to printable ASCII/4095 bytes and 32
-components. Default object/working-memory budgets remain 16/64 MiB, with an
+components. Default object/working-memory budgets are 16/128 MiB, with an
 initial conservative per-envelope reserve of 32 times serialized size during
 materialization. Thus a default-context operation can reach LIMIT below the
 nominal object ceiling. Larger explicit working budgets can raise that bound,

@@ -43,7 +43,10 @@ Ownership is per regular file, from the signed list.
   lists is a conflict, with or without takeover. Two packages may list the
   same directory. A path that one package drops and another lists in the same
   plan is handed over: the first neither deletes the file nor removes the
-  directory.
+  directory. The other package decides on such a file as on one of its own: the
+  bytes the first package signed count as the old signed bytes, so a changed
+  file is updated, an edited `config: preserve` file is kept, and an edited
+  ordinary file is replaced and listed under `overwrite`.
 - AROS volumes do not tell case apart, so ownership does not either. Paths are
   compared by their case-folded form everywhere: between the old and the new
   list of one package, between packages, and against bundle folders. `C/copy`
@@ -71,12 +74,12 @@ identity is the SHA-256 of the file.
 
 | Path | Live file | Decision | Plan list |
 |---|---|---|---|
-| Listed, not owned before | absent | write it | `write` |
+| Listed, not owned before by any package | absent | write it | `write` |
 | | the new signed bytes | owned without a write | none |
 | | other bytes | CONFLICT without takeover | |
 | | other bytes, takeover, `config: preserve` | keep the live file; it is owned from now on | `keep` |
 | | other bytes, takeover, ordinary file | replace and own | `taken` |
-| Listed, owned before | the new signed bytes | nothing to do | none |
+| Listed, owned before, by this package or by one that hands it over | the new signed bytes | nothing to do | none |
 | | the old signed bytes, or absent | write the new bytes | `write` |
 | | other bytes, `config: preserve` | keep the live file | `keep` |
 | | other bytes, ordinary file | replace with the signed bytes | `overwrite` |
@@ -545,7 +548,7 @@ the old spelling is left in place, unowned.
 
 | Bound | Value |
 |---|---|
-| Descriptor, state record, plan record, verification report | each within `min(max_object_bytes, max_memory_bytes / 8)`: 8 MiB with default budgets: at about 300 bytes a listed file in the plan, some 28,000 files in a system package, and about half that in a bundle, whose plan also carries the observed tree; up to the 16 MiB object ceiling with `max_memory_bytes` of 128 MiB (`--memory 128`, `apkg_client_memory`) |
+| Descriptor, state record, plan record, verification report | each within `min(max_object_bytes, max_memory_bytes / 8)`: 16 MiB, the object ceiling, with default budgets: at about 300 bytes a listed file in the plan, some 55,000 files in the system packages of one root, and about half that in a bundle, whose plan also carries the observed tree |
 | Tokens of one canonical object | 1,048,576, and no more than half of `max_memory_bytes` holds at 16 bytes each: `APKG_LIMIT` beyond |
 | Channel snapshot (`channel.json`) | the context's object limit, 16 MiB by default; it embeds the full descriptor of every retained build, about 250 bytes and 13 tokens per listed file |
 | Payload of one package | 2,147,483,647 bytes (PKG/1) |
@@ -556,7 +559,8 @@ look paths up in the index: no step is quadratic in the number of files. The
 bundle merge (install, upgrade, repair, remove), the recovery tree check and
 installed verification sort each list once and search it. A `LIMIT` refusal
 names the record and the bound, for example "the plan exceeds the 8192 KiB
-record limit of the 64 MiB working-memory budget (--memory raises it)".
+record limit of the 64 MiB working-memory budget (--memory raises it)"; at the
+ceiling it says "the most one record may be".
 
 The budget bounds each record, not the whole operation: planning holds
 several parsed copies of the largest record at once. On the host the heap of

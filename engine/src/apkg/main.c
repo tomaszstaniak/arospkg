@@ -53,6 +53,26 @@ static void report_error(apkg_error *error) {
                 e->subject.data ? e->subject.data : "");
     }
 }
+static const char *authoring_reason(apkg_status code) {
+    switch (code) {
+    case APKG_INVALID:
+        return "the arguments, the key file or the JSON object are not in the expected form";
+    case APKG_UNSUPPORTED:
+        return "the object has a field, a value or a version this apkg does not accept";
+    case APKG_IO:
+        return "a file cannot be read, or is larger than the 16 MiB one signed object may be";
+    case APKG_NOMEM:
+        return "there is not enough memory";
+    case APKG_INTEGRITY:
+        return "a listed SHA-256 does not match its content";
+    case APKG_TARGET:
+        return "a program is for another processor than the package";
+    case APKG_LIMIT:
+        return "the object is larger than apkg reads";
+    default:
+        return "the object was refused";
+    }
+}
 static void report(apkg_status code, apkg_result *result, apkg_error *error) {
     report_error(error);
     printf("status=%d outcome=%d\n", (int)code,
@@ -290,7 +310,7 @@ void apkg_classic_drawer_help(FILE *out) {
             "  --takeover    a system package may replace files that no package owns;\n"
             "                the plan lists each one\n"
             "  --store DIR   keep the drawer's objects and archives in DIR (any command)\n"
-            "  --memory MIB  the working-memory budget in MiB, default 64 (any command)\n"
+            "  --memory MIB  the working-memory budget in MiB, default 128 (any command)\n"
             "  --system      first of all: run this apkg even when a newer one is\n"
             "                installed as the package apkg\n"
             "  --version [--details]\n", out);
@@ -1226,11 +1246,16 @@ static int apkg_main(int argc, char **argv) {
         !strcmp(argv[1], "sign-object") || !strcmp(argv[1], "push-sign")) {
         code = ak_author_command(argc, argv, &text, &e);
         report_error(e);
-        apkg_error_free(e);
         if (!code)
             puts(text);
-        else
-            fprintf(stderr, "authoring status=%d\n", (int)code);
+        else {
+            /* The status alone says nothing to a person: with no error
+             * object, what kind of refusal it was goes in words. */
+            if (!e)
+                fprintf(stderr, "apkg %s: %s\n", argv[1], authoring_reason(code));
+            fprintf(stderr, "apkg %s stopped with status %d\n", argv[1], (int)code);
+        }
+        apkg_error_free(e);
         free(text);
         return (int)code;
     }

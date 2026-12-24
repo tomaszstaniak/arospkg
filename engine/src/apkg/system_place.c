@@ -265,7 +265,8 @@ static const row *table_find_path(const table *t, const char *path,
     scratch[i] = 0;
     return table_find(t, scratch);
 }
-/* Paths the other system packages of the resulting root list. */
+/* Paths the other system packages of a root state list: of the resulting
+ * one, who else owns a path; of the old one, who gave it away. */
 static apkg_status foreign_load(table *t, ak_installed next, int self,
                                 size_t max) {
     size_t n = 0;
@@ -413,7 +414,7 @@ static apkg_status participant(apkg_ctx *c, ak_installed old, int old_entry,
                                int takeover, size_t max, ak_buf *record,
                                ak_buf *placement, apkg_error **e) {
     const ak_json *oj = old.j, *nj = next.j;
-    table was = {0}, now = {0}, created = {0}, foreign = {0};
+    table was = {0}, now = {0}, created = {0}, foreign = {0}, given = {0};
     pathlist lists[L_COUNT];
     const char **retyped = NULL; /* folded directories that become files */
     size_t nretyped = 0, io = 0, in = 0;
@@ -440,6 +441,8 @@ static apkg_status participant(apkg_ctx *c, ak_installed old, int old_entry,
             1, max);
     if (!code)
         code = foreign_load(&foreign, next, new_entry, max);
+    if (!code)
+        code = foreign_load(&given, old, old_entry, max);
     if (!code && was.count &&
         !(retyped = calloc(was.count, sizeof *retyped)))
         code = APKG_NOMEM;
@@ -467,6 +470,12 @@ static apkg_status participant(apkg_ctx *c, ak_installed old, int old_entry,
             io++;
         if (order >= 0)
             in++;
+        /* Another package of the old root listed this file and none of the
+         * others keeps it (`elsewhere` refuses that below): it was signed
+         * content all along, so an update decides on it as on one of its
+         * own, not as on a file nobody owned. */
+        const row *giver = n && !n->directory && !o ? table_find(&given, fold) : NULL;
+        int handed = giver && !giver->directory;
         if (n && ak_member(nj, n->token, "amiga") >= 0) {
             code = refuse(e, APKG_UNSUPPORTED,
                           "system packages carry no amiga metadata", path);
@@ -484,9 +493,9 @@ static apkg_status participant(apkg_ctx *c, ak_installed old, int old_entry,
         pkg_sha256_update(&observed, (const unsigned char *)"adfo" + kind, 1);
         pkg_sha256_update(&observed, (const unsigned char *)live,
                           strlen(live) + 1);
-        if (old_file &&
-            ak_string(oj, ak_member(oj, o->token, "sha256"), before,
-                      sizeof before)) {
+        if ((old_file || handed) &&
+            ak_string(oj, ak_member(oj, (handed ? giver : o)->token, "sha256"),
+                      before, sizeof before)) {
             code = APKG_INVALID;
             break;
         }
@@ -540,7 +549,7 @@ static apkg_status participant(apkg_ctx *c, ak_installed old, int old_entry,
                 bytes += size;
             } else if (!strcmp(live, sha)) {
                 /* Already the signed bytes: owned without a write. */
-            } else if (old_file) {
+            } else if (old_file || handed) {
                 if (!repair && !strcmp(live, before)) {
                     ADD(L_WRITE, path);
                     bytes += size;
@@ -658,6 +667,7 @@ done:
     table_free(&now);
     table_free(&created);
     table_free(&foreign);
+    table_free(&given);
     return code;
 }
 /* A bundle is the folder ROOT/<name>: no system file may live under a name a
@@ -1717,7 +1727,7 @@ apkg_status ak_place_apply(apkg_ctx *c, const ak_json *plan,
     ak_json before = {0};
     ak_installed old = {0}, next;
     apply a = {0};
-    table now = {0}, was = {0};
+    table now = {0}, was = {0}, given = {0};
     strings list = {0};
     char name[256];
     int system, parsed;
@@ -1790,6 +1800,8 @@ apkg_status ak_place_apply(apkg_ctx *c, const ak_json *plan,
                                   was_entry < 0 ? -1
                                                 : entry_files(oj, was_entry),
                                   0, c->memory_max);
+            if (!code && pass == 0)
+                code = foreign_load(&given, old, was_entry, c->memory_max);
             if (code)
                 goto done;
             if (pass == 0) {
@@ -1858,6 +1870,8 @@ apkg_status ak_place_apply(apkg_ctx *c, const ak_json *plan,
                             break;
                         }
                         o = table_find(&was, n->fold);
+                        if (!o)
+                            o = table_find(&given, n->fold);
                         if (o && !o->directory &&
                             ak_string(oj, ak_member(oj, o->token, "sha256"),
                                       old_sha, sizeof old_sha)) {
@@ -1914,6 +1928,7 @@ apkg_status ak_place_apply(apkg_ctx *c, const ak_json *plan,
             }
             table_free(&now);
             table_free(&was);
+            table_free(&given);
             if (code)
                 goto done;
         }
@@ -1942,6 +1957,7 @@ done:
     strings_free(&list);
     table_free(&now);
     table_free(&was);
+    table_free(&given);
     for (size_t i = 0; i < a.nrestores; i++)
         free(a.restores[i].path);
     free(a.restores);

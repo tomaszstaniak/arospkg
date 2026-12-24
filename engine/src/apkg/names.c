@@ -17,6 +17,7 @@
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <inttypes.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -277,7 +278,8 @@ int ak_tree_problem(const char *base, char *out, size_t size) {
     return tree_problem(base, "", 0, out, size);
 }
 
-/* The first path of a descriptor its schema refuses. */
+/* The first path of a descriptor its schema refuses, or the size of the
+ * package when that is what is refused. */
 int ak_descriptor_problem(const ak_json *j, char *out, size_t size) {
     int body = ak_member(j, 0, "body"), list = ak_member(j, body, "files");
     int system = ak_equal(j, ak_member(j, body, "kind"), "system");
@@ -313,6 +315,24 @@ int ak_descriptor_problem(const ak_json *j, char *out, size_t size) {
         }
     if (!found && list >= 0)
         found = ak_path_set_problem(j, list, out, size);
+    if (!found && list >= 0 && j->tokens[list].type == '[') {
+        /* The one bound of the schema that is about the package as a whole. */
+        uint64_t total = 0, one;
+        char name[256];
+        for (size_t i = (size_t)list + 1; i < j->tokens[list].next;
+             i = j->tokens[i].next)
+            if (!ak_u64(j, ak_member(j, (int)i, "size"), &one))
+                total = one > UINT64_MAX - total ? UINT64_MAX : total + one;
+        if (total > AK_TREE_MAX) {
+            if (ak_string(j, ak_member(j, body, "name"), name, sizeof name))
+                strcpy(name, "the package");
+            snprintf(out, size,
+                     "the files of %s add up to %" PRIu64
+                     " bytes, and one package holds at most %u",
+                     name, total, AK_TREE_MAX);
+            found = 1;
+        }
+    }
     free(path);
     return found;
 }
