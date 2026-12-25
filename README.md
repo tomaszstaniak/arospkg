@@ -29,15 +29,15 @@ Each guide starts with a short quick start; the details follow it.
 
 **AROS x86_64 ABIv1 (mainline AROS on a PC): apkg 1.0.0 with PkgManager**
 
-- [apkg-1.0.0-r3-aros-x86_64-abiv1-pc.run](https://github.com/tomaszstaniak/arospkg/releases/download/v1.0.0-r3/apkg-1.0.0-r3-aros-x86_64-abiv1-pc.run)
+- [apkg-1.0.0-r4-aros-x86_64-abiv1-pc.run](https://github.com/tomaszstaniak/arospkg/releases/download/v1.0.0-r4/apkg-1.0.0-r4-aros-x86_64-abiv1-pc.run)
   and its icon
-  [apkg-1.0.0-r3-aros-x86_64-abiv1-pc.run.info](https://github.com/tomaszstaniak/arospkg/releases/download/v1.0.0-r3/apkg-1.0.0-r3-aros-x86_64-abiv1-pc.run.info):
+  [apkg-1.0.0-r4-aros-x86_64-abiv1-pc.run.info](https://github.com/tomaszstaniak/arospkg/releases/download/v1.0.0-r4/apkg-1.0.0-r4-aros-x86_64-abiv1-pc.run.info):
   one file that unpacks itself on AROS. You need no unzip tool.
-- [apkg-1.0.0-r3-aros-x86_64-abiv1-pc.zip](https://github.com/tomaszstaniak/arospkg/releases/download/v1.0.0-r3/apkg-1.0.0-r3-aros-x86_64-abiv1-pc.zip):
+- [apkg-1.0.0-r4-aros-x86_64-abiv1-pc.zip](https://github.com/tomaszstaniak/arospkg/releases/download/v1.0.0-r4/apkg-1.0.0-r4-aros-x86_64-abiv1-pc.zip):
   the same files as a ZIP, if you unpack on another computer or have an
   unarchiver on AROS.
-- [SHA256SUMS](https://github.com/tomaszstaniak/arospkg/releases/download/v1.0.0-r3/SHA256SUMS)
-  · [Release notes](https://github.com/tomaszstaniak/arospkg/releases/tag/v1.0.0-r3)
+- [SHA256SUMS](https://github.com/tomaszstaniak/arospkg/releases/download/v1.0.0-r4/SHA256SUMS)
+  · [Release notes](https://github.com/tomaszstaniak/arospkg/releases/tag/v1.0.0-r4)
 
 It runs on a mainline nightly from 2026-11-24 or later.
 
@@ -68,12 +68,12 @@ is in `SYS:Utilities` and `C:apkg` is ready.
    Double-click it, or start it in a Shell in that drawer:
 
    ```text
-   apkg-1.0.0-r3-aros-x86_64-abiv1-pc.run
+   apkg-1.0.0-r4-aros-x86_64-abiv1-pc.run
    ```
 
    It checks itself and writes the drawer `apkg-1.0.0` next to itself. If
    the Shell says the file is not executable, type
-   `Protect apkg-1.0.0-r3-aros-x86_64-abiv1-pc.run +e` first. With the ZIP,
+   `Protect apkg-1.0.0-r4-aros-x86_64-abiv1-pc.run +e` first. With the ZIP,
    unpack it instead.
 3. Double-click **Install** in the unpacked drawer, or in a Shell:
 
