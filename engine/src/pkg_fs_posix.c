@@ -460,9 +460,13 @@ int pkg_fs_volume_path(const char *path, char *out, size_t len)
     if (!ok) { errno = ENAMETOOLONG; return -1; }
     return 0;
 #else
-    size_t n = strlen(path);
-    if (n >= len) { errno = ENAMETOOLONG; return -1; }
-    memcpy(out, path, n + 1);
+    /* APKG_TEST_VOLUME_NAMES runs a whole suite as on AROS: what is kept
+     * (the volume's name) differs from what is worked with (the device's),
+     * and only an object that exists has a volume. */
+    const char *volume = getenv("APKG_TEST_VOLUME_NAMES") ? "/Volume" : "";
+    struct stat st;
+    if (*volume && lstat(path, &st) != 0) return -1;
+    if ((size_t)snprintf(out, len, "%s%s", volume, path) >= len) { errno = ENAMETOOLONG; return -1; }
     return 0;
 #endif
 }
