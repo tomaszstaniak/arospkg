@@ -416,6 +416,13 @@ void ak_retention(apkg_ctx *, const apkg_plan *);
 apkg_status ak_downloads_prune(apkg_ctx *, int all, uint64_t *files, uint64_t *bytes, apkg_error **);
 apkg_status ak_downloads(apkg_ctx *, uint64_t *files, uint64_t *bytes, uint64_t *limit);
 void ak_archive_used(const char *path);
+/* Room on the root's volume for packages about to be downloaded, from kept
+ * downloads nothing needs (store.c). archives: the bytes still to download of
+ * each; keep: their archives' names. ak_store_room holds no lock itself. */
+void ak_store_room(apkg_ctx *, apkg_package *const *packages, const uint64_t *archives,
+                   const char (*keep)[65], size_t count);
+void ak_room_for(apkg_ctx *, apkg_package *const *packages, const uint64_t *archives,
+                 const char (*keep)[65], size_t count);
 /* The reader set by apkg_client_unpacker (an apkg_unpack_fn), or NULL. */
 int (*ak_client_unpacker(void))(const char *, const char *, char[160]);
 /* The application.json arospkg 0.8 wrote for an archive without one, from its

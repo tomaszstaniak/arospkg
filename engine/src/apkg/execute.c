@@ -1112,6 +1112,19 @@ apkg_status apkg_store_prune_all(apkg_ctx *c, uint64_t *files, uint64_t *bytes,
 apkg_status ak_downloads_prune(apkg_ctx *c, int all, uint64_t *files, uint64_t *bytes, apkg_error **e) {
     return prune(c, all ? AK_PRUNE_ALL_ARCHIVES : AK_PRUNE_ONLY_ARCHIVES, files, bytes, e);
 }
+/* ak_store_room under the mutation lock. A root another program changes now,
+ * or one with an interrupted change, keeps its downloads. */
+void ak_room_for(apkg_ctx *c, apkg_package *const *packages, const uint64_t *archives,
+                 const char (*keep)[65], size_t count) {
+    mutation_lock lock;
+    apkg_snapshot *s = NULL;
+    if (c->mode != APKG_WRITE || !ak_physical(c->anchor, &c->binding) || lock_take(c, &lock))
+        return;
+    if (!ak_snapshot(c, &s, NULL) && s->view.state == APKG_ROOT_READY)
+        ak_store_room(c, packages, archives, keep, count);
+    apkg_snapshot_free(s);
+    lock_drop(&lock);
+}
 void ak_retention(apkg_ctx *c, const apkg_plan *p) {
     if (p->changes && !p->system)
         (void)prune(c, AK_PRUNE_OLD_ARCHIVES, NULL, NULL, NULL);

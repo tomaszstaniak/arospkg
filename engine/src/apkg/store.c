@@ -222,22 +222,15 @@ static int newest_first(const void *a, const void *b) {
     const dated *x = a, *y = b;
     return x->when != y->when ? (x->when < y->when) - (x->when > y->when) : strcmp(x->name, y->name);
 }
-/* Every archive with its size and time. `limit` NULL only counts; else the
- * oldest go until the rest fits, and what went is counted. */
-static apkg_status old_archives(apkg_ctx *c, const uint64_t *limit, uint64_t *files, uint64_t *bytes) {
-    char dir[AK_PATH], path[AK_PATH];
+/* The archives of the drawer with their sizes and times; what cannot be
+ * looked at has neither. The caller frees them, also after a failure. */
+static apkg_status dated_list(const char *dir, dated **out, size_t *found) {
+    char path[AK_PATH];
     dated *all = NULL;
     size_t count = 0, capacity = 0;
-    uint64_t held = 0;
     struct stat st;
     struct dirent *entry;
     apkg_status code = APKG_OK;
-    if (ak_store_path(c, "archives", dir))
-        return ak_layout_errno_status(APKG_LIMIT);
-    if (pkg_fs_lstat(dir, &st))
-        return errno == ENOENT ? APKG_OK : APKG_IO;
-    if (!S_ISDIR(st.st_mode) || pkg_fs_path_is_link(dir) != 0)
-        return APKG_UNSUPPORTED;
     DIR *d = opendir(dir);
     if (!d)
         return APKG_IO;
@@ -255,17 +248,39 @@ static apkg_status old_archives(apkg_ctx *c, const uint64_t *limit, uint64_t *fi
         strcpy(all[count++].name, entry->d_name);
     }
     closedir(d);
-    for (size_t i = 0; i < count && !code; i++) {
+    for (size_t i = 0; i < count; i++) {
         all[i].when = 0, all[i].size = 0;
         if (ak_path(path, dir, all[i].name) || pkg_fs_lstat(path, &st) || !S_ISREG(st.st_mode))
             continue;
         all[i].when = (long long)st.st_mtime;
         all[i].size = (uint64_t)st.st_size;
-        if (!limit) {
-            ++*files;
-            *bytes += all[i].size;
-        }
     }
+    *out = all;
+    *found = count;
+    return code;
+}
+/* Every archive with its size and time. `limit` NULL only counts; else the
+ * oldest go until the rest fits, and what went is counted. */
+static apkg_status old_archives(apkg_ctx *c, const uint64_t *limit, uint64_t *files, uint64_t *bytes) {
+    char dir[AK_PATH], path[AK_PATH];
+    dated *all = NULL;
+    size_t count = 0;
+    uint64_t held = 0;
+    struct stat st;
+    apkg_status code = APKG_OK;
+    if (ak_store_path(c, "archives", dir))
+        return ak_layout_errno_status(APKG_LIMIT);
+    if (pkg_fs_lstat(dir, &st))
+        return errno == ENOENT ? APKG_OK : APKG_IO;
+    if (!S_ISDIR(st.st_mode) || pkg_fs_path_is_link(dir) != 0)
+        return APKG_UNSUPPORTED;
+    code = dated_list(dir, &all, &count);
+    if (!limit)
+        for (size_t i = 0; i < count && !code; i++)
+            if (all[i].when || all[i].size) {
+                ++*files;
+                *bytes += all[i].size;
+            }
     if (!code && limit) {
         if (count > 1)
             qsort(all, count, sizeof *all, newest_first);
@@ -404,4 +419,75 @@ apkg_status ak_downloads(apkg_ctx *c, uint64_t *files, uint64_t *bytes, uint64_t
     *files = *bytes = 0;
     *limit = downloads_limit();
     return old_archives(c, NULL, files, bytes);
+}
+/* ---- room for an installation --------------------------------------------
+ * What the packages still have to write on the root's volume: the archives
+ * that are not kept yet, the objects that are not stored yet, and the files
+ * themselves, each rounded up to the volume's unit. With `exact` 0 every
+ * object counts, which costs no look at the store. */
+static apkg_status room_needed(apkg_ctx *c, apkg_package *const *packages, const uint64_t *archives,
+                               size_t count, uint64_t unit, int exact, uint64_t *need) {
+    char dir[AK_PATH], path[AK_PATH], sha[65];
+    if (ak_store_path(c, "objects", dir))
+        return APKG_LIMIT;
+    *need = 262144u;
+    for (size_t p = 0; p < count; p++) {
+        const ak_json *j = &packages[p]->json;
+        int files = ak_member(j, ak_member(j, 0, "body"), "files");
+        *need += archives[p] + unit;
+        if (files < 0)
+            return APKG_INVALID;
+        for (size_t i = (size_t)files + 1; i < j->tokens[files].next; i = j->tokens[i].next) {
+            int blob = ak_member(j, (int)i, "blob"), size = ak_member(j, (int)i, "size");
+            uint64_t bytes = 0;
+            if (size >= 0 && ak_u64(j, size, &bytes))
+                return APKG_INVALID;
+            bytes = (bytes + unit - 1) / unit * unit + unit;
+            *need += bytes;
+            if (blob < 0)
+                continue;
+            if (exact && (ak_string(j, blob, sha, sizeof sha) || ak_path(path, dir, sha)))
+                return APKG_INVALID;
+            if (!exact || ak_exists(path) != 1)
+                *need += bytes;
+        }
+    }
+    return APKG_OK;
+}
+/* Called before the packages of a change are downloaded, under the mutation
+ * lock. A volume without room for them gives up downloads kept for another
+ * time, those used longest ago first, and only when that is enough: nothing
+ * installed and no way back needs them (see above). The archives of these
+ * packages, named in `keep`, stay. Whatever cannot be found out here is left
+ * for the installation itself to meet. */
+void ak_store_room(apkg_ctx *c, apkg_package *const *packages, const uint64_t *archives,
+                   const char (*keep)[65], size_t count) {
+    char dir[AK_PATH], path[AK_PATH];
+    unsigned long long left = 0, unit = 0;
+    uint64_t need = 0, held = 0;
+    dated *all = NULL;
+    size_t rows = 0;
+    if (ak_store_path(c, "archives", dir) || ak_exists(dir) != 1 ||
+        pkg_fs_free_bytes(dir, &left, &unit) || !unit ||
+        room_needed(c, packages, archives, count, unit, 0, &need) || need <= left ||
+        room_needed(c, packages, archives, count, unit, 1, &need) || need <= left ||
+        dated_list(dir, &all, &rows))
+        return;
+    size_t n = 0;
+    for (size_t i = 0; i < rows; i++) {
+        int wanted = !all[i].size;
+        for (size_t k = 0; k < count && !wanted; k++)
+            wanted = !strncmp(all[i].name, keep[k], 64);
+        if (!wanted) {
+            held += all[i].size;
+            all[n++] = all[i];
+        }
+    }
+    if (n > 1)
+        qsort(all, n, sizeof *all, newest_first);
+    if (left + held >= need)
+        while (n-- && need > left)
+            if (!ak_path(path, dir, all[n].name) && !unlink(path))
+                left += all[n].size;
+    free(all);
 }

@@ -3,6 +3,8 @@
 #include "internal.h"
 #include "apkg_client.h"
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 /* The catalogue is bounded independently from the resolver's relevant pool.
  * Explore all matching versions of dependencies, including installed packages'
@@ -108,6 +110,35 @@ static int find_digest(const apkg_channel *channel, const apkg_digest *d,
         }
     }
     return -1;
+}
+/* The volume may be too small beside the downloads kept for another time:
+ * said to the store before the first archive is fetched (ak_store_room). */
+static apkg_status room(apkg_ctx *ctx, const apkg_channel *const *channels,
+                        size_t nchannels, const ak_resolution *r) {
+    uint64_t *bytes = calloc(r->count, sizeof *bytes);
+    char (*names)[65] = calloc(r->count, sizeof *names);
+    char dir[AK_PATH], path[AK_PATH], leaf[80];
+    apkg_status code = bytes && names ? APKG_OK : APKG_NOMEM;
+    if (!code && ak_store_path(ctx, "archives", dir))
+        *dir = 0;
+    for (size_t i = 0; i < r->count && !code; i++)
+        for (size_t k = 0; k < nchannels; k++) {
+            uint64_t index;
+            const apkg_channel_entry_view *row;
+            if (find_digest(channels[k], &r->packages[i]->digest, &index) ||
+                apkg_channel_entry_at(channels[k], index, &row, NULL))
+                continue;
+            ak_tohex(row->archive_digest.bytes, 32, names[i]);
+            snprintf(leaf, sizeof leaf, "%s.pkg", names[i]);
+            if (!*dir || ak_path(path, dir, leaf) || ak_exists(path) != 1)
+                bytes[i] = row->archive_bytes;
+            break;
+        }
+    if (!code)
+        ak_room_for(ctx, r->packages, bytes, (const char (*)[65])names, r->count);
+    free(bytes);
+    free(names);
+    return code;
 }
 apkg_status ak_plan_channels_install(apkg_ctx *ctx, const apkg_snapshot *s,
                                      const apkg_channel *const *channels,
@@ -314,6 +345,11 @@ apkg_status ak_plan_channels_install(apkg_ctx *ctx, const apkg_snapshot *s,
         for (size_t k = 0; k < 128 && !kept; k++)
             kept = installed[k] && !memcmp(installed[k]->digest.bytes, r->digest.bytes, 32);
         if (!kept && (code = ak_place_running(ctx, 1306, error)))
+            goto done;
+    }
+    if (resolution.count) {
+        code = room(ctx, channels, nchannels, &resolution);
+        if (code)
             goto done;
     }
     /* Prepare every selected archive from the source that offers it. */
