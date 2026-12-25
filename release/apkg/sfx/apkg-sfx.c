@@ -29,6 +29,7 @@
 #include <string.h>
 #include "pkg_sha256.h"
 #include "arc.h"
+#include "lockname.h"
 
 static const char version[] __attribute__((used)) = "$VER: apkg-sfx 1.0 (18.12.2026)";
 #define TRAILER 96
@@ -69,7 +70,7 @@ int main(int argc, char **argv)
     int rc = 20;
 
     if (argc == 0) wb = (struct WBStartup *)argv;
-    if (!NameFromLock(GetProgramDir(), (STRPTR)dir, sizeof dir)) {
+    if (!device_path_from_lock(GetProgramDir(), dir, sizeof dir)) {
         snprintf(text, sizeof text, "Cannot tell which drawer this program is in.");
         say("OK");
         return 20;

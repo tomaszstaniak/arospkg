@@ -14,7 +14,7 @@ here=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 lib=$e/components/arospkg/src/libpkg
 "$gcc" --sysroot="$sdk" -O2 -std=gnu11 -Wall -Werror=implicit-function-declaration \
   -Werror=int-conversion -Werror=incompatible-pointer-types \
-  -I"$e/include" -I"$lib" \
+  -I"$e/include" -I"$lib" -I"$e/src/apkg" \
   "$here/release/apkg/sfx/apkg-sfx.c" "$e/src/pkg_sha256.c" "$lib/arc.c" "$lib/zip.c" "$lib/lha.c" \
   "$e/src/apkg/unpack_posix.c" "$sdk/lib/libz.static.a" -o "$out"
 "${gcc%gcc}objcopy" --strip-debug "$out"
