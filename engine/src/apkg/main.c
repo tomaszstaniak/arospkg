@@ -15,7 +15,11 @@ static const char version_tag[] __attribute__((used)) = "$VER: apkg " APKG_RELEA
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
+#ifdef __AROS__
+#include <aros/debug.h>
+#endif
 static int confirm(void *user, const apkg_plan *plan, const char *text) {
     const char *expected = user;
     char digest[65];
@@ -90,9 +94,9 @@ static int approve_all(void *user, const apkg_plan *plan, const char *text);
 typedef struct {
     apkg_phase phase;
     uint64_t total, step;
-} boot_progress;
+} boot_shown;
 static apkg_event_action boot_progress_event(void *user, const apkg_event *ev) {
-    boot_progress *p = user;
+    boot_shown *p = user;
     if (ev->kind != APKG_EVENT_PROGRESS || ev->total.state != APKG_KNOWN ||
         !ev->total.value || ev->unit.size != 5 ||
         memcmp(ev->unit.data, "files", 5))
@@ -352,6 +356,58 @@ static int script_window(const char *title, const char *script, const char *argu
     return rc < 0 ? APKG_IO : (int)rc;
 }
 #endif
+/* system-boot runs before there is a desktop and can place files for minutes.
+ * The system log gets the first count of each phase, then one at most every
+ * two seconds, and the last: whoever watches the start sees that it moves.
+ * Other hosts have no system log and get the lines on stderr. */
+typedef struct {
+    struct timespec last;
+    int phase, complete;
+} boot_log;
+static apkg_event_action boot_progress(void *user, const apkg_event *event) {
+    static const char *const phases[] = {"check", "fetch", "stage",
+                                         "apply", "commit", "recover"};
+    boot_log *log = user;
+    struct timespec now;
+    char line[96];
+    int complete, first = (int)event->phase != log->phase;
+    /* Files are counted beside the bytes; one of the two is enough. */
+    if (event->kind != APKG_EVENT_PROGRESS || event->total.state != APKG_KNOWN ||
+        event->unit.size != 5 || memcmp(event->unit.data, "bytes", 5) ||
+        (size_t)event->phase >= sizeof phases / sizeof *phases)
+        return APKG_CONTINUE;
+    complete = event->completed == event->total.value;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    if (!first && now.tv_sec - log->last.tv_sec < 2 &&
+        (!complete || log->complete))
+        return APKG_CONTINUE;
+    log->last = now;
+    log->phase = (int)event->phase;
+    log->complete = complete;
+    snprintf(line, sizeof line, "[update] %s %llu/%llu bytes\n",
+             phases[event->phase], (unsigned long long)event->completed,
+             (unsigned long long)event->total.value);
+#ifdef __AROS__
+    bug("%s", line);
+#else
+    fputs(line, stderr);
+#endif
+    return APKG_CONTINUE;
+}
+/* The system log, and with --progress the lines for the person who waits.
+ * Where the system log is stderr, --progress takes its place. */
+typedef struct {
+    boot_log log;
+    const apkg_observer *shown;
+} boot_watch;
+static apkg_event_action boot_event(void *user, const apkg_event *event) {
+    boot_watch *watch = user;
+#ifndef __AROS__
+    if (!watch->shown)
+#endif
+        boot_progress(&watch->log, event);
+    return watch->shown ? watch->shown->event(watch->shown->user, event) : APKG_CONTINUE;
+}
 static int apkg_main(int argc, char **argv) {
 #ifdef APKG_UNPACK
     /* Channel archives may be rebuilt from authors' ZIP and LHA archives. */
@@ -467,7 +523,7 @@ static int apkg_main(int argc, char **argv) {
             "current", "idle", "applied", "recovered"};
         int stage = !strcmp(argv[1], "system-stage");
         apkg_system_outcome outcome = APKG_SYSTEM_UNAVAILABLE;
-        boot_progress shown = {APKG_PHASE_CHECK, 0, 0};
+        boot_shown shown = {APKG_PHASE_CHECK, 0, 0};
         apkg_observer observer = {boot_progress_event, &shown, NULL};
         int progress = !stage && argc > 2 && !strcmp(argv[argc - 1], "--progress");
         if (progress)
@@ -508,8 +564,11 @@ static int apkg_main(int argc, char **argv) {
             return APKG_INVALID;
         }
         apkg_system_request q = {APKG_CONTRACT_VERSION, sizeof q, argv[2],
-                                  argv[3], argv[4], argv[5],
-                                  progress ? &observer : NULL};
+                                  argv[3], argv[4], argv[5], NULL};
+        boot_watch watch = {{.phase = -1}, progress ? &observer : NULL};
+        apkg_observer watcher = {boot_event, &watch, NULL};
+        if (!stage)
+            q.observer = &watcher;
         if (stage)
             code = apkg_client_system_stage(&q, argv[6], &outcome, &e);
         else if (ak_read(argv[7], &policy, &size, AK_MAX))
