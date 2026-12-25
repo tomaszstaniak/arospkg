@@ -439,9 +439,10 @@ class Staging(unittest.TestCase):
         self.updated()
         self.publish('3.0')
         self.ok(self.stage(), 'staged')
-        quiet = self.boot()
-        self.ok(quiet, 'applied')
-        self.assertEqual(quiet.stderr, '')
+        # Without it only the system log is written (stderr on this host).
+        plain = self.boot()
+        self.ok(plain, 'applied')
+        self.assertTrue(all(line.startswith('[update] ') for line in plain.stderr.splitlines()), plain.stderr)
 
 if __name__ == '__main__':
     unittest.main()
