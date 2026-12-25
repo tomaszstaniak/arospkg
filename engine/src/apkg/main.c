@@ -339,8 +339,10 @@ static int script_window(const char *title, const char *script, const char *argu
     snprintf(command, sizeof command, "Execute \"%s\"%s%s%s", script, *argument ? " \"" : "", argument,
              *argument ? "\"" : "");
     if (commands) {
+        /* DOS opens the window's output and error itself: one handle for
+         * input and output is not allowed, and the script would stand still. */
         struct TagItem in_window[] = {{SYS_ScriptInput, (IPTR)commands}, {SYS_Input, (IPTR)window},
-                                      {SYS_Output, (IPTR)window}, {SYS_Error, (IPTR)window},
+                                      {SYS_Output, (IPTR)BNULL}, {SYS_Error, (IPTR)BNULL},
                                       {SYS_UserShell, TRUE}, {TAG_DONE, 0}};
         struct TagItem here[] = {{SYS_ScriptInput, (IPTR)commands}, {SYS_UserShell, TRUE}, {TAG_DONE, 0}};
         rc = SystemTagList((CONST_STRPTR)command, window ? in_window : here); /* closes commands */
