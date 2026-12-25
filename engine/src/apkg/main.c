@@ -230,6 +230,7 @@ void apkg_classic_drawer_help(FILE *out) {
             "  prune ROOT [--all]\n"
             "  root-export ROOT HOME STATE\n"
             "  flush PATH\n"
+            "  script-window TITLE SCRIPT [ARGUMENT]\n"
             "\n"
             "Software sources:\n"
             "  source-list ROOT [--json]\n"
@@ -321,6 +322,33 @@ void apkg_classic_drawer_help(FILE *out) {
 }
 #ifdef APKG_UNPACK
 int ak_unpack_author_archive(const char *, const char *, char[160]);
+#endif
+#ifdef __AROS__
+#include <dos/dostags.h>
+#include <utility/tagitem.h>
+/* A shell that already has a console keeps it, and a window that does not
+ * open is no reason not to run the script. */
+static int script_window(const char *title, const char *script, const char *argument) {
+    char name[120], command[1000];
+    BPTR window = BNULL, commands = Open((CONST_STRPTR)"NIL:", MODE_OLDFILE);
+    LONG rc = -1;
+    if (!isatty(STDOUT_FILENO)) {
+        snprintf(name, sizeof name, "CON:40/40/620/150/%s", title);
+        window = Open((CONST_STRPTR)name, MODE_NEWFILE);
+    }
+    snprintf(command, sizeof command, "Execute \"%s\"%s%s%s", script, *argument ? " \"" : "", argument,
+             *argument ? "\"" : "");
+    if (commands) {
+        struct TagItem in_window[] = {{SYS_ScriptInput, (IPTR)commands}, {SYS_Input, (IPTR)window},
+                                      {SYS_Output, (IPTR)window}, {SYS_Error, (IPTR)window},
+                                      {SYS_UserShell, TRUE}, {TAG_DONE, 0}};
+        struct TagItem here[] = {{SYS_ScriptInput, (IPTR)commands}, {SYS_UserShell, TRUE}, {TAG_DONE, 0}};
+        rc = SystemTagList((CONST_STRPTR)command, window ? in_window : here); /* closes commands */
+    }
+    if (window)
+        Close(window);
+    return rc < 0 ? APKG_IO : (int)rc;
+}
 #endif
 static int apkg_main(int argc, char **argv) {
 #ifdef APKG_UNPACK
@@ -738,6 +766,22 @@ static int apkg_main(int argc, char **argv) {
             printf(json ? "%s\n" : "%s", list);
         apkg_client_text_free(list);
         goto done;
+    }
+    if (!strcmp(argv[1], "script-window")) {
+        /* For installers: runs an AmigaDOS script in a window of its own, so
+         * that what it says and --progress can be seen although the installer
+         * gave no console. Returns the script's code. */
+        const char *title = argc > 2 ? argv[2] : "", *script = argc > 3 ? argv[3] : "",
+                   *argument = argc > 4 ? argv[4] : "";
+        if (argc < 4 || argc > 5 || !*title || !*script || strlen(title) > 60 || strpbrk(title, "/\"\n") ||
+            strpbrk(script, "\"*\n") || strpbrk(argument, "\"*\n") || strlen(script) + strlen(argument) > 900)
+            return APKG_INVALID;
+#ifdef __AROS__
+        return script_window(title, script, argument);
+#else
+        fputs("apkg: script-window is for AROS\n", stderr);
+        return APKG_UNSUPPORTED;
+#endif
     }
     if (!strcmp(argv[1], "root-data")) {
         /* root-data ROOT: the drawer where apkg keeps this root's journal,

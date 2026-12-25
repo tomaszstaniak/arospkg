@@ -16,6 +16,11 @@ class Flush(unittest.TestCase):
             self.assertEqual(cli('flush', d + '/absent').returncode, IO)
             self.assertNotEqual(cli('flush').returncode, 0)
 
+    def test_script_window_is_for_aros_and_checks_its_words(self):
+        self.assertEqual(cli('script-window', 'Title', 'SYS:script', 'DH0:').returncode, 2)
+        for words in (('Title',), ('a/b', 'x'), ('', 'x'), ('T', 'a"b'), ('T', 'x', 'y', 'z')):
+            self.assertEqual(cli('script-window', *words).returncode, 1, words)
+
 
 if __name__ == '__main__':
     unittest.main()
