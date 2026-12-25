@@ -79,6 +79,9 @@ class FullVolume(unittest.TestCase):
             r = confirmed('source-install', root, 'first')
             self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertEqual(sorted(p.stat().st_size // MIB for p in volume.rglob('*.pkg')), [1, 2])
+        # HFS+ keeps times in whole seconds, and both may have come in one.
+        older = min(volume.rglob('*.pkg'), key=lambda p: p.stat().st_size)
+        os.utime(older, (older.stat().st_mtime - 60,) * 2)
         return s, volume, root
 
     def test_kept_downloads_give_way_to_an_installation(self):
