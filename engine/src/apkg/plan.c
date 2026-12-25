@@ -21,18 +21,22 @@ apkg_status ak_make_plan(apkg_ctx *c, const apkg_snapshot *s,
                          const char *package, const char *name,
                          apkg_plan **out, apkg_error **e) {
     apkg_plan *p = calloc(1, sizeof *p);
-    char before[65], *root_hex;
+    char before[65], recorded[AK_PATH], *root_hex;
     size_t cap, n;
     int r;
     if (!p)
         return APKG_NOMEM;
-    cap = strlen(root_state) + strlen(c->root) * 2 + 2048;
+    if (ak_recorded_path(c->root, recorded)) {
+        free(p);
+        return ak_fail(e, APKG_IO, "cannot read this drawer's path", c->root);
+    }
+    cap = strlen(root_state) + strlen(recorded) * 2 + 2048;
     if (cap > ak_object_limit(c)) {
         free(p);
         return ak_limit_fail(c, e, "the plan's new root state", c->root);
     }
     p->raw = malloc(cap);
-    root_hex = malloc(strlen(c->root) * 2 + 1);
+    root_hex = malloc(strlen(recorded) * 2 + 1);
     p->root_record = ak_copy(root_state, strlen(root_state));
     p->name = ak_copy(name, strlen(name));
     if (!p->raw || !root_hex || !p->root_record || !p->name) {
@@ -40,7 +44,7 @@ apkg_status ak_make_plan(apkg_ctx *c, const apkg_snapshot *s,
         apkg_plan_free(p);
         return APKG_NOMEM;
     }
-    ak_tohex((const unsigned char *)c->root, strlen(c->root), root_hex);
+    ak_tohex((const unsigned char *)recorded, strlen(recorded), root_hex);
     ak_tohex(s->view.snapshot_digest.bytes, 32, before);
     p->absent = s->view.state == APKG_ROOT_ABSENT;
     p->view.kind = p->absent ? APKG_PLAN_INITIALIZE : APKG_PLAN_INSTALL;

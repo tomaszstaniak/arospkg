@@ -400,7 +400,7 @@ int pkg_fs_fullpath(const char *path, char *out, size_t ol)
 }
 #endif
 
-int pkg_fs_canonical_dir(const char *path, char *out, size_t len)
+static int resolved_dir(const char *path, char *out, size_t len, int by_volume)
 {
     if (!path || !out || !len) { errno = EINVAL; return -1; }
     out[0] = 0;
@@ -414,7 +414,8 @@ int pkg_fs_canonical_dir(const char *path, char *out, size_t len)
         if (!fib) { UnLock(lock); errno = ENOMEM; return -1; }
         if (!Examine(lock, fib)) errno = EIO;
         else if (fib->fib_DirEntryType <= 0) errno = ENOTDIR;
-        else if (!name_from_lock(lock, out, len))
+        else if (!(by_volume ? name_from_lock(lock, out, len)
+                             : device_path_from_lock(lock, out, len)))
             errno = ENAMETOOLONG;
         else rc = 0;
         FreeDosObject(DOS_FIB, fib);
@@ -423,6 +424,7 @@ int pkg_fs_canonical_dir(const char *path, char *out, size_t len)
         return rc;
     }
 #else
+    (void)by_volume;
     {
         char *resolved = realpath(path, NULL);
         struct stat st;
@@ -434,6 +436,45 @@ int pkg_fs_canonical_dir(const char *path, char *out, size_t len)
         free(resolved);
         return 0;
     }
+#endif
+}
+
+int pkg_fs_canonical_dir(const char *path, char *out, size_t len)
+{
+    return resolved_dir(path, out, len, 0);
+}
+
+int pkg_fs_named_dir(const char *path, char *out, size_t len)
+{
+    return resolved_dir(path, out, len, 1);
+}
+
+int pkg_fs_volume_path(const char *path, char *out, size_t len)
+{
+#ifdef __AROS__
+    BPTR lock = Lock((CONST_STRPTR)path, SHARED_LOCK);
+    int ok;
+    if (lock == BNULL) { errno = ENOENT; return -1; }
+    ok = len <= 0x7fffffffUL && NameFromLock(lock, (STRPTR)out, (LONG)len);
+    UnLock(lock);
+    if (!ok) { errno = ENAMETOOLONG; return -1; }
+    return 0;
+#else
+    size_t n = strlen(path);
+    if (n >= len) { errno = ENAMETOOLONG; return -1; }
+    memcpy(out, path, n + 1);
+    return 0;
+#endif
+}
+
+int pkg_fs_volumes_named(const char *path, char *devices, size_t len)
+{
+#ifdef __AROS__
+    return lockname_volumes(path, devices, len);
+#else
+    (void)path;
+    if (len) devices[0] = 0;
+    return 0;
 #endif
 }
 
@@ -1103,7 +1144,10 @@ void *pkg_fs_lock_root(const char *root, int *busy)
     char full[512], name[540];
     struct SignalSemaphore *sem;
     *busy = 0;
-    if (!pkg_fs_fullpath(root, full, sizeof full))
+    /* By the volume's name whatever else is mounted: every version of apkg
+     * and pkg on this machine has to come to the same name. Two disks of one
+     * name share it, and one of them waits. */
+    if (pkg_fs_volume_path(root, full, sizeof full))
         return NULL;
     snprintf(name, sizeof name, "pkg %s", full);
     Forbid();
