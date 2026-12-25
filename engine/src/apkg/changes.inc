@@ -133,7 +133,7 @@ static int changes_validate(apkg_ctx *c, const ak_json *plan, int *array) {
     static const char *const fields[] = {"action", "anchor_dev", "anchor_ino",
                                          "before", "changes",    "generation",
                                          "kind",   "new_state",  "root_path"};
-    char legacy[AK_PATH];
+    char legacy[AK_PATH], recorded[AK_PATH];
     if (ak_legacy_db(c->root) != 0 ||
         ak_path(legacy, c->root, ".pkg") || ak_exists(legacy) != 0)
         return -1;
@@ -150,7 +150,9 @@ static int changes_validate(apkg_ctx *c, const ak_json *plan, int *array) {
         ino != (uint64_t)c->binding.st_ino ||
         !ak_physical(c->anchor, &c->binding))
         return -1;
-    ak_tohex((unsigned char *)c->root, strlen(c->root), expected);
+    if (ak_recorded_path(c->root, recorded))
+        return -1;
+    ak_tohex((unsigned char *)recorded, strlen(recorded), expected);
     if (ak_string(plan, ak_member(plan, b, "root_path"), hex, sizeof hex) ||
         strcmp(hex, expected))
         return -1;

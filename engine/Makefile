@@ -448,6 +448,11 @@ test-apkg-aside: test-apkg
 test-apkg-fat: test-apkg
 	APKG_TEST_NO_OBJECT_NUMBERS=1 python3 -m unittest discover -s tests/apkg
 
+# The same suite with volume names that differ from the device's, as on AROS.
+.PHONY: test-apkg-volumes
+test-apkg-volumes: test-apkg
+	APKG_TEST_VOLUME_NAMES=1 python3 -m unittest discover -s tests/apkg
+
 build/test_pm_dispatch: tests/apkg/test_pm_dispatch.c components/arospkg/src/pkgmanager/worker.c include/pkg_fs.h components/arospkg/src/pkgmanager/job.h components/arospkg/src/pkgmanager/common_catalogue.h components/arospkg/src/pkgmanager/rexxcmd.h include/apkg.h include/apkg_client.h $(wildcard tests/pm_stubs/proto/*.h tests/pm_stubs/exec/*.h tests/pm_stubs/dos/*.h)
 	@mkdir -p build
 	$(CC) -std=c99 -Wall -Wextra -Werror -Wno-format-truncation -O1 -DAPKG_FUSION -pthread -Iinclude -Itests/pm_stubs tests/apkg/test_pm_dispatch.c -o $@
