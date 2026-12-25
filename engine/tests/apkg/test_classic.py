@@ -87,6 +87,33 @@ class Classic(test_takeover.Takeover):
         self.run_('list', '--nonsense', code=5)
         self.assertEqual(sorted(x.split()[0] for x in self.run_('list').splitlines()), ['same'])
 
+    def test_remove_does_not_read_the_catalogue(self):
+        # A removal needs the installed records only. Reading and checking the
+        # whole catalogue took longer than the removal itself on AROS.
+        with test_takeover.serve(self.repo) as (url, _):
+            self.ok(cli('source-add', self.root, 'main', f'{url}/{TARGET_V11}', CHANNEL, '--yes'))
+            self.run_('update')
+        kept = list(self.root.parent.rglob('.apkg/**/sources/*.idx'))
+        self.assertTrue(kept)
+        def read():
+            """Whether the commands since mark() read the catalogue: a file
+            read after its time of access was set back has a new one."""
+            return any(p.stat().st_atime > 1 for p in kept)
+
+        def mark():
+            for p in kept:
+                os.utime(p, (1, p.stat().st_mtime))
+        mark()
+        self.run_('search', 'newer')
+        if not read():
+            self.skipTest('this volume keeps no times of access')
+        mark()
+        out = self.run_('remove', 'local')
+        self.assertIn('Removing local 02-2024', out)
+        self.assertIn('Removed local 02-2024', out)
+        self.assertFalse(read())
+        self.assertEqual(sorted(x.split()[0] for x in self.run_('list').splitlines()), ['newer', 'same'])
+
     def test_all_with_a_name_is_refused_and_changes_nothing(self):
         # "remove same --all" once removed every package that had an update.
         self.ok(cli('source-add', self.root, 'main', self.s.main, CHANNEL, '--yes'))
