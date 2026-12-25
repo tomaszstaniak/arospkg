@@ -21,8 +21,11 @@ if [ "${APKG_FUSION:-0}" = 1 ]; then
     done
     FUSION_FLAGS="-DAPKG_FUSION -DPKG_FS_LOCAL_ONLY"
     # Without a system getentropy(), the common engine takes its randomness
-    # from the same jitterentropy collector as TLS.
-    [ "$ENTROPY" = jent ] && FUSION_FLAGS="$FUSION_FLAGS -DPKG_ENTROPY_JENT"
+    # from a generator seeded by the same jitterentropy collector as TLS.
+    if [ "$ENTROPY" = jent ]; then
+        FUSION_FLAGS="$FUSION_FLAGS -DPKG_ENTROPY_JENT"
+        set -- "$@" "$HERE/tls/random_drbg.c"
+    fi
     set -- "$@" "-I$FUSION_ROOT/include" "-I$FUSION_ROOT/src/apkg"
 fi
 

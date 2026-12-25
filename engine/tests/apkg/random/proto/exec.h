@@ -1,0 +1,5 @@
+#define Forbid() ((void)0)
+#define Permit() ((void)0)
+#define InitSemaphore(s) ((s)->held = 0)
+#define ObtainSemaphore(s) do { assert(!(s)->held); (s)->held = 1; } while (0)
+#define ReleaseSemaphore(s) do { assert((s)->held); (s)->held = 0; } while (0)

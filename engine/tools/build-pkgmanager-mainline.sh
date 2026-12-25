@@ -61,7 +61,7 @@ if [ "${AROS_ABI:-v1}" = v11 ]; then
     done
     rm -f "$out/libjent.a"; "$ar" rcs "$out/libjent.a" "$out"/jent/*.o
     entropy=components/arospkg/src/tls/entropy_jent.c
-    jent="-DPKG_ENTROPY_JENT -Icomponents/arospkg/src/tls/jent-aros -I$je $entropy $out/libjent.a"
+    jent="-DPKG_ENTROPY_JENT -Icomponents/arospkg/src/tls/jent-aros -I$je $entropy components/arospkg/src/tls/random_drbg.c $out/libjent.a"
 fi
 
 # The inherited client's Mbed TLS (components/arospkg/third_party/mbedtls)
