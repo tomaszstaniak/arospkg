@@ -173,6 +173,12 @@ apkg_status ak_http_get_open(const char *, uint64_t, int, ak_import_progress *);
 /* Why the last transfer failed, in the words of the client: "cannot connect
  * to example.org:443". Empty when it is not known. */
 const char *ak_http_why(void);
+/* apkg_channel_open_http as a step of an operation: "current" read a moment
+ * ago, with nothing downloaded since, is not asked for again. */
+apkg_status ak_channel_open_http(apkg_ctx *, apkg_text endpoint, const apkg_id *, uint64_t floor,
+                                 const apkg_observer *, apkg_channel **, apkg_error **);
+/* How many transfers this process began. */
+unsigned ak_http_transfers(void);
 /* One snapshot document (channel.json or its signature) of an HTTP channel.
  * One operation asks for the same snapshot at every step, and a snapshot never
  * changes: its name is its digest. Those read and verified in this operation
@@ -450,10 +456,13 @@ apkg_status ak_objects_restore(apkg_ctx *, const ak_json *, int descriptor,
 /* The archive `sha` of size `size` written to `output` from the author's
  * archive the channel at `endpoint` names in upstream/<sha>/ (upstream.c).
  * APKG_NOT_FOUND, with no error, when the channel names none. The caller
- * checks the result against the signed entry. */
+ * checks the result against the signed entry. descriptor and signature: the
+ * entry's own, which the archive begins with, or NULL to ask the channel. */
 apkg_status ak_upstream_fetch(apkg_ctx *, const char *endpoint, int remote,
                               const char *directory, const char *sha,
-                              uint64_t size, int output, ak_import_progress *,
+                              uint64_t size, int output,
+                              const char *descriptor, const char *signature,
+                              ak_import_progress *,
                               const apkg_observer *, apkg_error **);
 apkg_status ak_pending_restore(apkg_ctx *, const char *endpoint,
                                const apkg_observer *, apkg_error **);

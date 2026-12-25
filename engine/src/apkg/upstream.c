@@ -241,6 +241,7 @@ static int digest_text(const char *s) {
 apkg_status ak_upstream_fetch(apkg_ctx *ctx, const char *endpoint, int remote,
                               const char *directory, const char *sha,
                               uint64_t size, int output,
+                              const char *known, const char *known_signature,
                               ak_import_progress *progress,
                               const apkg_observer *observer, apkg_error **e) {
     unsigned char *document = NULL, *descriptor = NULL, *signature = NULL,
@@ -331,9 +332,18 @@ apkg_status ak_upstream_fetch(apkg_ctx *ctx, const char *endpoint, int remote,
         why = "this program cannot read the author's ZIP or LHA archive";
         goto done;
     }
-    code = part_read(endpoint, remote, sha, "descriptor.json", ctx->object_max,
-                     &descriptor, &descriptor_size);
-    if (!code)
+    if (known && known_signature) {
+        /* The signed channel has both already. Whatever they are, the
+         * archive written from them has to have the signed digest. */
+        descriptor_size = strlen(known);
+        signature_size = strlen(known_signature);
+        descriptor = (unsigned char *)ak_copy(known, descriptor_size);
+        signature = (unsigned char *)ak_copy(known_signature, signature_size);
+        code = descriptor && signature ? APKG_OK : APKG_NOMEM;
+    } else
+        code = part_read(endpoint, remote, sha, "descriptor.json", ctx->object_max,
+                         &descriptor, &descriptor_size);
+    if (!code && !signature)
         code = part_read(endpoint, remote, sha, "signature.json",
                          ctx->object_max, &signature, &signature_size);
     if (code) {

@@ -126,12 +126,15 @@ static void ak_transfer_path(char out[AK_PATH]) {
 #endif
 static char ak_why[240];
 const char *ak_http_why(void) { return ak_why; }
+static unsigned transfers;
+unsigned ak_http_transfers(void) { return transfers; }
 /* typed: a URL a person typed (apkg fetch), with no fixed duration; only a
  * stalled transfer ends. Channel reads keep their strict URL and time bound. */
 static apkg_status http_get(const char *url, uint64_t maximum, int output,
                             unsigned char **bytes, size_t *size,
                             ak_import_progress *progress, int typed) {
     ak_why[0] = 0;
+    transfers++;
 #ifdef AK_HTTP_CLIENT
     /* The inherited client bounds connection and idle time itself. */
     char path[AK_PATH];

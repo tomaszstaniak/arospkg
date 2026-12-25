@@ -840,6 +840,7 @@ static intptr_t run_curl(const char *const *argv)
 
 /* curl.exe ships with Windows 10 and later: http and https both go through
  * it, with no shell in between. */
+struct pkg_net_condition *pkg_net_condition; /* not asked here: always downloads */
 int pkg_net_get(const char *url, const char *dest, char *err, size_t errlen)
 {
     size_t dl = strlen(dest);

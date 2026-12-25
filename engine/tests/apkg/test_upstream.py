@@ -143,6 +143,12 @@ class UpstreamArchives(unittest.TestCase):
                 for leaf in ('channel.json', 'channel.signature.json'):
                     self.assertEqual(sum(r.endswith('/' + leaf) for r in server.requests), 1, server.requests)
                 self.assertIn(f'/channel/upstream/{sha1}/upstream.json', server.requests)
+                # What the signed channel already told is not asked for again,
+                # and the archive it leaves out is not asked for at all.
+                self.assertFalse([r for r in server.requests if '/archives/' in r or
+                                  r.endswith(('/descriptor.json', '/signature.json'))], server.requests)
+                # Two processes; "current" again after every download.
+                self.assertLessEqual(server.requests.count('/channel/current'), 7, server.requests)
                 self.assertEqual((store(root) / (sha1 + '.pkg')).stat().st_size,
                                  int(json.loads((up1 / 'upstream.json').read_text())['archive']['size']))
                 self.assert_clean(root)
@@ -191,6 +197,18 @@ class UpstreamArchives(unittest.TestCase):
                 self.assertNotEqual(gone.returncode, 0)
                 self.assertIn('no longer at its address', gone.stdout + gone.stderr)
                 self.assertEqual((root / '.apkg/state').read_bytes(), settled)
+
+                # Gone, but the channel has the archive itself: that one is used.
+                held = self.endpoint / 'archives' / (sha3 + '.pkg'); held.write_bytes((d / 'app-3.0/package.pkg').read_bytes())
+                fallback = d / 'fallback'
+                self.assertEqual(cli('init', fallback, TARGET, policy, '--yes').returncode, 0)
+                _, added = confirmed('source-add', fallback, 'main', url + '/channel', CHANNEL)
+                self.assertEqual(added.returncode, 0, added.stderr)
+                _, installed = confirmed('source-install', fallback, 'app')
+                self.assertEqual(installed.returncode, 0, installed.stdout + installed.stderr)
+                self.assertEqual((fallback / 'app' / 'App' / 'program').read_bytes(), b'version three')
+                self.assert_clean(fallback)
+                held.unlink()
 
                 # The original ZIP back: 3.0 installs.
                 author.write_bytes(original)

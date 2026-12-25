@@ -684,7 +684,38 @@ static void kept_free(unsigned i) {
     free(kept[i].bytes[1]);
     memset(&kept[i], 0, sizeof kept[i]);
 }
+/* What "current" of a remote channel says. One step of an operation ends and
+ * the next begins by asking; with no transfer in between and within five
+ * seconds that is the same question, and it is sent once. After anything was
+ * downloaded it is asked again, so a channel that moved on is still seen. */
+static struct {
+    char endpoint[AK_PATH], text[66];
+    long long at;
+    unsigned transfers;
+} asked;
+static apkg_status current_get(const char *base, unsigned char **bytes, size_t *size, ak_import_progress *progress) {
+    char url[AK_PATH];
+    long long now = pkg_fs_now_ms();
+    if (asked.endpoint[0] && !strcmp(asked.endpoint, base) && asked.transfers == ak_http_transfers() &&
+        now >= asked.at && now - asked.at < 5000) {
+        *bytes = (unsigned char *)ak_copy(asked.text, 65);
+        *size = 65;
+        return *bytes ? APKG_OK : APKG_NOMEM;
+    }
+    apkg_status code = ak_http_path(base, "current", url);
+    asked.endpoint[0] = 0;
+    if (!code)
+        code = ak_http_get(url, 65, -1, bytes, size, progress);
+    if (!code && *size == 65) {
+        strcpy(asked.endpoint, base);
+        memcpy(asked.text, *bytes, 65);
+        asked.at = pkg_fs_now_ms();
+        asked.transfers = ak_http_transfers();
+    }
+    return code;
+}
 void ak_snapshots_forget(void) {
+    asked.endpoint[0] = 0;
     for (unsigned i = 0; i < SNAPSHOTS_KEPT; i++)
         kept_free(i);
 }
@@ -755,7 +786,6 @@ static apkg_status source_current(const apkg_channel *channel,
     char current[65], expected[65];
     apkg_status code;
     if (channel->remote) {
-        char url[AK_PATH];
         unsigned char *bytes = NULL;
         size_t size = 0;
         ak_import_progress progress = {0};
@@ -764,9 +794,7 @@ static apkg_status source_current(const apkg_channel *channel,
         progress.total = 65;
         if (observer && pkg_fs_random(progress.operation_id.bytes, 16))
             return APKG_IO;
-        code = ak_http_path(channel->endpoint, "current", url);
-        if (!code)
-            code = ak_http_get(url, 65, -1, &bytes, &size, &progress);
+        code = current_get(channel->endpoint, &bytes, &size, &progress);
         if (!code) {
             unsigned char digest[32];
             if (size != 65 || bytes[64] != '\n')
@@ -798,11 +826,19 @@ apkg_status ak_channel_source(const apkg_channel *channel,
     *remote = channel->remote;
     return APKG_OK;
 }
+/* A caller of the library that opens a channel asks what it has now. */
 apkg_status apkg_channel_open_http(apkg_ctx *ctx, apkg_text endpoint,
                                    const apkg_id *identity, uint64_t floor,
                                    const apkg_observer *observer,
                                    apkg_channel **out, apkg_error **error) {
-    char base[AK_PATH], url[AK_PATH], digest[65], actual[65];
+    asked.endpoint[0] = 0;
+    return ak_channel_open_http(ctx, endpoint, identity, floor, observer, out, error);
+}
+apkg_status ak_channel_open_http(apkg_ctx *ctx, apkg_text endpoint,
+                                 const apkg_id *identity, uint64_t floor,
+                                 const apkg_observer *observer,
+                                 apkg_channel **out, apkg_error **error) {
+    char base[AK_PATH], digest[65], actual[65];
     unsigned char *reference = NULL, *document = NULL, *signature = NULL;
     size_t rn = 0, dn = 0, sn = 0;
     apkg_channel *channel = NULL;
@@ -826,10 +862,7 @@ apkg_status apkg_channel_open_http(apkg_ctx *ctx, apkg_text endpoint,
     progress.total = (uint64_t)ctx->object_max + 16384 + 130;
     if (observer && pkg_fs_random(progress.operation_id.bytes, 16))
         return APKG_IO;
-    code = ak_http_path(base, "current", url);
-    if (code)
-        goto done;
-    code = ak_http_get(url, 65, -1, &reference, &rn, &progress);
+    code = current_get(base, &reference, &rn, &progress);
     if (code)
         goto done;
     unsigned char hash[32];
@@ -868,10 +901,7 @@ apkg_status apkg_channel_open_http(apkg_ctx *ctx, apkg_text endpoint,
     channel->remote = 1;
     free(reference);
     reference = NULL;
-    code = ak_http_path(base, "current", url);
-    if (code)
-        goto done;
-    code = ak_http_get(url, 65, -1, &reference, &rn, &progress);
+    code = current_get(base, &reference, &rn, &progress);
     if (code)
         goto done;
     if (rn != 65 || reference[64] != '\n' || memcmp(reference, digest, 64)) {

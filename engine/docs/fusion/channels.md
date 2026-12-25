@@ -609,6 +609,11 @@ file in a directory channel), `apkg_channel_fetch`, the restore of missing
 objects and the system mirror read `upstream/ARCHIVE-SHA256/` of the same
 endpoint:
 
+(For an application in an HTTP channel `apkg_channel_fetch` asks for
+`upstream.json` first and for `archives/` when there is none or the author's
+archive cannot be used. It takes the descriptor and signature from the signed
+channel document instead of asking for the two files below.)
+
 ```text
 CHANNEL/upstream/ARCHIVE-SHA256/upstream.json
 CHANNEL/upstream/ARCHIVE-SHA256/descriptor.json

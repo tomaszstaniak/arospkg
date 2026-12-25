@@ -472,7 +472,7 @@ apkg_status apkg_client_channel_mirror(const apkg_client_mirror *m,
          * checked below like a fetched one. */
         if (code == APKG_NOT_FOUND)
             code = ak_upstream_fetch(c, m->endpoint, ak_http_url(m->endpoint),
-                                     archives, sha, best->archive_bytes, fd,
+                                     archives, sha, best->archive_bytes, fd, NULL, NULL,
                                      &progress, m->observer, e);
         if (!code && fsync(fd))
             code = APKG_IO;

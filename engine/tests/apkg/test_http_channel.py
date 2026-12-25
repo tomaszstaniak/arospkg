@@ -122,6 +122,31 @@ class HttpChannels(unittest.TestCase):
     # Not there at either: said once the address was asked too.
     lib.apkg_channel_free(ch);(endpoint/'current').unlink();del server.requests[:]
     self.assertEqual(http_open(c,url)[0],5);self.assertEqual(server.requests,['/elsewhere/current','/current']);lib.apkg_close(c)
+ @unittest.skipUnless('client' in os.environ.get('APKG_TEST_LIBRARY',''),'the inherited client only')
+ def test_what_the_server_still_has_is_not_downloaded_again(self):
+  class Condition(C.Structure):_fields_=[('known',C.c_char*200),('now',C.c_char*200),('same',C.c_int)]
+  body=b'{"packages": []}'*2000;tag='"one"';seen=[]
+  class Handler(http.server.BaseHTTPRequestHandler):
+   protocol_version='HTTP/1.1'
+   def log_message(self,*args):pass
+   def do_GET(self):
+    seen.append(self.headers.get('If-None-Match'));same=seen[-1]==tag;self.send_response(304 if same else 200);self.send_header('ETag',tag)
+    if not same:self.send_header('Content-Length',str(len(body)))
+    self.end_headers();self.wfile.write(b'' if same else body)
+  server=http.server.ThreadingHTTPServer(('127.0.0.1',0),Handler);threading.Thread(target=server.serve_forever,kwargs=dict(poll_interval=0.02),daemon=True).start()
+  current=C.POINTER(Condition).in_dll(lib,'pkg_net_condition')
+  def get(known,path):
+   condition=Condition(known=known);why=C.create_string_buffer(200);current.contents=condition
+   try:return lib.pkg_net_get(f'http://127.0.0.1:{server.server_port}/list'.encode(),str(path).encode(),why,C.c_size_t(200)),condition
+   finally:C.c_void_p.in_dll(lib,'pkg_net_condition').value=None
+  try:
+   with tempfile.TemporaryDirectory() as d:
+    out=Path(d)/'list'
+    code,c=get(b'',out);self.assertEqual((code,c.now,c.same),(0,tag.encode(),0));self.assertEqual(out.read_bytes(),body);out.unlink()
+    code,c=get(tag.encode(),out);self.assertEqual((code,c.now,c.same),(2,b'',1));self.assertFalse(out.exists())
+    tag='"two"' # another list now; the kept connection was left in order
+    code,c=get(b'"one"',out);self.assertEqual((code,c.now,c.same),(0,b'"two"',0));self.assertEqual(out.read_bytes(),body);self.assertEqual(seen,[None,'"one"','"one"'])
+  finally:server.shutdown();server.server_close()
  def test_actual_cli_opens_and_prepares_http_without_managed_commit(self):
   with tempfile.TemporaryDirectory() as d:
    d=Path(d);package,endpoint,published=fixture(d);root=d/'root';before=state(root,policy=seed())

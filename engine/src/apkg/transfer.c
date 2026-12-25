@@ -167,6 +167,57 @@ apkg_status apkg_channel_fetch(apkg_ctx *ctx, const apkg_channel *channel,
                                apkg_package **out, apkg_error **error) {
     return ak_channel_fetch(ctx, channel, index, 0, observer, out, error);
 }
+/* The entry's archive, written to fd: as the channel has it, or again from the
+ * author's own archive when the channel says where that is. The caller checks
+ * the bytes. Asking for an archive that is not there costs a request, and one
+ * more at the channel's own address. Shared channels leave out the archives
+ * of applications, so there the author's comes first. */
+static apkg_status archive_write(apkg_ctx *ctx, const apkg_package *selected, const char *endpoint, int remote,
+                                 const char *directory, const char *sha, const apkg_channel_entry_view *row, int fd,
+                                 ak_import_progress *progress, const apkg_observer *observer, apkg_error **error) {
+    const ak_json *j = &selected->json;
+    int author_first = remote && !ak_equal(j, ak_member(j, ak_member(j, 0, "body"), "kind"), "system");
+    apkg_status code = APKG_NOT_FOUND, refused = APKG_NOT_FOUND;
+    char leaf[128], source[AK_PATH];
+    for (int step = 0; step < 2; step++) {
+        ak_import_progress before = *progress;
+        if (step && (lseek(fd, 0, SEEK_SET) < 0 || ftruncate(fd, 0)))
+            return APKG_IO;
+        if (step == !author_first)
+            code = ak_upstream_fetch(ctx, endpoint, remote, directory, sha, row->archive_bytes, fd, selected->raw,
+                                     selected->signature, progress, observer, error);
+        else {
+            snprintf(leaf, sizeof leaf, "archives/%s.pkg", sha);
+            if (remote) {
+                code = ak_http_path(endpoint, leaf, source);
+                if (!code)
+                    code = ak_http_get(source, row->archive_bytes, fd, NULL, NULL, progress);
+            } else
+                code = ak_path(source, endpoint, leaf) ? APKG_LIMIT
+                                                       : file_bytes(source, fd, row->archive_bytes,
+                                                                    row->archive_digest.bytes, progress, observer);
+        }
+        /* The author's archive may be gone or changed while the channel has
+         * its own copy; if not, the first refusal is the one to tell. */
+        if (!code || code == APKG_CANCELLED || code == APKG_IO || code == APKG_NOMEM ||
+            (!author_first && code != APKG_NOT_FOUND))
+            break;
+        if (!step) {
+            refused = code;
+            progress->completed = before.completed;
+            progress->total = before.total;
+        }
+    }
+    if (!code && error) {
+        apkg_error_free(*error);
+        *error = NULL;
+    }
+    if (code == APKG_NOT_FOUND && refused != APKG_NOT_FOUND)
+        code = refused;
+    if (code == APKG_NOT_FOUND && error && !*error)
+        ak_fail(error, code, "the channel offers neither this archive nor the author's archive it is built from", sha);
+    return code;
+}
 /* `planned` as in ak_package_import. */
 apkg_status ak_channel_fetch(apkg_ctx *ctx, const apkg_channel *channel,
                              uint64_t index, int planned,
@@ -175,8 +226,7 @@ apkg_status ak_channel_fetch(apkg_ctx *ctx, const apkg_channel *channel,
     const apkg_channel_entry_view *row = NULL;
     const char *endpoint = NULL;
     int remote = 0, fd = -1, published = 0;
-    char directory[AK_PATH] = "", archive[AK_PATH], temp[AK_PATH] = "", leaf[128],
-                                               source[AK_PATH], sha[65];
+    char directory[AK_PATH] = "", archive[AK_PATH], temp[AK_PATH] = "", leaf[128], sha[65];
     apkg_package *selected = NULL, *actual = NULL, *rechecked = NULL;
     apkg_status code;
     ak_import_progress progress = {0};
@@ -261,35 +311,7 @@ apkg_status ak_channel_fetch(apkg_ctx *ctx, const apkg_channel *channel,
             code = APKG_IO;
             goto done;
         }
-        snprintf(leaf, sizeof leaf, "archives/%s.pkg", sha);
-        if (remote) {
-            code = ak_http_path(endpoint, leaf, source);
-            if (!code)
-                code = ak_http_get(source, row->archive_bytes, fd, NULL, NULL,
-                                   &progress);
-        } else {
-            if (ak_path(source, endpoint, leaf))
-                code = APKG_LIMIT;
-            else
-                code =
-                    file_bytes(source, fd, row->archive_bytes,
-                               row->archive_digest.bytes, &progress, observer);
-        }
-        /* A channel that leaves its archives out may say where the author's
-         * own archive is; the archive is then written again from it here,
-         * and checked below as a downloaded one is. */
-        if (code == APKG_NOT_FOUND) {
-            struct stat st;
-            if (!fstat(fd, &st) && st.st_size == 0)
-                code = ak_upstream_fetch(ctx, endpoint, remote, directory, sha,
-                                         row->archive_bytes, fd, &progress,
-                                         observer, error);
-            if (code == APKG_NOT_FOUND && error && !*error)
-                ak_fail(error, code,
-                        "the channel offers neither this archive nor the "
-                        "author's archive it is built from",
-                        sha);
-        }
+        code = archive_write(ctx, selected, endpoint, remote, directory, sha, row, fd, &progress, observer, error);
         if (code)
             goto done;
         if (ak_fault(1101) || fsync(fd)) {
@@ -625,7 +647,7 @@ apkg_status ak_objects_restore(apkg_ctx *ctx, const ak_json *j, int descriptor,
                 /* Or written again from the author's archive. */
                 if (code == APKG_NOT_FOUND)
                     code = ak_upstream_fetch(ctx, endpoint, !local, directory,
-                                             sha, size, fd, &progress,
+                                             sha, size, fd, NULL, NULL, &progress,
                                              observer, e);
                 if (fd >= 0 && (fsync(fd) | close(fd)) && !code)
                     code = APKG_IO;

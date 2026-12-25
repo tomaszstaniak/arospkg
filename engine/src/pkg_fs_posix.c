@@ -615,6 +615,7 @@ int pkg_fs_random_typed(void *buf, size_t len)
 }
 #endif
 
+struct pkg_net_condition *pkg_net_condition;
 #ifndef PKG_FS_LOCAL_ONLY
 void (*pkg_fs_on_transfer)(long long done, long long total);
 int (*pkg_net_on_body)(long long total);
@@ -2121,7 +2122,8 @@ static int net_connect(int s, const void *address, unsigned int length)
  * PKG_NO_KEEPALIVE=1 turns the reuse off and is what the test's negative
  * control uses. */
 
-#define NET_POOL 2                      /* the channel's host, and an upstream one */
+#define NET_POOL 4                      /* an address that sends on, the channel behind it, an author's
+                                         * site and the place it sends its downloads to */
 #define NET_BUF  16384
 
 struct netconn {
@@ -2493,7 +2495,9 @@ static int http_get_once(const char *url, int tls, int fd, char *location, size_
     if (c == NULL) return -1;
     t0 = pkg_fs_now_ms();
     rl = (size_t)snprintf(req, sizeof req, "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: " PKG_USER_AGENT
-                          "\r\nConnection: keep-alive\r\n\r\n", path, host);
+                          "\r\nConnection: keep-alive%s%s\r\n\r\n", path, host,
+                          pkg_net_condition && pkg_net_condition->known[0] ? "\r\nIf-None-Match: " : "",
+                          pkg_net_condition ? pkg_net_condition->known : "");
     if (net_write(c->sock, c->tls, req, rl) != (ssize_t)rl) {
         conn_drop(c);
         if (reused) return 4;
@@ -2552,6 +2556,16 @@ static int http_get_once(const char *url, int tls, int fd, char *location, size_
                 for (z = 0; v[z]; z++) v[z] = (char)tolower((unsigned char)v[z]);
                 if (strstr(v, "close") != NULL) close_wanted = 1;
             }
+            if (k > 5 && strncasecmp(line + 2, "ETag:", 5) == 0 && pkg_net_condition && code == 200) {
+                const char *v = line + 7;
+                size_t vl;
+                while (*v == ' ') v++;
+                vl = (size_t)(eol - v);
+                if (vl < sizeof pkg_net_condition->now) {
+                    memcpy(pkg_net_condition->now, v, vl);
+                    pkg_net_condition->now[vl] = '\0';
+                }
+            }
             if (k > 9 && strncasecmp(line + 2, "Location:", 9) == 0 && location) {
                 const char *v = line + 11;
                 while (*v == ' ') v++;
@@ -2589,6 +2603,7 @@ static int http_get_once(const char *url, int tls, int fd, char *location, size_
         return -1;
     }
     if (code == 404 || code == 410) return 1;
+    if (code == 304 && pkg_net_condition && pkg_net_condition->known[0]) { pkg_net_condition->same = 1; return 2; }
     if (code >= 300 && code < 400) return 3;
     if (code != 200) { snprintf(err, errlen, "%s answered HTTP %d for %s", host, code, path); return -1; }
     return 0;

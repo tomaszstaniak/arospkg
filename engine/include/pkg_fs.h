@@ -121,6 +121,17 @@ extern void (*pkg_fs_on_wait)(const char *host);
  * caller bounds a download, or stops one, without the client knowing why.
  * NULL, the default, keeps everything. */
 extern int (*pkg_net_on_body)(long long total);
+
+/* A download that is not needed when the server still has what was fetched
+ * before. `known` is the ETag of that answer, empty for none; `now` gets the
+ * one of a new answer. When the server says nothing changed, `same` is 1 and
+ * pkg_net_get answers 2 without a file. Only this program's own HTTP client
+ * asks (AROS); NULL, the default, downloads. */
+struct pkg_net_condition {
+    char known[200], now[200];
+    int same;
+};
+extern struct pkg_net_condition *pkg_net_condition;
 extern void (*pkg_fs_on_tick)(void);
 /* Wait for socket readiness while servicing the activity callback.
  * Used by the POSIX/AROS network transport, including TLS's socket layer. */
