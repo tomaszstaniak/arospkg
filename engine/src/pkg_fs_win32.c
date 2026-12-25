@@ -352,6 +352,26 @@ int pkg_fs_canonical_dir(const char *path, char *out, size_t len)
     return 0;
 }
 
+int pkg_fs_named_dir(const char *path, char *out, size_t len)
+{
+    return pkg_fs_canonical_dir(path, out, len);
+}
+
+int pkg_fs_volume_path(const char *path, char *out, size_t len)
+{
+    size_t n = strlen(path);
+    if (n >= len) { errno = ENAMETOOLONG; return -1; }
+    memcpy(out, path, n + 1);
+    return 0;
+}
+
+int pkg_fs_volumes_named(const char *path, char *devices, size_t len)
+{
+    (void)path;
+    if (len) devices[0] = 0;
+    return 0;
+}
+
 int pkg_fs_interactive(void)
 {
     return _isatty(_fileno(stdout));

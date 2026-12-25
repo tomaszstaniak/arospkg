@@ -856,7 +856,12 @@ static apkg_status recover_locked(apkg_ctx *c, apkg_result *result,
         }
         free(id);
     }
-    ak_tohex((unsigned char *)c->root, strlen(c->root), expected_root);
+    {
+        char recorded[AK_PATH];
+        if (ak_recorded_path(c->root, recorded))
+            goto done;
+        ak_tohex((unsigned char *)recorded, strlen(recorded), expected_root);
+    }
     if (ak_string(&plan, ak_member(&plan, body, "root_path"), root_hex,
                   sizeof root_hex) ||
         strcmp(root_hex, expected_root) ||

@@ -227,6 +227,9 @@ int ak_parent(const char *, char *);
 int ak_exists(const char *); /* -1 error, 0 absent, 1 present */
 int ak_resolve(const char *, char *, ak_identity *);
 int ak_physical(const char *, const ak_identity *);
+/* path as a journal or a plan names it: by its volume, which keeps its name
+ * when the device gets another. path may be missing, its drawer not. */
+int ak_recorded_path(const char *path, char out[AK_PATH]);
 int ak_same_snapshot(apkg_ctx *, const apkg_snapshot *);
 char *ak_slice(const ak_json *, int);
 apkg_status ak_tree_read(const char *, size_t, char **, ak_identity *);

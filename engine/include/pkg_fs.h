@@ -55,6 +55,18 @@ int  pkg_fs_fullpath(const char *path, char *out, size_t ol);
 /* Resolve an existing directory to its absolute physical path.
  * Symlinks/assigns are resolved. Returns 0, or -1 with errno set. */
 int  pkg_fs_canonical_dir(const char *path, char *out, size_t len);
+/* The same directory by the name of its volume on AROS, for a path that is
+ * kept: a device may be called otherwise after the next start. Elsewhere, and
+ * when that name leads to another disk, what pkg_fs_canonical_dir gives,
+ * which on AROS starts with the device: a disk connected later may have the
+ * same volume name, and DOS would take that one. */
+int  pkg_fs_named_dir(const char *path, char *out, size_t len);
+/* The path without the check that it leads back: the volume's name and the
+ * place on it, whatever else is mounted. For comparing records only. */
+int  pkg_fs_volume_path(const char *path, char *out, size_t len);
+/* How many mounted volumes the start of path could mean, with the names of
+ * their devices ("DH0:, DH1:") in devices; 0 when it is no volume's name. */
+int  pkg_fs_volumes_named(const char *path, char *devices, size_t len);
 /* 1 for a symlink or Windows reparse point, 0 for other/missing paths,
  * -1 for an inspection error. Inspect each parent separately. */
 int  pkg_fs_path_is_link(const char *path);
