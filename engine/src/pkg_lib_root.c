@@ -967,7 +967,7 @@ int placement_available(const struct placement *p)
 {
     char *drawer = installed_path(placement_root, p->prefix);
     char canonical[4096];
-    int ok = pkg_fs_canonical_dir(p->parent, canonical, sizeof canonical) == 0
+    int ok = pkg_fs_named_dir(p->parent, canonical, sizeof canonical) == 0
         && strcmp(canonical, p->parent) == 0
         && pkg_fs_path_is_link(p->parent) == 0
         && drawer && pkg_fs_path_is_link(drawer) == 0
@@ -1092,7 +1092,7 @@ char *placement_physical(const char *root, const char *logical)
             else probe[cut] = 0;
         } else if (colon) { cut = (size_t)(colon + 1 - probe); probe[cut] = 0; }
         else { cut = 0; strcpy(probe, "."); }
-        if (!pkg_fs_canonical_dir(probe, canonical, sizeof canonical)) {
+        if (!pkg_fs_named_dir(probe, canonical, sizeof canonical)) {
             const char *tail = path + cut;
             char *out;
             while (*tail == '/') tail++;
@@ -1728,7 +1728,7 @@ int placement_prepare(const char *root, const struct pkg_manifest *m)
     size_t i;
     int rc = 1;
     if (!requested_at) return placement_check(m);
-    if (!placement_absolute(requested_at) || pkg_fs_canonical_dir(requested_at, canonical, sizeof canonical))
+    if (!placement_absolute(requested_at) || pkg_fs_named_dir(requested_at, canonical, sizeof canonical))
         return refuse_c(20, "AT must name an existing absolute destination directory: %s", requested_at);
     if ((p = placement_named(m->name)) != NULL) {
         if (p->fresh && !strcmp(p->parent, canonical)) return placement_check(m);
@@ -1736,7 +1736,7 @@ int placement_prepare(const char *root, const struct pkg_manifest *m)
     }
     {
         char cr[4096];
-        if (!pkg_fs_canonical_dir(root, cr, sizeof cr)) {
+        if (!pkg_fs_named_dir(root, cr, sizeof cr)) {
             size_t n = strlen(cr);
             int reserved = !ascii_casecmp_n(cr, canonical, n)
                 && (!canonical[n] || canonical[n] == '/' || cr[n - 1] == ':' || cr[n - 1] == '/');

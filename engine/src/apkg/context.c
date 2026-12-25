@@ -115,6 +115,19 @@ int ak_physical(const char *p, const ak_identity *old) {
            !strcmp(p, canonical) && ak_stat(p, &now) == 0 &&
            old->st_dev == now.st_dev && old->st_ino == now.st_ino;
 }
+int ak_recorded_path(const char *path, char out[AK_PATH]) {
+    char parent[AK_PATH], above[AK_PATH];
+    const char *leaf;
+    if (!pkg_fs_volume_path(path, out, AK_PATH))
+        return 0;
+    if (errno != ENOENT || ak_parent(path, parent) ||
+        pkg_fs_volume_path(parent, above, sizeof above))
+        return -1;
+    leaf = strrchr(path, '/');
+    if (!leaf)
+        leaf = strrchr(path, ':');
+    return leaf && leaf[1] ? ak_path(out, above, leaf + 1) : -1;
+}
 /* Outputs change only on success: a failed rebind leaves the context's
  * previous binding usable for recovery. */
 int ak_resolve(const char *p, char *o, ak_identity *binding) {
@@ -337,6 +350,16 @@ apkg_status apkg_open(const apkg_open_options *o, apkg_ctx **out,
     p[o->root.size] = 0;
     while (strlen(p) > 1 && p[strlen(p) - 1] == '/')
         p[strlen(p) - 1] = 0;
+    {
+        char devices[96], why[200];
+        int same = pkg_fs_volumes_named(p, devices, sizeof devices);
+        if (same > 1) {
+            free(c);
+            snprintf(why, sizeof why, "%d mounted volumes have this name; "
+                     "name the disk by its device instead (%s)", same, devices);
+            return ak_fail(err, APKG_CONFLICT, why, p);
+        }
+    }
     if (!ak_resolve(p, c->root, &c->binding)) {
         strcpy(c->anchor, c->root);
     } else {

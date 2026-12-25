@@ -189,6 +189,18 @@ static int apkg_main(int argc, char **argv) {
 #endif
     const char *base = strrchr(argv[0], '/'); base = base ? base + 1 : argv[0];
     const char *dos = strrchr(base, ':'); if (dos) base = dos + 1;
+    /* A disk named by a volume's name that a second disk has too: DOS would
+     * choose one of them, so no command starts. */
+    for (int i = 1; i < argc; i++) {
+        char devices[96];
+        int same = pkg_fs_volumes_named(argv[i], devices, sizeof devices);
+        if (same > 1) {
+            fprintf(stderr, "apkg: %d mounted volumes have the name in %s\n"
+                    "Name the disk by its device instead: %s\n"
+                    "Nothing was changed.\n", same, argv[i], devices);
+            return APKG_CONFLICT;
+        }
+    }
     if (!strcmp(base, "apkg-legacy")) return ak_legacy_main(argc, argv);
     if (argc > 1 && !strcmp(argv[1], "legacy")) return ak_legacy_main(argc - 1, argv + 1);
     if (argc > 3 && !strcmp(argv[1], "migrate") && !strcmp(argv[2], "register")) {

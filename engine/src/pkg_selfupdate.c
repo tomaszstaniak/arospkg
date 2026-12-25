@@ -137,7 +137,7 @@ static int executable(char out[PATHCAP])
     return 0;
 #elif defined(__AROS__)
     char name[PATHCAP];
-    if(!name_from_lock(GetProgramDir(),out,PATHCAP)||!GetProgramName((STRPTR)name,PATHCAP)) return -1;
+    if(!device_path_from_lock(GetProgramDir(),out,PATHCAP)||!GetProgramName((STRPTR)name,PATHCAP)) return -1;
     { const char *base=strrchr(name,'/'), *colon=strrchr(name,':');
       if(!base||(colon&&colon>base)) base=colon;
       return AddPart((STRPTR)out,(STRPTR)(base?base+1:name),PATHCAP)?0:-1; }

@@ -771,7 +771,14 @@ apkg_status ak_plan_state(apkg_ctx *c, const apkg_snapshot *s,
     p->view.kind = kind;
     p->changes = changes.data;
     changes.data = NULL;
-    ak_tohex((unsigned char *)c->root, strlen(c->root), roothex);
+    {
+        char recorded[AK_PATH];
+        if (ak_recorded_path(c->root, recorded)) {
+            code = ak_fail(e, APKG_IO, "cannot read this drawer's path", c->root);
+            goto done;
+        }
+        ak_tohex((unsigned char *)recorded, strlen(recorded), roothex);
+    }
     ak_tohex(s->view.snapshot_digest.bytes, 32, before);
     ak_buf_add(
         &raw,
