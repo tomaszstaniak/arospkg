@@ -439,24 +439,34 @@ apkg_status ak_history_prune(apkg_ctx *c, const apkg_snapshot *s, int everything
                              void *user) {
     history h;
     ak_layout L;
-    apkg_status code = ak_layout_resolve(c->root, &L);
+    char held[AK_PATH];
+    apkg_status failed = APKG_OK, code = ak_layout_resolve(c->root, &L);
     if (code)
         return code;
     code = history_read(c, s, NULL, &h);
     if (code)
         return code;
-    for (size_t i = 0; i < h.count && !code; i++) {
+    for (size_t i = 0; i < h.count; i++) {
         const transaction *t = &h.all[i];
         int point_of = 0;
+        apkg_status one;
         if (!t->packages)
             continue; /* a policy, a source, an identity: small, and the
                        * lineage of the root is read from them */
         for (size_t k = 0; k < h.rows && !point_of; k++)
             point_of = h.points[k].path && !strcmp(h.points[k].path, t->path);
-        if (everything || (!point_of && i != h.latest))
-            code = drop(&L, t);
-        else if (i != h.latest)
-            code = drop_images(t->path);
+        if (!everything && i == h.latest)
+            continue;
+        /* On AROS a program started from a package keeps its drawer through
+         * the upgrade that moved it here: such a transaction waits for a
+         * later prune. */
+        if (ak_held(t->path, held, sizeof held))
+            continue;
+        one = everything || !point_of ? drop(&L, t) : drop_images(t->path);
+        /* One that refuses does not keep the others; the first failure is
+         * the answer. */
+        if (one && !failed)
+            failed = one;
     }
     if (!everything) {
         for (size_t k = 0; k < h.rows && !code; k++)
@@ -475,5 +485,5 @@ apkg_status ak_history_prune(apkg_ctx *c, const apkg_snapshot *s, int everything
         }
     }
     history_free(&h);
-    return code;
+    return code ? code : failed;
 }

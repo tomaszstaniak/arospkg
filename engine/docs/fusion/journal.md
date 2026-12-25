@@ -125,8 +125,21 @@ in the earlier layout). They retain the plan, before/after records and
 any restored payload. They are not active transactions. No incremental deletion
 of an authoritative journal is allowed: a death during recursive deletion could
 otherwise leave an unparseable active transaction. Rollback moves an owned tree
-into the retained journal instead of deleting its bytes. Garbage collection is
-an explicit future retention-policy operation; this subset does not prune.
+into the retained journal instead of deleting its bytes.
+
+A journal is kept as long as something can go back to it. Each committed change
+of packages, and `apkg prune`, remove what cannot be used any more. The latest
+package change stays complete, for `rollback-last`. The change that put the
+present version of an application in place of another one stays with its records
+only, for `rollback-package`; its files are objects of the store. `apkg prune
+--all` removes these return points too. Removal first renames the journal to a
+draft name (`prepare.<id>`), which rollback does not read, and then deletes it;
+the next prune finishes a removal that was cut short. A journal whose old tree
+something still holds stays until it is free: a program started from a package
+keeps its drawer through the upgrade that moved it into the journal. A journal
+that cannot be removed does not keep the others, and no failure here fails the
+transaction. Asked for a journal that was removed, rollback answers
+`APKG_STALE`, as it does for one that is present and out of date.
 
 ### What is read again after the decision
 

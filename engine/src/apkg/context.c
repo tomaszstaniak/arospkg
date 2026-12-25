@@ -264,8 +264,8 @@ static int remove_drawer(const char *p, const struct stat *st) {
     pkg_fs_entry *v;
     size_t n;
     int bad = 0;
-    /* This helper only discards private transaction staging, never live trees
-     * or retained history. A declared read-only drawer must not strand an
+    /* This helper only discards private transaction staging and the history
+     * nothing can go back to, never live trees. A declared read-only drawer must not strand an
      * incomplete preparation after a later allocation or I/O failure. */
     if ((st->st_mode & 0700) != 0700 && chmod(p, (st->st_mode & 0777) | 0700))
         return -1;
@@ -276,7 +276,9 @@ static int remove_drawer(const char *p, const struct stat *st) {
         bad = 1;
     for (size_t i = 0; i < n && !bad; i++)
         bad = ak_path(q, p, v[i].name) ||
-              (S_ISDIR(v[i].st.st_mode) ? remove_drawer(q, &v[i].st) : unlink(q));
+              (S_ISDIR(v[i].st.st_mode) ? remove_drawer(q, &v[i].st) :
+               /* A file that forbids Delete is still the engine's to remove. */
+               unlink(q) && (pkg_fs_unprotect(q), unlink(q)));
     free(q);
     pkg_fs_entries_free(v, n);
     return bad ? -1 : rmdir(p);

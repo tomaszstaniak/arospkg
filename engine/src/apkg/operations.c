@@ -1137,13 +1137,22 @@ apkg_status apkg_plan_rollback(apkg_ctx *c, const apkg_snapshot *s,
         return APKG_INVALID;
     memcpy(path, history.data, history.size);
     path[history.size] = 0;
+    /* A transaction that a later change ended is removed: the name of one of
+     * this root's says what it was. */
+    int removed = ak_exists(path) == 0;
     {
-        char canonical[AK_PATH];
+        char canonical[AK_PATH], folder[AK_PATH];
+        const char *last = strrchr(path, '/');
         errno = 0;
-        if (pkg_fs_path_is_link(path) != 0 ||
-            pkg_fs_canonical_dir(path, canonical, sizeof canonical))
+        if (!last)
+            last = strrchr(path, ':');
+        if (removed ? !last || ak_parent(path, folder) ||
+                          pkg_fs_canonical_dir(folder, canonical, sizeof canonical) ||
+                          ak_path(folder, canonical, last + 1)
+                    : pkg_fs_path_is_link(path) != 0 ||
+                          pkg_fs_canonical_dir(path, canonical, sizeof canonical))
             return errno == ENOMEM ? APKG_NOMEM : APKG_INVALID;
-        strcpy(path, canonical);
+        strcpy(path, removed ? folder : canonical);
     }
     {
         /* A retained transaction of this root (layout.c): ROOT.apkg-history.<id>
@@ -1158,8 +1167,10 @@ apkg_status apkg_plan_rollback(apkg_ctx *c, const apkg_snapshot *s,
     if (strncmp(path, prefix, strlen(prefix)) ||
         strlen(path) != strlen(prefix) + 32 ||
         ak_hex(path + strlen(prefix), h.bytes, 16) ||
-        pkg_fs_path_is_link(path) != 0)
+        (!removed && pkg_fs_path_is_link(path) != 0))
         return APKG_INVALID;
+    if (removed)
+        return APKG_STALE;
     size_t max =
         ak_object_limit(c);
     changes.max = raw.max = max;

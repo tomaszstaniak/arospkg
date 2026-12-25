@@ -10,6 +10,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from support import *
+from test_operations import op
 import test_relations as relations
 from test_sources import Sources, cli, confirmed, policy_two
 
@@ -109,6 +110,36 @@ class RollbackPackage(unittest.TestCase):
             self.assertIn('no upgrade of this package', cli('rollback-package', self.root, name).stderr)
         self.assertEqual(cli('verify', self.root, 'aa').returncode, 0)
         self.assertEqual(cli('repair', self.root, 'aa', '--yes').returncode, 0)
+
+    def test_a_change_that_a_later_one_ended_is_out_of_date(self):
+        self.upgrade('aa', '2.0')
+        ended = max((h for h in histories(self.root) if (h / 'old-0').exists()), key=lambda h: h.stat().st_mtime)
+        self.upgrade('aa', '3.0')
+        self.assertFalse(ended.exists())
+        code, c = open_ctx(self.root, 1)
+        self.assertEqual(code, 0)
+        self.assertEqual(op(c, 'rollback', str(ended))[0], 8)
+        # Another name was never one, nor is one in another drawer.
+        self.assertEqual(op(c, 'rollback', str(ended) + 'x')[0], 1)
+        self.assertEqual(op(c, 'rollback', str(self.root / ended.name))[0], 1)
+        lib.apkg_close(c)
+
+    def test_one_that_cannot_be_removed_does_not_keep_the_others(self):
+        self.upgrade('aa', '2.0')
+        kept = Path(self.temporary.name) / 'kept'
+        shutil.copytree(max((h for h in histories(self.root) if (h / 'old-0').exists()), key=lambda h: h.stat().st_mtime), kept)
+        self.upgrade('aa', '3.0')
+        history = histories(self.root)[0].parent
+        # Two ended changes that a commit could not remove; the name the first
+        # one is moved to is taken, by something that is not a drawer.
+        ended = [history / (c * 32) for c in '12']
+        for h in ended:
+            shutil.copytree(kept, h)
+        (data_dir(self.root) / ('prepare.' + '1' * 32)).write_text('in the way')
+        cli('prune', self.root)
+        self.assertEqual([h.exists() for h in ended], [True, False])
+        self.back('aa')
+        self.assertEqual(self.program('aa'), 'aa 2.0')
 
     def test_missing_files_and_a_changed_record_are_refused(self):
         self.upgrade('aa', '2.0')

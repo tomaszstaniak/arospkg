@@ -217,6 +217,8 @@ int ak_empty(const ak_json *, int);
 apkg_status ak_fail(apkg_error **, apkg_status, const char *, const char *);
 /* 0 free, 1 held (the held drawer or file is named), -1 failure. */
 int ak_in_use(const char *tree, char *held, size_t size);
+/* The same without the exception for the drawer this program runs from. */
+int ak_held(const char *tree, char *held, size_t size);
 /* One object alone: 0 free or absent, 1 held, -1 failure. */
 int ak_in_use_object(const char *path);
 /* 1 when root is the SYS: of the running system. */
