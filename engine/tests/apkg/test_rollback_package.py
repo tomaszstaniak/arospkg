@@ -48,7 +48,7 @@ class RollbackPackage(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def program(self, name):
-        return (self.root / name / 'Drawer/program').read_bytes().decode()
+        return (self.root / name / 'program').read_bytes().decode()
 
     def test_a_goes_back_after_a_later_change_of_b_and_forward_again(self):
         self.upgrade('aa', '2.0')
@@ -76,7 +76,7 @@ class RollbackPackage(unittest.TestCase):
     def test_a_file_the_user_changed_is_kept(self):
         self.upgrade('aa', '2.0')
         self.upgrade('bb', '2.0')
-        (self.root / 'aa/Drawer/program').write_bytes(b'my own')
+        (self.root / 'aa/program').write_bytes(b'my own')
         r = confirmed('rollback-package', self.root, 'aa')
         self.assertEqual(self.program('aa'), 'my own')
 

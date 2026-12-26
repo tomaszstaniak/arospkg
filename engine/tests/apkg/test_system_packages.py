@@ -290,6 +290,20 @@ class SystemPackages(unittest.TestCase):
             self.assertEqual((root / 'C/Copy').read_text(), 'copy-1')
             lib.apkg_close(c)
 
+    def test_settings_that_were_there_first_are_kept_and_owned(self):
+        with tempfile.TemporaryDirectory() as d:
+            root, c = system_root(d, populate={'Packages/dockbar/docks.config': 'of the user'})
+            listed = payload('Packages/dockbar/docks.config', 'of the distribution')
+            listed['config'] = 'preserve'
+            data = system([folder('Packages'), folder('Packages/dockbar'), listed])
+            code, p, subject = plan(c, data)
+            self.assertEqual(code, 0, subject)
+            self.assertEqual((records(p)[0]['keep'], records(p)[0]['write']), (['Packages/dockbar/docks.config'], []))
+            self.assertEqual(run_plan(c, p), (0, COMMITTED))
+            lib.apkg_plan_free(p)
+            self.assertEqual((root / 'Packages/dockbar/docks.config').read_text(), 'of the user')
+            lib.apkg_close(c)
+
     def test_takeover_is_part_of_the_approved_digest(self):
         with tempfile.TemporaryDirectory() as d:
             root, c = system_root(d)

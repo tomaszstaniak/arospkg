@@ -41,7 +41,7 @@ class Startable(unittest.TestCase):
     def test_ready_then_broken(self):
         with tempfile.TemporaryDirectory() as t:
             root = self.installed(Path(t).resolve(), True)
-            program = root / 'demo/App/program'
+            program = root / 'demo/program'
             code, out = startable(root)
             self.assertEqual(code, 0)
             fields = out.rstrip('\n').split('\t')
@@ -50,7 +50,7 @@ class Startable(unittest.TestCase):
             self.assertEqual(fields[3:], [str(program), ''])
             self.assertEqual(startable(root, 'demo'), (0, out))
             # The application's own name, when its description gives one.
-            record = root / 'demo/App/application.json'
+            record = root / 'demo/application.json'
             app = json.loads(record.read_text())
             app['name'] = 'Demo Game'
             record.write_text(json.dumps(app))

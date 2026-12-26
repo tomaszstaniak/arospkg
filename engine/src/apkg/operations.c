@@ -117,6 +117,19 @@ static int pathcmp(const void *a, const void *b) {
     return strcmp(((const ak_tree_row *)a)->path,
                   ((const ak_tree_row *)b)->path);
 }
+/* A file of an application that its user may change and keep: one the package
+ * declares as configuration, or an icon, which holds the tool types, the stack
+ * and the place the user gave it. A deleted one comes back with repair. */
+int ak_settings_file(const ak_json *j, int row) {
+    char path[AK_PATH];
+    if (ak_equal(j, ak_member(j, row, "config"), "preserve"))
+        return 1;
+    if (!ak_equal(j, ak_member(j, row, "type"), "file") ||
+        ak_path_string(j, ak_member(j, row, "path"), path, sizeof path))
+        return 0;
+    size_t size = strlen(path);
+    return size > 5 && !ak_fold_compare(path + size - 5, ".info");
+}
 /* Three-way merge: signed old, signed new, actual tree. Unknown/edited bytes
  * survive uninstall/update; repair replaces non-config damage from signed data.
  * On a plain volume the result is written as such a volume lists it.
@@ -124,7 +137,7 @@ static int pathcmp(const void *a, const void *b) {
 static apkg_status desired(const char *observed, const ak_json *old,
                            const ak_json *nw, const char *guard_record,
                            apkg_plan_kind kind, size_t max, int plain,
-                           char **out) {
+                           char **out, char clash[AK_PATH]) {
     ak_json live = {0}, guards = {0};
     ak_tree_row *rows = NULL, *folded = NULL;
     file_index old_index = {0}, live_index = {0}, new_index = {0};
@@ -133,6 +146,7 @@ static apkg_status desired(const char *observed, const ak_json *old,
     ak_buf b = {0};
     char mode[24] = "448";
     *out = NULL;
+    *clash = 0;
     b.max = max;
     if (ak_json_parse(observed, strlen(observed), &live))
         return errno == ENOMEM ? APKG_NOMEM : APKG_INVALID;
@@ -199,25 +213,33 @@ static apkg_status desired(const char *observed, const ak_json *old,
                     ak_string(&live, ak_member(&live, l, "type"), type,
                               sizeof type);
                     if (!ak_equal(nw, ak_member(nw, n, "type"), type)) {
+                        strcpy(clash, path);
                         code = APKG_CONFLICT;
                         goto done;
                     }
                     rows[k].token = -l - 2;
                     goto selected;
                 }
-                if (l >= 0 && o < 0 && !same_file(&live, l, nw, n)) {
+                /* A settings file that is there before the package brings its
+                 * own is somebody's: the user's or the distribution's. */
+                int settings = l >= 0 && o < 0 && ak_settings_file(nw, n);
+                if (l >= 0 && o < 0 && !settings &&
+                    !same_file(&live, l, nw, n)) {
+                    strcpy(clash, path);
                     code = APKG_CONFLICT;
                     goto done;
                 }
-                if (l >= 0 && o >= 0 && !same_file(&live, l, old, o) &&
-                    (kind != APKG_PLAN_REPAIR ||
-                     ak_equal(old, ak_member(old, o, "config"), "preserve"))) {
+                if (settings ||
+                    (l >= 0 && o >= 0 && !same_file(&live, l, old, o) &&
+                     (kind != APKG_PLAN_REPAIR ||
+                      ak_settings_file(old, o)))) {
                     /* Type changes with edited content need an explicit
                      * takeover. */
                     char type[20];
                     ak_string(&live, ak_member(&live, l, "type"), type,
                               sizeof type);
                     if (!ak_equal(nw, ak_member(nw, n, "type"), type)) {
+                        strcpy(clash, path);
                         code = APKG_CONFLICT;
                         goto done;
                     }
@@ -288,6 +310,7 @@ static apkg_status desired(const char *observed, const ak_json *old,
         qsort(folded, k, sizeof *folded, row_case_compare);
     for (size_t x = 1; x < k; x++)
         if (!ak_fold_compare(folded[x].path, folded[x - 1].path)) {
+            strcpy(clash, folded[x].path);
             code = APKG_CONFLICT;
             goto done;
         }
@@ -653,7 +676,7 @@ apkg_status ak_plan_state(apkg_ctx *c, const apkg_snapshot *s,
         const apkg_package *nw = NULL;
         apkg_package *old = NULL;
         char *live = NULL, *next = NULL;
-        char path[AK_PATH];
+        char path[AK_PATH], clash[AK_PATH] = "";
         ak_identity binding = {0};
         size_t x;
         if (i < s->nrows) {
@@ -751,13 +774,10 @@ apkg_status ak_plan_state(apkg_ctx *c, const apkg_snapshot *s,
             apkg_package_free(old);
             goto done;
         }
-        if (!old && strcmp(live, "null") && kind != APKG_PLAN_ADOPT &&
-            kind != APKG_PLAN_ROLLBACK) {
-            free(live);
-            apkg_package_free(old);
-            code = APKG_CONFLICT;
-            goto done;
-        }
+        /* A drawer that is there before its package is installed holds files
+         * nobody manages: settings a removed one left, or what a distribution
+         * put there. They stay as they are; one that has the name of a file of
+         * the package and other contents refuses the installation. */
         if (kind == APKG_PLAN_ROLLBACK && !old && nw) {
             /* Rollback replaces this provisional tree from verified retained
              * before/after inventories before exposing an approvable plan.
@@ -768,7 +788,7 @@ apkg_status ak_plan_state(apkg_ctx *c, const apkg_snapshot *s,
                    strcmp(live, "null")) {
             ak_json empty = {0};
             code = desired(live, &empty, &empty, NULL, APKG_PLAN_ADOPT,
-                           state.max, c->binding.by_path, &next);
+                           state.max, c->binding.by_path, &next, clash);
             if (!code && strcmp(live, next))
                 code = APKG_UNSUPPORTED;
         } else {
@@ -776,7 +796,12 @@ apkg_status ak_plan_state(apkg_ctx *c, const apkg_snapshot *s,
             code = desired(live, old ? &old->json : &empty,
                            nw ? &nw->json : &empty, old ? old->adoption : NULL,
                            nw ? kind : APKG_PLAN_REMOVE, state.max,
-                           c->binding.by_path, &next);
+                           c->binding.by_path, &next, clash);
+            if (code == APKG_CONFLICT && *clash) {
+                char where[2 * AK_PATH + 2];
+                snprintf(where, sizeof where, "%s/%s", path, clash);
+                ak_fail(e, code, "this is not the package's file, and the package has one of that name; move it elsewhere first", where);
+            }
         }
         if (!code)
             ak_buf_add(
@@ -975,7 +1000,7 @@ static apkg_status one(apkg_ctx *c, const apkg_snapshot *s, apkg_text name,
                     return APKG_POLICY;
                 }
                 ak_entry_write(
-                    &entries, nw,
+                    &entries, c->root, nw,
                     s->rows[i].reason == APKG_REASON_DEPENDENCY ? "dependency"
                     : s->rows[i].reason == APKG_REASON_RECOMMENDATION
                         ? "recommendation"
@@ -1311,11 +1336,12 @@ apkg_status apkg_plan_rollback(apkg_ctx *c, const apkg_snapshot *s,
             if (!code && (ak_json_parse(was, strlen(was), &wasj) ||
                           ak_json_parse(next, strlen(next), &nextj)))
                 code = errno == ENOMEM ? APKG_NOMEM : APKG_INVALID;
+            char clash[AK_PATH];
             if (!code)
                 code = desired(live, &nextj, &wasj, NULL,
                                !strcmp(was, "null") ? APKG_PLAN_REMOVE
                                                     : APKG_PLAN_ROLLBACK,
-                               max, c->binding.by_path, &desired_tree);
+                               max, c->binding.by_path, &desired_tree, clash);
             if (!code)
                 ak_buf_add(
                     &changes,

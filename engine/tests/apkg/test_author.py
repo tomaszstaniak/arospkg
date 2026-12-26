@@ -47,7 +47,7 @@ class Authors(unittest.TestCase):
    self.assertEqual(result.returncode,2,result.stdout+result.stderr)
    self.assertIn('AROS execution is unavailable on this host',result.stderr)
    # A live file not declared by the package cannot override its application.
-   (root/'demo/application.json').write_text('{}')
+   (root/'demo/more').mkdir();(root/'demo/more/application.json').write_text('{}')
    result=cli('run',root,'demo');self.assertEqual(result.returncode,2,result.stderr)
    self.assertEqual((root/'.apkg/state').read_bytes(),before)
 
@@ -71,14 +71,14 @@ class Authors(unittest.TestCase):
    result=build(source,archive,key);self.assertEqual(result.returncode,0,result.stderr)
    root,_=clients.OperationClients().setup_root_package(d,'installed')
    clients.OperationClients().commit('install',root,archive)
-   before=(root/'.apkg/state').read_bytes();record=root/'demo/App/application.json'
+   before=(root/'.apkg/state').read_bytes();record=root/'demo/application.json'
    outside=d/'outside.json';record.rename(outside)
    for linked in (False,True):
     if linked:record.symlink_to(outside)
     result=cli('run',root,'demo');self.assertEqual(result.returncode,1,result.stdout+result.stderr)
     if linked:record.unlink()
    record.write_bytes(outside.read_bytes())
-   drawer=root/'demo/App';moved=d/'outside-drawer';drawer.rename(moved);drawer.symlink_to(moved,target_is_directory=True)
+   drawer=root/'demo';moved=d/'outside-drawer';drawer.rename(moved);drawer.symlink_to(moved,target_is_directory=True)
    result=cli('run',root,'demo');self.assertEqual(result.returncode,1,result.stdout+result.stderr)
    self.assertEqual((root/'.apkg/state').read_bytes(),before)
 
@@ -102,7 +102,7 @@ class Authors(unittest.TestCase):
  def test_real_toml_ameta_archive_cli_worker_and_unchanged_source(self):
   with tempfile.TemporaryDirectory() as d:
    d=Path(d);source=d/'Drawer';mp=author_fixture(source);icon=d/'Drawer.info';icon.write_bytes(b'icon fixture');mp.write_text(mp.read_text()+'icon = \"Drawer.info\"\n');key=key_fixture(d/'key');before={p.name:p.read_bytes() for p in source.iterdir() if p.is_file()};out=d/'package.pkg';result=build(source,out,key);self.assertEqual(result.returncode,0,result.stderr);answer=json.loads(result.stdout);self.assertEqual(answer['public_key'],PK.hex());self.assertEqual(answer['publication_mode'],'unpublished');packed=members(out);self.assertEqual(packed['signature.json'],sign(packed['descriptor.json']));descriptor=json.loads(packed['descriptor.json']);self.assertEqual(descriptor['body']['revision'],'3');self.assertEqual(descriptor['body']['version'],'1.2');files=descriptor['body']['files'];self.assertIn('Drawer/Empty',[f['path'] for f in files]);self.assertIn('Drawer/.hidden',[f['path'] for f in files]);self.assertFalse(any(f['path'].endswith('.ameta') for f in files));original=next(f for f in files if f['path']=='Drawer/Package.arospkg.toml');self.assertEqual(packed['objects/'+original['blob']],mp.read_bytes());self.assertEqual(before,{p.name:p.read_bytes() for p in source.iterdir() if p.is_file()})
-   helper=clients.OperationClients();a,_=helper.setup_root_package(d,'cli');b,_=helper.setup_root_package(d,'worker');helper.commit('install',a,out);helper.worker(b,out,0);helper.compare(a,b);self.assertEqual((a/'demo/Drawer.info').read_bytes(),icon.read_bytes());self.assertEqual((a/'demo/Drawer/.hidden').read_bytes(),b'hidden');self.assertTrue((a/'demo/Drawer/Empty').is_dir());self.assertEqual(observed(a/'demo/Drawer/program'),attrs(protection='66',extra=[dict(key=b'colour'.hex(),value=b'red'.hex())]));self.assertEqual(observed(a/'demo/Drawer/program'),observed(b/'demo/Drawer/program'))
+   helper=clients.OperationClients();a,_=helper.setup_root_package(d,'cli');b,_=helper.setup_root_package(d,'worker');helper.commit('install',a,out);helper.worker(b,out,0);helper.compare(a,b);self.assertEqual((a/'demo.info').read_bytes(),icon.read_bytes());self.assertEqual((a/'demo/.hidden').read_bytes(),b'hidden');self.assertTrue((a/'demo/Empty').is_dir());self.assertEqual(observed(a/'demo/program'),attrs(protection='66',extra=[dict(key=b'colour'.hex(),value=b'red'.hex())]));self.assertEqual(observed(a/'demo/program'),observed(b/'demo/program'))
  def test_native_key_generation_identity_and_signature_tampering(self):
   with tempfile.TemporaryDirectory() as d:
    d=Path(d);source=d/'Drawer';author_fixture(source);key=d/'key';generated=cli('keygen',key);self.assertEqual(generated.returncode,0,generated.stderr);public=json.loads(generated.stdout)['public_key'];self.assertEqual(json.loads(cli('key-public',key).stdout)['public_key'],public);self.assertEqual(key.stat().st_mode&0o777,0o600);before=key.read_bytes();self.assertNotEqual(cli('keygen',key).returncode,0);self.assertEqual(key.read_bytes(),before);out=d/'package';result=build(source,out,key);self.assertEqual(result.returncode,0,result.stderr);self.assertEqual(json.loads(result.stdout)['public_key'],public)
@@ -122,14 +122,14 @@ class Authors(unittest.TestCase):
    d=Path(d);source=d/'App';author_fixture(source,kind='app',launch=True);key=key_fixture(d/'key');program=source/'program'
    with program.open('ab') as out:
     for _ in range(513):out.write(b'P'*65536)
-   output=d/'large.pkg';result=build(source,output,key);self.assertEqual(result.returncode,0,result.stderr);self.assertGreater(output.stat().st_size,32*1024*1024);helper=clients.OperationClients();root,_=helper.setup_root_package(d,'root');helper.commit('install',root,output);self.assertEqual((root/'demo/App/program').stat().st_size,program.stat().st_size)
+   output=d/'large.pkg';result=build(source,output,key);self.assertEqual(result.returncode,0,result.stderr);self.assertGreater(output.stat().st_size,32*1024*1024);helper=clients.OperationClients();root,_=helper.setup_root_package(d,'root');helper.commit('install',root,output);self.assertEqual((root/'demo/program').stat().st_size,program.stat().st_size)
    import hashlib
    def digest(path):
     h=hashlib.sha256()
     with path.open('rb') as f:
      for chunk in iter(lambda:f.read(65536),b''):h.update(chunk)
     return h.digest()
-   self.assertEqual(digest(program),digest(root/'demo/App/program'))
+   self.assertEqual(digest(program),digest(root/'demo/program'))
  def test_a_package_above_two_gib_is_refused_with_its_size_and_the_limit(self):
   with tempfile.TemporaryDirectory() as d:
    d=Path(d);source=d/'Drawer';author_fixture(source);key=key_fixture(d/'key');output=d/'large.pkg'
@@ -170,7 +170,7 @@ class Authors(unittest.TestCase):
  @needs_protections
  def test_readonly_source_drawer_mode_survives_generated_provenance(self):
   with tempfile.TemporaryDirectory() as d:
-   d=Path(d);source=d/'Drawer';author_fixture(source);source.chmod(0o500);key=key_fixture(d/'key');output=d/'package';result=build(source,output,key);self.assertEqual(result.returncode,0,result.stderr);self.assertEqual(source.stat().st_mode&0o777,0o500);self.assertFalse((source/'Package.arospkg.toml').exists());body=json.loads(members(output)['descriptor.json'])['body'];self.assertEqual(next(f for f in body['files'] if f['path']=='Drawer')['mode'],'320');helper=clients.OperationClients();root,_=helper.setup_root_package(d,'root');helper.commit('install',root,output);self.assertEqual((root/'demo/Drawer').stat().st_mode&0o777,0o500)
+   d=Path(d);source=d/'Drawer';author_fixture(source);source.chmod(0o500);key=key_fixture(d/'key');output=d/'package';result=build(source,output,key);self.assertEqual(result.returncode,0,result.stderr);self.assertEqual(source.stat().st_mode&0o777,0o500);self.assertFalse((source/'Package.arospkg.toml').exists());body=json.loads(members(output)['descriptor.json'])['body'];self.assertEqual(next(f for f in body['files'] if f['path']=='Drawer')['mode'],'320');helper=clients.OperationClients();root,_=helper.setup_root_package(d,'root');helper.commit('install',root,output);self.assertEqual((root/'demo').stat().st_mode&0o777,0o700)
 
  def test_prerelease_revision_and_all_implemented_relation_families(self):
   with tempfile.TemporaryDirectory() as d:
@@ -184,24 +184,24 @@ class Authors(unittest.TestCase):
  def test_parent_drawer_and_icon_metadata_select_only_authored_entries(self):
   with tempfile.TemporaryDirectory() as d:
    d=Path(d);source=d/'Drawer';manifest=author_fixture(source);manifest.write_text(manifest.read_text()+'icon = "Drawer.info"\n');icon=d/'Drawer.info';icon.write_bytes(b'icon bytes');key=key_fixture(d/'key');unrelated=d/'private-sibling';unrelated.write_bytes(b'NEVER PACKAGE THIS');unrelated.chmod(0);parent=d/'.ameta';parent.write_text('ameta 1\nfile Drawer\ncomment drawer comment\nprot 0x40\nuid 42\ngid 123\ncolour blue\nfile Drawer.info\ncomment icon comment\nprot 0x8\nfile private-sibling\ncomment unselected\nfile absent-unselected\ncomment stale outside scope\n');before=parent.read_bytes();output=d/'package';result=build(source,output,key);self.assertEqual(result.returncode,0,result.stderr);packed=members(output);body=json.loads(packed['descriptor.json'])['body'];files={f['path']:f for f in body['files']};self.assertEqual(files['Drawer']['amiga'],attrs(comment='drawer comment',protection='64',extra=[dict(key=b'colour'.hex(),value=b'blue'.hex())]));self.assertEqual(files['Drawer.info']['amiga'],attrs(comment='icon comment',protection='10',uid=None,gid=None));self.assertFalse(any('private-sibling' in path or 'absent-unselected' in path for path in files));self.assertNotIn(b'NEVER PACKAGE THIS',b''.join(packed.values()));self.assertEqual(parent.read_bytes(),before);self.assertEqual(unrelated.stat().st_mode&0o777,0)
-   helper=clients.OperationClients();a,_=helper.setup_root_package(d,'cli');b,_=helper.setup_root_package(d,'worker');helper.commit('install',a,output);helper.worker(b,output,0);helper.compare(a,b);self.assertEqual(observed(a/'demo/Drawer'),files['Drawer']['amiga']);self.assertEqual(observed(a/'demo/Drawer.info'),files['Drawer.info']['amiga']);self.assertEqual(observed(a/'demo/Drawer'),observed(b/'demo/Drawer'))
+   helper=clients.OperationClients();a,_=helper.setup_root_package(d,'cli');b,_=helper.setup_root_package(d,'worker');helper.commit('install',a,output);helper.worker(b,output,0);helper.compare(a,b);self.assertEqual((a/'demo.info').read_bytes(),icon.read_bytes())
  @needs_protections
  def test_root_live_semantic_metadata_survives_host_snapshot(self):
   from test_attributes import setattrs
   with tempfile.TemporaryDirectory() as d:
-   d=Path(d);source=d/'Drawer';author_fixture(source);value=attrs(comment='live drawer',protection='0');setattrs(source,value);key=key_fixture(d/'key');output=d/'package';result=build(source,output,key);self.assertEqual(result.returncode,0,result.stderr);files=json.loads(members(output)['descriptor.json'])['body']['files'];self.assertEqual(next(f for f in files if f['path']=='Drawer')['amiga'],value);helper=clients.OperationClients();root,_=helper.setup_root_package(d,'root');helper.commit('install',root,output);self.assertEqual(observed(root/'demo/Drawer'),value);self.assertEqual(observed(source),value)
+   d=Path(d);source=d/'Drawer';author_fixture(source);value=attrs(comment='live drawer',protection='0');setattrs(source/'Empty',value);key=key_fixture(d/'key');output=d/'package';result=build(source,output,key);self.assertEqual(result.returncode,0,result.stderr);files=json.loads(members(output)['descriptor.json'])['body']['files'];self.assertEqual(next(f for f in files if f['path']=='Drawer/Empty')['amiga'],value);helper=clients.OperationClients();root,_=helper.setup_root_package(d,'root');helper.commit('install',root,output);self.assertEqual(observed(root/'demo/Empty'),value);self.assertEqual(observed(source/'Empty'),value)
  @needs_protections
- def test_parent_metadata_upgrade_keeps_personal_comment_and_repair_equivalence(self):
+ def test_drawer_metadata_upgrade_keeps_personal_comment_and_repair_equivalence(self):
   from test_attributes import setattrs
   with tempfile.TemporaryDirectory() as d:
-   d=Path(d);source=d/'Drawer';manifest=author_fixture(source);parent=d/'.ameta';parent.write_text('ameta 1\nfile Drawer\ncomment original\nprot 0x40\n');key=key_fixture(d/'key');first=d/'first.pkg';result=build(source,first,key);self.assertEqual(result.returncode,0,result.stderr);helper=clients.OperationClients();a,_=helper.setup_root_package(d,'cli');b,_=helper.setup_root_package(d,'worker');helper.commit('install',a,first);helper.worker(b,first,0)
+   d=Path(d);source=d/'Drawer';manifest=author_fixture(source);parent=source/'.ameta';control=parent.read_text();parent.write_text(control+'file Empty\ncomment original\nprot 0x40\n');key=key_fixture(d/'key');first=d/'first.pkg';result=build(source,first,key);self.assertEqual(result.returncode,0,result.stderr);helper=clients.OperationClients();a,_=helper.setup_root_package(d,'cli');b,_=helper.setup_root_package(d,'worker');helper.commit('install',a,first);helper.worker(b,first,0)
    for root in (a,b):
-    value=observed(root/'demo/Drawer');value['comment']=b'personal drawer'.hex();setattrs(root/'demo/Drawer',value);(root/'demo/Drawer/.hidden').write_bytes(b'personal settings')
-   manifest.write_text(manifest.read_text().replace('version = "1.2"','version = "1.3"'));(source/'program').write_bytes(b'new program');parent.write_text('ameta 1\nfile Drawer\ncomment publisher change\nprot 0x48\n');second=d/'second.pkg';result=build(source,second,key);self.assertEqual(result.returncode,0,result.stderr);helper.commit('upgrade',a,second);helper.worker(b,second,3);helper.compare(a,b)
+    value=observed(root/'demo/Empty');value['comment']=b'personal drawer'.hex();setattrs(root/'demo/Empty',value);(root/'demo/.hidden').write_bytes(b'personal settings')
+   manifest.write_text(manifest.read_text().replace('version = "1.2"','version = "1.3"'));(source/'program').write_bytes(b'new program');parent.write_text(control+'file Empty\ncomment publisher change\nprot 0x48\n');second=d/'second.pkg';result=build(source,second,key);self.assertEqual(result.returncode,0,result.stderr);helper.commit('upgrade',a,second);helper.worker(b,second,3);helper.compare(a,b)
    for root in (a,b):
-    self.assertEqual(observed(root/'demo/Drawer')['comment'],b'personal drawer'.hex());self.assertEqual(observed(root/'demo/Drawer')['protection'],'72');self.assertEqual((root/'demo/Drawer/program').read_bytes(),b'new program');self.assertEqual((root/'demo/Drawer/.hidden').read_bytes(),b'personal settings');(root/'demo/Drawer/program').write_bytes(b'damage')
+    self.assertEqual(observed(root/'demo/Empty')['comment'],b'personal drawer'.hex());self.assertEqual(observed(root/'demo/Empty')['protection'],'72');self.assertEqual((root/'demo/program').read_bytes(),b'new program');self.assertEqual((root/'demo/.hidden').read_bytes(),b'personal settings');(root/'demo/program').write_bytes(b'damage')
    helper.commit('repair',a,'demo');helper.worker(b,'demo',2);helper.compare(a,b)
-   for root in (a,b):self.assertEqual((root/'demo/Drawer/program').read_bytes(),b'new program');self.assertEqual(observed(root/'demo/Drawer')['comment'],b'personal drawer'.hex());self.assertEqual((root/'demo/Drawer/.hidden').read_bytes(),b'personal settings')
+   for root in (a,b):self.assertEqual((root/'demo/program').read_bytes(),b'new program');self.assertEqual(observed(root/'demo/Empty')['comment'],b'personal drawer'.hex());self.assertEqual((root/'demo/.hidden').read_bytes(),b'personal settings')
  @needs_protections
  def test_snapshot_retains_validated_metadata_when_host_copy_loses_xattrs(self):
   import runpy
@@ -222,7 +222,7 @@ class Authors(unittest.TestCase):
       checked=cli('source-entry',path.resolve());self.assertEqual(checked.returncode,0,checked.stderr);self.assertNotIn('amiga',json.loads(checked.stdout))
     return result
    with patch('shutil.copytree',side_effect=lose_xattrs):implementation(args)
-   helper=clients.OperationClients();root,_=helper.setup_root_package(d,'root');helper.commit('install',root,output);self.assertEqual(observed(root/'demo/Drawer'),root_value);self.assertEqual(observed(root/'demo/Drawer/.hidden'),file_value);self.assertEqual(observed(root/'demo/Drawer/carrierDir'),dir_value);self.assertEqual(observed(source/'.hidden'),file_value)
+   helper=clients.OperationClients();root,_=helper.setup_root_package(d,'root');helper.commit('install',root,output);self.assertEqual(observed(root/'demo/.hidden'),file_value);self.assertEqual(observed(root/'demo/carrierDir'),dir_value);self.assertEqual(observed(source/'.hidden'),file_value)
  def test_changed_control_bytes_in_snapshot_refuse_even_when_semantics_match(self):
   import runpy
   import shutil

@@ -245,8 +245,7 @@ apkg_status apkg_client_verify_summary(const char *root, const char *name,
             break;
         }
         const char *state = at < 0 ? "missing" : equal ? "ok" : "changed";
-        int config = ak_equal(&expected, ak_member(&expected, (int)i, "config"),
-                              "preserve");
+        int config = ak_settings_file(&expected, (int)i);
         if (at < 0)
             missing++;
         else if (equal)

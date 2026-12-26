@@ -110,11 +110,11 @@ class Move(unittest.TestCase):
         self.assertEqual(sorted(have), ['local', 'newer', 'same'])
         self.assertIsNotNone(have['same']['signature'])
         self.assertIsNone(have['local']['signature'])
-        self.assertEqual((self.root / 'same/Drawer/program').read_bytes(), b'same 1.0')
-        self.assertEqual((self.root / 'newer/Drawer/program').read_bytes(), b'newer 2.0')
+        self.assertEqual((self.root / 'same/program').read_bytes(), b'same 1.0')
+        self.assertEqual((self.root / 'newer/program').read_bytes(), b'newer 2.0')
         self.assertEqual((self.root / 'local/doc/read').read_bytes(), b'read')
         self.assertEqual((self.root / 'same.info').read_bytes(), b'my icon')
-        for absent in ('arospkg', 'arospkg.info', 'db', 'cache', 'newer/Drawer/gone'):
+        for absent in ('arospkg', 'arospkg.info', 'db', 'cache', 'newer/gone'):
             self.assertFalse((self.root / absent).exists(), absent)
         checked = cli('verify', self.root, '--all')
         self.assertIn('failed=0', checked.stdout)
@@ -129,12 +129,12 @@ class Move(unittest.TestCase):
         before = tree(self.root)
         result = self.moved()
         self.assertEqual(tree(self.old), before)
-        for path, data in {'same/Drawer/scores/best': b'100', 'same/Drawer/.hidden': b'my setting',
+        for path, data in {'same/scores/best': b'100', 'same/.hidden': b'my setting',
                            # the same build: the change belongs to this very file
-                           'same/Drawer/program': b'patched',
+                           'same/program': b'patched',
                            # a newer build: the new program works, mine is beside it
-                           'newer/Drawer/program': b'newer 2.0', 'newer/Drawer/program.from-0.8': b'my build',
-                           'newer/Drawer/.hidden': b'mine too', 'newer/Drawer/gone': b'my gone',
+                           'newer/program': b'newer 2.0', 'newer/program.from-0.8': b'my build',
+                           'newer/.hidden': b'mine too', 'newer/gone': b'my gone',
                            'local/tool': b'my tool', 'local/extra': b'extra',
                            'Mine/readme': b'a drawer of my own', 'note': b'a file of my own'}.items():
             self.assertEqual((self.root / path).read_bytes(), data, path)
@@ -143,13 +143,13 @@ class Move(unittest.TestCase):
     def test_undo_restores_the_old_drawer_and_keeps_the_new_one(self):
         before = tree(self.root)
         self.moved()
-        (self.root / 'same/Drawer/later').write_bytes(b'made after the move')
+        (self.root / 'same/later').write_bytes(b'made after the move')
         undone = cli('migrate', 'undo', self.root)
         self.assertEqual(undone.returncode, 0, undone.stdout + undone.stderr)
         self.assertIn('same: 1 files of yours', undone.stdout)
         self.assertEqual(tree(self.root), before)
         kept = self.d / 'Packages.undone'
-        self.assertEqual((kept / 'same/Drawer/later').read_bytes(), b'made after the move')
+        self.assertEqual((kept / 'same/later').read_bytes(), b'made after the move')
         self.assertFalse(self.old.exists())
         self.assertEqual(cli('migrate', 'undo', self.root).returncode, NOT_FOUND)
         self.moved()  # and it can be moved again
@@ -201,7 +201,7 @@ class Move(unittest.TestCase):
                 delay *= 1.3
         self.assertGreater(kills, 2)
         self.assertEqual(sorted(self.installed()), ['local', 'newer', 'same'])
-        self.assertEqual((self.root / 'same/Drawer/scores').read_bytes(), b'100')
+        self.assertEqual((self.root / 'same/scores').read_bytes(), b'100')
         self.assertIn('failed=0', cli('verify', self.root, '--all').stdout)
 
     def test_killed_while_the_new_drawer_is_set_up(self):
@@ -277,13 +277,15 @@ class Move(unittest.TestCase):
         found = [p for p in self.root.rglob('zażółć')]
         self.assertEqual([p.read_bytes() for p in found], [b'mine'])
 
-    def test_old_paths_in_startup_files_are_named_with_the_new_place(self):
+    def test_paths_in_startup_files_stay_right(self):
         look = self.d / 'S'
         look.mkdir()
         (look / 'User-Startup').write_text('Run SYS:packages/same/program\nPackages/sameness\nPackages/local/tool\n')
         before = tree(look)
         result = self.moved('--look-in', look)
-        self.assertIn('names Packages/same: the program is now in Packages/same/Drawer', result.stdout)
+        # The program is where 0.8 had it: SYS:Packages/same/program.
+        self.assertNotIn('names Packages/same', result.stdout)
+        self.assertTrue((self.root / 'same/program').exists())
         self.assertNotIn('Packages/local:', result.stdout)
         self.assertEqual(tree(look), before)
 

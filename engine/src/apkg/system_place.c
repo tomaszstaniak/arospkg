@@ -646,16 +646,17 @@ static apkg_status participant(apkg_ctx *c, ak_installed old, int old_entry,
                     ADD(L_OVERWRITE, path);
                     bytes += size;
                 }
+            } else if (preserve) {
+                /* Settings made before the package began to list them, or a
+                 * volume someone already configured: adopted as they are,
+                 * never replaced by the defaults. */
+                ADD(L_KEEP, path);
             } else if (!takeover) {
                 code = refuse(e, APKG_CONFLICT,
                               "an unowned file with other content is in the "
                               "way; takeover was not requested",
                               path);
                 break;
-            } else if (preserve) {
-                /* A volume someone already configured: their settings are
-                 * adopted as they are, never replaced by the defaults. */
-                ADD(L_KEEP, path);
             } else {
                 ADD(L_TAKEN, path);
                 bytes += size;

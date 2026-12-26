@@ -104,15 +104,18 @@ int ak_adoption_protected(const ak_json *j, const char *path) {
     }
     return 0;
 }
-void ak_entry_write(ak_buf *b, const apkg_package *p, const char *reason,
-                    const apkg_package *old) {
+/* `root` is where a package without `old` is installed; NULL for one that is
+ * registered as it lies there. */
+void ak_entry_write(ak_buf *b, const char *root, const apkg_package *p,
+                    const char *reason, const apkg_package *old) {
     const char *adoption = old ? old->adoption : p->adoption;
     ak_buf_add(b, "%s{", b->size > 1 ? "," : "");
     if (adoption)
         ak_buf_add(b, "\"adoption\":%s,", adoption);
     ak_buf_add(b, "\"descriptor\":%s,", p->raw);
     char drawer[AK_PATH];
-    if (ak_drawer_kept(old, p, drawer)) {
+    if (old ? ak_drawer_kept(old, p, drawer)
+            : root && ak_drawer_fresh(root, p, drawer)) {
         ak_buf_add(b, "\"placement\":{\"drawer\":");
         ak_buf_path(b, drawer);
         ak_buf_add(b, "},");
@@ -306,7 +309,7 @@ static apkg_status prepare_adoption(apkg_ctx *c, const apkg_snapshot *s,
     adopted = *package;
     adopted.adoption = guards.data;
     ak_string(&spec, ak_member(&spec, b, "reason"), reason, sizeof reason);
-    ak_entry_write(&entries, &adopted, reason, NULL);
+    ak_entry_write(&entries, NULL, &adopted, reason, NULL);
     code = entries.bad;
     if (!code) {
         *entry = entries.data;

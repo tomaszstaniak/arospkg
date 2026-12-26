@@ -1,16 +1,21 @@
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 Tomasz Staniak
  *
- * Packages kept where arospkg 0.8 put them.
+ * The drawer of the archive that a package is installed without.
  *
  * A signed descriptor lists an archive as its author packed it: one drawer,
- * usually with that drawer's icon beside it (iGame/..., iGame.info). arospkg
- * 0.8 installed what is inside the drawer as ROOT/<name>/..., and this
- * engine installs the whole list, as ROOT/<name>/iGame/... An update of a
- * package taken over from 0.8 must not move the program, so its state entry
- * says which drawer of the archive its files come from:
+ * usually with that drawer's icon beside it (iGame/..., iGame.info). The
+ * author's manifest names that drawer (`subdir`), and what is inside it is
+ * installed as ROOT/<name>/..., as arospkg 0.8 did. The state entry says so:
  *
  *     "placement": {"drawer": "iGame"}
+ *
+ * apkg 1.0 installed the whole list instead, as ROOT/<name>/iGame/... Such a
+ * package has no placement and stays where it is, through updates as well.
+ *
+ * The author's decision is read from the signed list: the builder puts the
+ * manifest into the drawer `subdir` names, as Package.arospkg.toml, a name it
+ * reserves. A package without it is installed whole, whatever its drawers.
  *
  * The signed descriptor stays in the entry byte for byte; its signature and
  * digest are always those of the original. Everything that compares or
@@ -18,8 +23,11 @@
  * each path. The drawer's own icon is not in the view: beside the drawer it
  * is ROOT/<name>.info, which the user may have moved or replaced. */
 #include "internal.h"
+#include "pkg_fs.h"
 #include <errno.h>
+#include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 
 static int files_of(const ak_json *j) {
     return ak_member(j, ak_member(j, 0, "body"), "files");
@@ -56,6 +64,41 @@ int ak_drawer_only(const ak_json *descriptor, char out[AK_PATH]) {
     size_t n = strlen(out);
     return !*icon || (!strncmp(icon, out, n) && !strcmp(icon + n, ".info"));
 }
+/* The drawer the author's `subdir` names, or 0. */
+int ak_drawer_declared(const ak_json *descriptor, char out[AK_PATH]) {
+    static const char manifest[] = "/Package.arospkg.toml";
+    int list = files_of(descriptor);
+    char path[AK_PATH], drawer[AK_PATH] = "";
+    *out = 0;
+    if (list < 0)
+        return 0;
+    for (size_t i = (size_t)list + 1; i < descriptor->tokens[list].next;
+         i = descriptor->tokens[i].next) {
+        if (ak_path_string(descriptor, ak_member(descriptor, (int)i, "path"),
+                           path, sizeof path))
+            return 0;
+        char *slash = strchr(path, '/');
+        if (!slash || strcmp(slash, manifest) ||
+            !ak_equal(descriptor, ak_member(descriptor, (int)i, "type"), "file"))
+            continue;
+        if (*drawer)
+            return 0;
+        *slash = 0;
+        strcpy(drawer, path);
+    }
+    /* Nothing of the package may lie beside it but its icon. */
+    size_t n = strlen(drawer);
+    for (size_t i = (size_t)list + 1; n && i < descriptor->tokens[list].next;
+         i = descriptor->tokens[i].next) {
+        ak_path_string(descriptor, ak_member(descriptor, (int)i, "path"), path,
+                       sizeof path);
+        if (strncmp(path, drawer, n) ||
+            (path[n] && path[n] != '/' && strcmp(path + n, ".info")))
+            return 0;
+    }
+    strcpy(out, drawer);
+    return n != 0;
+}
 /* Files in a drawer of that name. A file called like it is a program: a
  * drawer Synchr with the program Synchr in it is the usual form. */
 static int has_drawer(const ak_json *j, const char *name) {
@@ -81,9 +124,25 @@ int ak_drawer_kept(const apkg_package *old, const apkg_package *nw,
     *out = 0;
     if (!old || ak_package_unsigned(nw) || ak_package_system(nw) ||
         (!old->drawer && !ak_package_unsigned(old)) ||
-        !ak_drawer_only(&nw->json, out))
+        (!ak_drawer_declared(&nw->json, out) && !ak_drawer_only(&nw->json, out)))
         return 0;
     if (!old->drawer && has_drawer(&old->json, out))
+        *out = 0;
+    return *out != 0;
+}
+/* The drawer a package that is not installed is placed without. When one of
+ * apkg 1.0 was removed here and left files of the user in ROOT/<name>/Drawer,
+ * the program comes back to them: the list is installed whole again. */
+int ak_drawer_fresh(const char *root, const apkg_package *nw, char out[AK_PATH]) {
+    char dir[AK_PATH], old[AK_PATH], inner[AK_PATH];
+    struct stat st;
+    if (ak_package_unsigned(nw) || ak_package_system(nw) ||
+        !ak_drawer_declared(&nw->json, out))
+        return 0;
+    if (snprintf(inner, sizeof inner, "%s/%s", out, out) < (int)sizeof inner &&
+        !has_drawer(&nw->json, inner) && !ak_path(dir, root, nw->name) &&
+        !ak_path(old, dir, out) && !pkg_fs_lstat(old, &st) &&
+        S_ISDIR(st.st_mode))
         *out = 0;
     return *out != 0;
 }

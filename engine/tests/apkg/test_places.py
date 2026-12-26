@@ -65,7 +65,7 @@ class Places(unittest.TestCase):
         self.assertFalse(X.exists())
         # The rule for the application, before that for its category.
         self.assertIn('your choice for wordcraft', self.flat('install', 'wordcraft', '--yes'))
-        self.assertEqual((X / 'wordcraft/Drawer/program').read_bytes(), b'wordcraft 1.0')
+        self.assertEqual((X / 'wordcraft/program').read_bytes(), b'wordcraft 1.0')
         # What it needs is beside it, so that the place works by itself.
         self.assertTrue((X / 'spell').exists())
         self.assertIn('your choice for the category util', self.flat('install', 'gridcraft'))
@@ -108,7 +108,7 @@ class Places(unittest.TestCase):
         self.assertIn('no-description', self.apkg('run', '--check', 'gridcraft', code=5))
         self.assertIn('already installed', self.apkg('install', 'gridcraft', code=10))
         self.assertIn('already installed', self.apkg('install', 'gridcraft', '--to', self.y, code=10))
-        (X / 'gridcraft/Drawer/mine').write_bytes(b'mine')
+        (X / 'gridcraft/mine').write_bytes(b'mine')
         self.s.offer(self.s.main, 'gridcraft', '2.0', b'gridcraft 2.0')
         self.apkg('update')
         # A rule for another drawer moves nothing.
@@ -119,14 +119,14 @@ class Places(unittest.TestCase):
         said = self.apkg('upgrade', '--all')
         self.assertIn('Upgraded gridcraft 2.0', said)
         self.assertIn('Upgraded 2 of 2.', said)
-        self.assertEqual((X / 'gridcraft/Drawer/program').read_bytes(), b'gridcraft 2.0')
+        self.assertEqual((X / 'gridcraft/program').read_bytes(), b'gridcraft 2.0')
         self.assertEqual([p.name for p in self.y.iterdir()], [])
         self.apkg('rollback', 'gridcraft')
-        self.assertEqual((X / 'gridcraft/Drawer/program').read_bytes(), b'gridcraft 1.0')
+        self.assertEqual((X / 'gridcraft/program').read_bytes(), b'gridcraft 1.0')
         self.assertIn('would upgrade', self.apkg('upgrade', 'gridcraft', '--dry-run', '--fetch'))
         said = self.apkg('remove', 'gridcraft')
         self.assertIn('mine (not installed by apkg)', said)
-        self.assertEqual((X / 'gridcraft/Drawer/mine').read_bytes(), b'mine')
+        self.assertEqual((X / 'gridcraft/mine').read_bytes(), b'mine')
         self.assertEqual(self.names(), ['local', 'newer', 'same'])
         self.assertIn(f'place     {X}', self.apkg('doctor'))
 
@@ -233,8 +233,8 @@ class Places(unittest.TestCase):
         self.assertEqual(worker(self.root, '-', 61), 'status 0 note \n')
         said = worker(self.root, f'newer={self.root},spell={X},wordcraft={X}', 60)
         self.assertIn('status 0 previews 1 n 3 done 3 failed 0', said)
-        self.assertEqual((X / 'wordcraft/Drawer/program').read_bytes(), b'wordcraft 2.0')
-        self.assertEqual((X / 'spell/Drawer/program').read_bytes(), b'spell 2.0')
+        self.assertEqual((X / 'wordcraft/program').read_bytes(), b'wordcraft 2.0')
+        self.assertEqual((X / 'spell/program').read_bytes(), b'spell 2.0')
         self.assertIn('spell wordcraft', (self.root / '.apkg-places').read_text())
 
     def test_what_is_no_place(self):

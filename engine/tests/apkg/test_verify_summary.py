@@ -56,7 +56,7 @@ class VerifySummary(unittest.TestCase):
         self.assertEqual(confirmed('source-add', s.root, 'main', s.main, CHANNEL).returncode, 0)
         result = confirmed('source-install', s.root, 'app')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        return s.root, s.root / 'app' / 'Drawer'
+        return s.root, s.root / 'app'
 
     def strict(self, root):
         return cli('verify', root, 'app', '--strict').returncode
@@ -76,15 +76,15 @@ class VerifySummary(unittest.TestCase):
             (drawer / 'my notes').write_bytes(b'user data')
             code, s, text = summary(root, 'app')
             self.assertEqual((code, s['changed'], s['edited'], s['missing'], s['unknown']), (0, 0, 2, 0, 1))
-            self.assertIn('changed Drawer/my settings [configuration]', text.splitlines())
-            self.assertIn('unknown Drawer/my notes', text.splitlines())
+            self.assertIn('changed my settings [configuration]', text.splitlines())
+            self.assertIn('unknown my notes', text.splitlines())
             self.assertEqual(self.strict(root), 0)
 
             # A program file named like a configuration line is still a program file.
             (drawer / 'notes [configuration]').write_bytes(b'damaged')
             code, s, text = summary(root, 'app')
             self.assertEqual((s['changed'], s['edited']), (1, 2))
-            self.assertIn('changed Drawer/notes [configuration]', text.splitlines())
+            self.assertIn('changed notes [configuration]', text.splitlines())
             self.assertEqual(self.strict(root), CONFLICT)
             self.assertEqual(confirmed('repair', root, 'app').returncode, 0)
 
@@ -92,7 +92,7 @@ class VerifySummary(unittest.TestCase):
             (drawer / '7').unlink()
             code, s, text = summary(root, 'app')
             self.assertEqual((s['missing'], s['changed']), (1, 0))
-            self.assertIn('missing Drawer/7', text.splitlines())
+            self.assertIn('missing 7', text.splitlines())
             self.assertEqual(self.strict(root), CONFLICT)
             self.assertEqual(confirmed('repair', root, 'app').returncode, 0)
             (drawer / '12 34').write_bytes(b'x')

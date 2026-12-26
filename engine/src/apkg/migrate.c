@@ -1973,8 +1973,16 @@ static uint64_t mv_revision(int recorded, uint64_t revision) {
     return recorded && revision ? revision : 1; /* the channel counts from 1 */
 }
 
-/* The installed descriptor of `name` in the new root, parsed; its one drawer
- * goes to `drawer`. APKG_NOT_FOUND when it is not installed. */
+/* The drawer of its archive that an entry is installed without. */
+static void mv_placement(const ak_json *j, char drawer[AK_PATH]) {
+    *drawer = 0;
+    int name = ak_member(j, ak_member(j, 0, "placement"), "drawer");
+    if (name >= 0 && ak_path_string(j, name, drawer, AK_PATH))
+        *drawer = 0;
+}
+/* The installed descriptor of `name` in the new root, parsed; the one drawer
+ * its files are installed in below ROOT/<name>, if any, goes to `drawer`.
+ * APKG_NOT_FOUND when it is not installed. */
 static apkg_status mv_descriptor(const char *root, const char *name,
                                  ak_json *j, char drawer[AK_PATH]) {
     apkg_open_options o = {0};
@@ -2001,7 +2009,11 @@ static apkg_status mv_descriptor(const char *root, const char *name,
     apkg_close(c);
     if (code || !drawer)
         return code;
-    *drawer = 0;
+    mv_placement(j, drawer);
+    if (*drawer) {
+        *drawer = 0; /* installed without it */
+        return APKG_OK;
+    }
     int files = ak_member(j, ak_member(j, ak_member(j, 0, "descriptor"), "body"),
                           "files");
     for (size_t i = files + 1; files >= 0 && i < j->tokens[files].next;
@@ -2021,16 +2033,19 @@ static apkg_status mv_descriptor(const char *root, const char *name,
     }
     return APKG_OK;
 }
-/* The descriptor's entry for `path`, in any case; *config: the author marked
+/* The descriptor's entry for `path` as installed, in any case; *config: the author marked
  * it as the user's to change. */
 static int mv_delivered(const ak_json *j, const char *path, int *config) {
     int files = ak_member(j, ak_member(j, ak_member(j, 0, "descriptor"), "body"),
                           "files");
-    char own[AK_PATH];
+    char own[AK_PATH], drawer[AK_PATH];
+    mv_placement(j, drawer);
+    size_t n = strlen(drawer), skip = n ? n + 1 : 0;
     for (size_t i = files + 1; files >= 0 && i < j->tokens[files].next;
          i = j->tokens[i].next)
         if (!ak_path_string(j, ak_member(j, i, "path"), own, sizeof own) &&
-            !fold_compare(own, path)) {
+            (!n || (!strncmp(own, drawer, n) && own[n] == '/')) &&
+            !fold_compare(own + skip, path)) {
             *config = ak_member(j, i, "config") >= 0;
             return 1;
         }
@@ -2368,9 +2383,11 @@ static void mv_mentions_in(mover *v, const mv_choice *choices, const char *path,
                 if (choices[k].way == MV_APKG)
                     printf("  %s names %s: apkg now comes from its own archive\n",
                            path, needle);
+                else if (*drawer)
+                    printf("  %s names %s: the program is now in %s/%s\n",
+                           path, needle, needle, drawer);
                 else
-                    printf("  %s names %s: the program is now in %s%s%s\n",
-                           path, needle, needle, *drawer ? "/" : "", drawer);
+                    break; /* the program is where it was */
                 v->mentions++;
                 break;
             }

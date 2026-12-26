@@ -257,7 +257,7 @@ apkg_status apkg_plan_install(apkg_ctx *c, const apkg_snapshot *s,
     apkg_snapshot *current = NULL;
     ak_json j = {0}, policy = {0};
     int b, arr;
-    char dest[AK_PATH], key[65], id[33];
+    char dest[AK_PATH], own[AK_PATH], key[65], id[33];
     char *record, *entries;
     size_t entries_size, cap;
     apkg_status r;
@@ -314,9 +314,14 @@ apkg_status apkg_plan_install(apkg_ctx *c, const apkg_snapshot *s,
         return APKG_TRUST;
     }
     ak_json_free(&policy);
-    /* A system package has no folder to stage: it takes the changes path. */
+    /* A system package has no folder to stage: it takes the changes path, as
+     * does one that is placed without its drawer, or beside files that are
+     * there already. */
+    if (ak_path(dest, c->root, p->name))
+        return APKG_LIMIT;
     int related =
-        ak_package_system(p) ||
+        ak_package_system(p) || ak_drawer_declared(&p->json, own) ||
+        ak_exists(dest) != 0 ||
         ak_member(&p->json, ak_member(&p->json, 0, "body"), "relations") >= 0;
     int payload_files =
         ak_member(&p->json, ak_member(&p->json, 0, "body"), "files");

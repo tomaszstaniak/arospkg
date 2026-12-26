@@ -121,7 +121,7 @@ class UpstreamArchives(unittest.TestCase):
             self.authors.mkdir(parents=True)
             key_fixture(d / 'author-key'); channel_key(d / 'channel-key')
             policy = d / 'policy.json'; policy.write_bytes(seed())
-            root = d / 'root'; app = root / 'app' / 'App'
+            root = d / 'root'; app = root / 'app'
             self.assertEqual(cli('init', root, TARGET, policy, '--yes').returncode, 0)
             with serve(top) as (url, server):
                 self.url = url
@@ -206,7 +206,7 @@ class UpstreamArchives(unittest.TestCase):
                 self.assertEqual(added.returncode, 0, added.stderr)
                 _, installed = confirmed('source-install', fallback, 'app')
                 self.assertEqual(installed.returncode, 0, installed.stdout + installed.stderr)
-                self.assertEqual((fallback / 'app' / 'App' / 'program').read_bytes(), b'version three')
+                self.assertEqual((fallback / 'app' / 'program').read_bytes(), b'version three')
                 self.assert_clean(fallback)
                 held.unlink()
 
@@ -227,7 +227,7 @@ class UpstreamArchives(unittest.TestCase):
                 self.assertEqual(added.returncode, 0, added.stderr)
                 _, installed = confirmed('source-install', other, 'app')
                 self.assertEqual(installed.returncode, 0, installed.stdout + installed.stderr)
-                self.assertEqual((other / 'app' / 'App' / 'program').read_bytes(), b'version three')
+                self.assertEqual((other / 'app' / 'program').read_bytes(), b'version three')
                 _, removed = confirmed('remove', other, 'app')
                 self.assertEqual(removed.returncode, 0, removed.stdout + removed.stderr)
                 self.assertEqual(versions(other), {})
@@ -236,7 +236,7 @@ class UpstreamArchives(unittest.TestCase):
             shutil.rmtree(top)
             _, again = confirmed('source-install', other, 'app')
             self.assertEqual(again.returncode, 0, again.stdout + again.stderr)
-            self.assertEqual((other / 'app' / 'App' / 'program').read_bytes(), b'version three')
+            self.assertEqual((other / 'app' / 'program').read_bytes(), b'version three')
             # A cached archive that is not the signed one is refused offline.
             _, removed = confirmed('remove', other, 'app')
             self.assertEqual(removed.returncode, 0, removed.stdout + removed.stderr)

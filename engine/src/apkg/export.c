@@ -232,17 +232,20 @@ static apkg_status export_objects(apkg_ctx *c, const apkg_snapshot *s,
                                                         sizeof drawer)
                                   ? 0
                                   : strlen(drawer) + 1;
+                /* The icon of a drawer taken off is beside ROOT/NAME. */
+                int beside = skip && !strcmp(rel + skip - 1, ".info");
                 if (skip >= strlen(rel) || (skip && rel[skip - 1] != '/'))
                     skip = 0;
-                if (ak_path(drawer, c->root, name) ||
-                    ak_path(from, drawer, rel + skip))
+                if (snprintf(from, sizeof from, "%s.info", name) < 0 ||
+                    ak_path(drawer, c->root, beside ? from : name) ||
+                    (beside ? (strcpy(from, drawer), 0)
+                            : ak_path(from, drawer, rel + skip)))
                     code = APKG_LIMIT;
                 else
                     code = copy_checked(from, to, want.bytes);
                 if (code == APKG_NOT_FOUND || code == APKG_INTEGRITY) {
                     char subject[2 * AK_PATH + 600];
-                    snprintf(subject, sizeof subject, "%s/%s/%s (package %s)",
-                             c->root, name, rel, name);
+                    snprintf(subject, sizeof subject, "%s (package %s)", from, name);
                     ak_fail(e, APKG_INTEGRITY,
                             "neither the store nor the installed file holds "
                             "the signed bytes of this file",

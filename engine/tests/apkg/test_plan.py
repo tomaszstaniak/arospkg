@@ -16,5 +16,5 @@ class Plans(unittest.TestCase):
    lib.apkg_plan_free(p);lib.apkg_package_free(pkg);lib.apkg_snapshot_free(s);lib.apkg_close(c)
  def test_foreign_destination_refused(self):
   with tempfile.TemporaryDirectory() as d:
-   root=Path(d)/'root';state(root,policy=policy());r,c=open_ctx(root,1);r,s=snapshot(c);data=descriptor();r,pkg=package(c,data,sign(data));(root/'demo').mkdir();self.assertEqual(install_plan(c,s,pkg)[0],14);lib.apkg_package_free(pkg);lib.apkg_snapshot_free(s);lib.apkg_close(c)
+   root=Path(d)/'root';state(root,policy=policy());r,c=open_ctx(root,1);r,s=snapshot(c);data=descriptor();r,pkg=package(c,data,sign(data));(root/'demo').mkdir();code,p=install_plan(c,s,pkg);self.assertEqual(code,0);lib.apkg_plan_free(p);(root/'demo/hello').write_bytes(b'mine');self.assertEqual(install_plan(c,s,pkg)[0],14);lib.apkg_package_free(pkg);lib.apkg_snapshot_free(s);lib.apkg_close(c)
 if __name__=='__main__':unittest.main()

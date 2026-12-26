@@ -4,9 +4,10 @@
  * The icon of an application's drawer, as arospkg 0.8 made it.
  *
  * An archive carries one drawer and that drawer's icon (iGame/...,
- * iGame.info), and both are installed inside ROOT/<name>/. Wanderer looks for
- * the icon of ROOT/<name> beside it, so ROOT/<name>.info is made from the
- * package's own. It belongs to no descriptor: the rules are those of 0.8.
+ * iGame.info). Wanderer looks for the icon of ROOT/<name> beside it, so
+ * ROOT/<name>.info is made from the package's own: from the root's store, or
+ * from ROOT/<name>/iGame.info where apkg 1.0 installed the whole list. It
+ * belongs to no descriptor: the rules are those of 0.8.
  *
  * An icon that was there before is the user's, even with the same bytes: it
  * is not replaced and not removed. One made here is written down with its
@@ -34,24 +35,44 @@ static int leaf_path(char out[AK_PATH], const char *dir, const char *name,
     int k = snprintf(leaf, sizeof leaf, "%s%s", name, end);
     return k < 0 || (size_t)k >= sizeof leaf || ak_path(out, dir, leaf);
 }
-/* The package's own icon for its drawer; 0 when it brings none, or lives
- * without the archive's drawer (taken over from 0.8, whose icon is there). */
-static int own_icon(const char *root, const char *name, const char *record,
+/* The package's own icon for its drawer; 0 when it brings none, or was taken
+ * over from 0.8, whose icon is there or was deleted by the user. */
+static int own_icon(apkg_ctx *c, const char *name, const char *record,
                     char out[AK_PATH]) {
-    ak_json entry = {0}, d = {0};
-    char drawer[AK_PATH], dir[AK_PATH];
+    ak_json entry = {0};
+    char drawer[AK_PATH], dir[AK_PATH], icon[AK_PATH], path[AK_PATH], sha[65];
     int ok = 0;
     if (ak_json_parse(record, strlen(record), &entry))
         return 0;
-    if (!ak_entry_unsigned(&entry, 0) &&
-        ak_member(&entry, 0, "placement") < 0 &&
-        !ak_entry_files(record, strlen(record), &d))
-        ok = !ak_equal(&d, ak_member(&d, ak_member(&d, 0, "body"), "kind"),
-                       "system") &&
-             ak_drawer_only(&d, drawer) && !ak_path(dir, root, name) &&
+    int body = ak_member(&entry, ak_member(&entry, 0, "descriptor"), "body");
+    int files = ak_member(&entry, body, "files");
+    int placed = ak_member(&entry, ak_member(&entry, 0, "placement"), "drawer");
+    if (files < 0 || ak_entry_unsigned(&entry, 0) ||
+        ak_equal(&entry, ak_member(&entry, body, "kind"), "system") ||
+        (placed >= 0 && ak_member(&entry, 0, "adoption") >= 0))
+        goto done;
+    if (placed < 0) {
+        ak_json d = {0};
+        ok = !ak_entry_files(record, strlen(record), &d) &&
+             ak_drawer_only(&d, drawer) && !ak_path(dir, c->root, name) &&
              !leaf_path(out, dir, drawer, ".info") &&
              pkg_fs_path_is_link(out) == 0 && ak_exists(out) == 1;
-    ak_json_free(&d);
+        ak_json_free(&d);
+        goto done;
+    }
+    if (ak_path_string(&entry, placed, drawer, sizeof drawer) ||
+        snprintf(icon, sizeof icon, "%s.info", drawer) >= (int)sizeof icon ||
+        ak_store_path(c, "objects", dir))
+        goto done;
+    for (size_t i = (size_t)files + 1; i < entry.tokens[files].next && !ok;
+         i = entry.tokens[i].next)
+        ok = !ak_path_string(&entry, ak_member(&entry, (int)i, "path"), path,
+                             sizeof path) &&
+             !strcmp(path, icon) &&
+             !ak_string(&entry, ak_member(&entry, (int)i, "sha256"), sha,
+                        sizeof sha) &&
+             !ak_path(out, dir, sha) && ak_exists(out) == 1;
+done:
     ak_json_free(&entry);
     return ok;
 }
@@ -109,7 +130,7 @@ void ak_drawer_icons(apkg_ctx *c, const apkg_snapshot *before) {
             continue;
         if (leaf_path(icon, c->root, name, ".info") ||
             leaf_path(record, icons, name, "") ||
-            !own_icon(c->root, name, now->records[i], from))
+            !own_icon(c, name, now->records[i], from))
             continue;
         unsigned char *raw = NULL;
         size_t n = 0;

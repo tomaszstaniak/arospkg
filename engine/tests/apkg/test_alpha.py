@@ -104,7 +104,7 @@ class Alpha(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             self.d = d = Path(d); self.endpoint = d / 'channel'
             key_fixture(d / 'author-key'); channel_key(d / 'channel-key')
-            root = d / 'root'; app = root / 'app' / 'App'
+            root = d / 'root'; app = root / 'app'
             self.release('provider', '1.2', b'provider')
             self.release('app', '1.2', b'app one', depends=['provider >= 1.1'])
             policy_file = d / 'policy.json'; policy_file.write_bytes(seed())
@@ -129,7 +129,7 @@ class Alpha(unittest.TestCase):
                 (app / 'personal-note').write_bytes(b'not owned by the package')
                 changed = self.assert_verify_clients(root, 'app')
                 self.assertIn('changed 1\nmissing 0\nunknown 1', changed)
-                self.assertIn('unknown App/personal-note', changed)
+                self.assertIn('unknown personal-note', changed)
                 # Upgrade keeps the personal configuration.
                 self.release('app', '2.0', b'app two', depends=['provider >= 1.1'])
                 _, upgraded = confirmed('source-install', root, 'app'); self.assertEqual(upgraded.returncode, 0, upgraded.stdout + upgraded.stderr)
@@ -174,7 +174,7 @@ class Alpha(unittest.TestCase):
             self.assertIn('provider', versions(root))
             self.assertEqual((app / 'personal-note').read_bytes(), b'not owned by the package')
             self.assertEqual({str(p.relative_to(root / 'app')) for p in (root / 'app').rglob('*')},
-                {'App', 'App/.hidden', 'App/personal-note'})
+                {'.hidden', 'personal-note'})
             self.assert_settled(root, {'provider'})
             removed_state = (root / '.apkg/state').read_bytes()
             for command in ('info', 'verify', 'folder'):

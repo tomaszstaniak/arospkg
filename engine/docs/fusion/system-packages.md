@@ -76,9 +76,9 @@ identity is the SHA-256 of the file.
 |---|---|---|---|
 | Listed, not owned before by any package | absent | write it | `write` |
 | | the new signed bytes | owned without a write; given the signed mode | `modes` if the mode differs |
-| | other bytes | CONFLICT without takeover | |
-| | other bytes, takeover, `config: preserve` | keep the live file; it is owned from now on | `keep` |
-| | other bytes, takeover, ordinary file | replace and own | `taken` |
+| | other bytes, `config: preserve` | keep the live file; it is owned from now on | `keep` |
+| | other bytes, ordinary file | CONFLICT without takeover | |
+| | other bytes, ordinary file, takeover | replace and own | `taken` |
 | Listed, owned before, by this package or by one that hands it over | the new signed bytes | no write; the mode is merged | `modes` if the mode changes |
 | | the old signed bytes, or absent | write the new bytes, with the merged mode | `write`, and `modes` if that mode is not the signed one |
 | | other bytes, `config: preserve` | keep the live file | `keep` |

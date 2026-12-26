@@ -132,7 +132,7 @@ class QualificationMemory(unittest.TestCase):
             for root in (a,b):
                 self.assertEqual(len(memory(root)),2); self.assertEqual(len(body(root)['installed']),1)
                 self.assertEqual(body(root)['channel_heads'][0]['sequence'],'1')
-                self.assertTrue((root/'demo/demo-drawer/program').exists())
+                self.assertTrue((root/'demo/program').exists())
 
     def test_interrupted_acceptance_and_interrupted_offline_recovery_are_atomic(self):
         for point in (2,4,5):

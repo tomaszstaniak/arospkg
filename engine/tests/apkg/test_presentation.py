@@ -125,7 +125,7 @@ class Presentation(unittest.TestCase):
             self.assertIn('AROS execution is unavailable on this host', launched.stderr)
             for installed_root in (root, worker_root):
                 (installed_root / 'demo/personal.txt').write_text('keep my data')
-                (installed_root / 'demo/Drawer/.hidden').write_text('personal configuration')
+                (installed_root / 'demo/.hidden').write_text('personal configuration')
                 verified = cli('verify', installed_root, 'demo')
                 self.assertEqual(verified.returncode, 0, verified.stdout + verified.stderr)
             helper.commit('remove', root, 'demo')
@@ -133,9 +133,9 @@ class Presentation(unittest.TestCase):
             helper.compare(root, worker_root)
             for installed_root in (root, worker_root):
                 self.assertEqual(json.loads((installed_root / '.apkg/state').read_bytes())['body']['installed'], [])
-                self.assertFalse((installed_root / 'demo/Drawer/program').exists())
+                self.assertFalse((installed_root / 'demo/program').exists())
                 self.assertEqual((installed_root / 'demo/personal.txt').read_text(), 'keep my data')
-                self.assertEqual((installed_root / 'demo/Drawer/.hidden').read_text(), 'personal configuration')
+                self.assertEqual((installed_root / 'demo/.hidden').read_text(), 'personal configuration')
                 self.assertFalse(journal(installed_root).exists())
                 self.assertEqual(info(installed_root), (5, None))
             self.assertEqual(manifest.read_bytes(), original)

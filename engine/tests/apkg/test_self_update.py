@@ -39,7 +39,7 @@ def fixture(d):
     release(d, endpoint, '1.2', b'client one')
     root = d / 'root'; state(root, policy=seed())
     assert apply(root, endpoint, selection(endpoint, 'client', '1.2')) == (0, 1)
-    return root, endpoint, root / 'client' / 'Client' / 'program'
+    return root, endpoint, root / 'client' / 'program'
 
 def self_update(root, endpoint, executable, check=False, accept=True):
     seen = []
@@ -159,7 +159,7 @@ class SelfUpdate(unittest.TestCase):
     def test_unowned_or_outside_client_is_not_found(self):
         with tempfile.TemporaryDirectory() as d:
             d = Path(d); root, endpoint, exe = fixture(d); release(d, endpoint, '2.0', b'client two')
-            stray = root / 'client' / 'Client' / 'stray'; stray.write_bytes(b'x')
+            stray = root / 'client' / 'stray'; stray.write_bytes(b'x')
             outside = d / 'apkg'; outside.write_bytes(b'client one')
             for path in (stray, outside):
                 with self.subTest(path=path.name):

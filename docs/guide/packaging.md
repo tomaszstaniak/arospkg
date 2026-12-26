@@ -19,6 +19,12 @@ myapp.zip
 
 With `id = "myapp"` and `subdir = "MyApp"`, the drawer's contents are installed into `SYS:Packages/myapp/`. The file named by `icon` becomes `SYS:Packages/myapp.info`. Files outside `subdir`, including the embedded manifest, are not installed. With an empty `subdir`, the whole archive is installed, including `.arospkg/` if present.
 
+A drawer inside `MyApp` stays a drawer, also when it is the only thing there: apkg takes off the one drawer you name in `subdir`, never another. apkg 1.0 installed a level deeper (`SYS:Packages/myapp/MyApp/MyApp`). Programs it installed stay at that path when they are updated, so use `PROGDIR:` and no full path of your own.
+
+Files that are in `SYS:Packages/myapp/` before the installation stay there: settings a removed version left, or ones a distribution ships with your program. If one of them has the name of a file in your package, apkg keeps it when you list that file in `config` or when it is an icon. For any other file the installation stops and names it.
+
+An icon the user changed, with tool types, stack or position, is kept by an update and by a repair. `apkg verify` shows it as `[configuration]`. A deleted icon comes back with `apkg repair`.
+
 The program must tolerate its drawer being renamed or moved. Use `PROGDIR:` for resources, and check that save requesters do not depend on a fixed installation path. The drawer icon and the program icon have different jobs; a Workbench launch needs a tool icon beside the executable.
 
 Empty drawers are preserved. File protection bits and comments are not restored, so a script that needs the `s` bit should be started with `Execute`. Put the required stack size in the program icon for a Workbench launch.

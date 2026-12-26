@@ -204,7 +204,7 @@ class Classic(test_takeover.Takeover):
             counts.append(len(self.kept('objects')))
         self.assertEqual(counts[-1], counts[-3])
         self.run_('rollback', 'fresh')
-        self.assertEqual((self.root / 'fresh/Drawer/program').read_bytes(), b'release 6')
+        self.assertEqual((self.root / 'fresh/program').read_bytes(), b'release 6')
 
     def test_downloads_are_kept_up_to_the_limit_of_the_user(self):
         setting = self.d / 'downloads'
@@ -244,13 +244,13 @@ class Classic(test_takeover.Takeover):
             # Rollback and repair do not need the downloads.
             self.s.offer(self.s.main, 'one', '2.0', b'new')
             self.run_('update')
-            old = (self.root / 'one/Drawer/program').read_bytes()
+            old = (self.root / 'one/program').read_bytes()
             self.run_('upgrade', 'one')
             self.assertIn('Removed ', self.run_('cache', '--clear'))
             self.assertEqual(self.kept('archives'), [])
             self.assertIn('There were no downloaded archives.', self.run_('cache', '--clear'))
             self.run_('rollback', 'one')
-            self.assertEqual((self.root / 'one/Drawer/program').read_bytes(), old)
+            self.assertEqual((self.root / 'one/program').read_bytes(), old)
             answer = json.loads(self.run_('cache', '--limit', '0', '--json'))
             self.assertEqual((answer['files'], answer['limit']), (0, 0))
             self.run_('upgrade', 'one')

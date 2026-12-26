@@ -137,16 +137,16 @@ class PlanText(unittest.TestCase):
             s.offer(s.extra, 'provider', '1.2', b'provider')
             s.add_both(self)
             got = read_back(plan_of('source-install', s.root, 'app'))
-            self.assertIn('package app 1.0 3 selected=1 changed=1 verified=1 create=5 replace=0 remove=0', got['app'])
-            self.assertIn('selected=1 changed=1 verified=1 create=5', got['provider'])
+            self.assertIn('package app 1.0 3 selected=1 changed=1 verified=1 create=4 replace=0 remove=0', got['app'])
+            self.assertIn('selected=1 changed=1 verified=1 create=4', got['provider'])
             self.assertEqual(confirmed('source-install', s.root, 'app').returncode, 0)
             s.offer(s.main, 'app', '2.0', b'new-bytes-here', depends=['provider >= 1.1'])
             self.assertEqual(cli('source-refresh', s.root).returncode, 0)
             got = read_back(plan_of('source-install', s.root, 'app'))
-            self.assertIn('package app 2.0 3 selected=1 changed=1 verified=1 create=0 replace=2 remove=0 preserve=3', got['app'])
+            self.assertIn('package app 2.0 3 selected=1 changed=1 verified=1 create=0 replace=2 remove=0 preserve=2', got['app'])
             self.assertIn('changed=0', got['provider'])
             got = read_back(plan_of('remove', s.root, 'app'))
-            self.assertIn('package app - 0 selected=0 changed=1 verified=0 create=0 replace=0 remove=5', got['app'])
+            self.assertIn('package app - 0 selected=0 changed=1 verified=0 create=0 replace=0 remove=4', got['app'])
 
 
 class UpdateAll(unittest.TestCase):
@@ -187,8 +187,8 @@ class UpdateAll(unittest.TestCase):
                     if proc.poll() is None:
                         proc.kill()
             self.assertIn('status 8 previews 1 n 2 done 1 failed 1 stopped 0 first client', out)
-            self.assertEqual((s.root / 'client/Drawer/program').read_bytes(), b'one')
-            self.assertEqual((s.root / 'tool/Drawer/program').read_bytes(), b'two')
+            self.assertEqual((s.root / 'client/program').read_bytes(), b'one')
+            self.assertEqual((s.root / 'tool/program').read_bytes(), b'two')
 
     def test_one_confirmation_for_every_update(self):
         with tempfile.TemporaryDirectory() as d:

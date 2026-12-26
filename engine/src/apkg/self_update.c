@@ -59,12 +59,29 @@ static int canonical_file(const char *path, char *out) {
         return -1;
     return ak_path(out, resolved, cut + 1);
 }
-/* The descriptor entry at `path`: its sha256, or -1 when absent/not a file. */
-static int file_sha(apkg_bytes descriptor, const char *path, char sha[65]) {
+/* Whether an installed entry lies without the drawer of its archive. */
+static int without_drawer(const char *record) {
     ak_json j = {0};
+    int yes = !ak_json_parse(record, strlen(record), &j) &&
+              ak_member(&j, ak_member(&j, 0, "placement"), "drawer") >= 0;
+    ak_json_free(&j);
+    return yes;
+}
+/* The descriptor entry installed at `inner`: its sha256, or -1 when absent/not
+ * a file. With `placed` the list's paths begin with the archive's drawer. */
+static int file_sha(apkg_bytes descriptor, int placed, const char *inner,
+                    char sha[65]) {
+    ak_json j = {0};
+    char path[AK_PATH], drawer[AK_PATH];
     int found = -1;
     if (ak_json_parse(descriptor.data, descriptor.size, &j))
         return -1;
+    strcpy(path, inner);
+    if (placed && ((!ak_drawer_declared(&j, drawer) && !ak_drawer_only(&j, drawer)) ||
+                   ak_path(path, drawer, inner))) {
+        ak_json_free(&j);
+        return -1;
+    }
     int files = ak_member(&j, ak_member(&j, 0, "body"), "files");
     if (files >= 0 && j.tokens[files].type == '[')
         for (size_t i = (size_t)files + 1; i < j.tokens[files].next;
@@ -98,6 +115,7 @@ apkg_status apkg_client_self_update(const char *root, const char *endpoint,
     apkg_snapshot *s = NULL;
     apkg_channel *ch = NULL;
     apkg_inspection *owner = NULL;
+    int placed = 0;
     char *selection = NULL;
     char root_path[AK_PATH], exe[AK_PATH], rel[AK_PATH], inner[AK_PATH],
         name[256], installed_version[256], candidate_version[256];
@@ -167,7 +185,8 @@ apkg_status apkg_client_self_update(const char *root, const char *endpoint,
         code = apkg_snapshot_inspect(s, i, &owner, e);
         if (code)
             goto done;
-        if (!file_sha(apkg_inspection_get(owner)->descriptor, inner, recorded))
+        placed = without_drawer(s->records[i]);
+        if (!file_sha(apkg_inspection_get(owner)->descriptor, placed, inner, recorded))
             view = apkg_inspection_get(owner);
         else {
             apkg_inspection_free(owner);
@@ -254,7 +273,7 @@ apkg_status apkg_client_self_update(const char *root, const char *endpoint,
         code = b.bad ? (apkg_status)b.bad : APKG_OK;
         goto done;
     }
-    if (file_sha(best->descriptor, inner, wanted)) {
+    if (file_sha(best->descriptor, placed, inner, wanted)) {
         code = ak_fail(e, APKG_UNSUPPORTED,
                        "the newer release does not have apkg at the same path",
                        inner);

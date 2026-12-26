@@ -82,7 +82,7 @@ class RootSources(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             s = Sources(Path(d)); s.offer(s.main, 'client', '1.2', b'old'); s.offer(s.extra, 'client', '2.0', b'new'); s.add_both(self)
             result = confirmed('source-install', s.root, 'client'); self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertEqual((s.root / 'client/Drawer/program').read_bytes(), b'new')
+            self.assertEqual((s.root / 'client/program').read_bytes(), b'new')
             self.assertEqual([h['id'] for h in body(s.root)['channel_heads']], [OTHER])
             again = confirmed('source-install', s.root, 'client'); self.assertEqual(again.returncode, 0)
             self.assertIn('outcome=0', again.stdout)
@@ -106,12 +106,12 @@ class RootSources(unittest.TestCase):
             result = subprocess.run([str(clients.WORKER), str(s.root), 'client', '41'], capture_output=True, text=True, timeout=60)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('status 0 outcome 1 previews 1', result.stdout)
-            self.assertEqual((s.root / 'client/Drawer/program').read_bytes(), b'new')
+            self.assertEqual((s.root / 'client/program').read_bytes(), b'new')
             s.offer(s.extra, 'client', '3.0', b'upgraded')
             result = subprocess.run([str(clients.WORKER), str(s.root), 'client', '41'], capture_output=True, text=True, timeout=60)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('status 0 outcome 1 previews 1', result.stdout)
-            self.assertEqual((s.root / 'client/Drawer/program').read_bytes(), b'upgraded')
+            self.assertEqual((s.root / 'client/program').read_bytes(), b'upgraded')
 
     def test_worker_source_controls_match_cli_and_preserve_state_on_refusal(self):
         def worker(s, name, mode, choice=1, *extra):
@@ -150,7 +150,7 @@ class RootSources(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             s = Sources(Path(d)); s.offer(s.main, 'client', '1.2', b'from main'); s.offer(s.extra, 'client', '1.2', b'from extra'); s.add_both(self)
             result = confirmed('source-install', s.root, 'client'); self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertEqual((s.root / 'client/Drawer/program').read_bytes(), b'from main')
+            self.assertEqual((s.root / 'client/program').read_bytes(), b'from main')
 
     def test_dependencies_resolve_across_sources_and_record_both_floors(self):
         with tempfile.TemporaryDirectory() as d:
@@ -177,7 +177,7 @@ class RootSources(unittest.TestCase):
             self.assertEqual(confirmed('source-install', s.root, 'client').returncode, 0)
             result = confirmed('source-remove', s.root, 'main'); self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual([x['name'] for x in body(s.root)['sources']], ['extra'])
-            self.assertTrue((s.root / 'client/Drawer/program').exists())
+            self.assertTrue((s.root / 'client/program').exists())
             history = next(p for p in histories(s.root)
                            if (p / 'new-state').exists() and (p / 'new-state').read_bytes() == (s.root / '.apkg/state').read_bytes())
             self.assertEqual(cli('rollback', s.root, history).returncode, 17)

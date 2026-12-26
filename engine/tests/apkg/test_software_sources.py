@@ -62,13 +62,13 @@ class EnabledState(unittest.TestCase):
             self.assertEqual([r[0] for r in refreshed], ['main'])
             result = confirmed('source-install', s.root, 'client')
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertEqual((s.root / 'client/Drawer/program').read_bytes(), b'old')
+            self.assertEqual((s.root / 'client/program').read_bytes(), b'old')
             self.assertEqual(cli('source-enable', s.root, 'extra').returncode, 0)
             found = by_name(cli('source-search', s.root, 'client'))
             self.assertEqual(found['client'][1:5], ['2.0-r3', 'extra', 'upgrade', 'main=1.2-r3'])
             result = confirmed('source-install', s.root, 'client')
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertEqual((s.root / 'client/Drawer/program').read_bytes(), b'new')
+            self.assertEqual((s.root / 'client/program').read_bytes(), b'new')
             self.assertEqual(cli('source-disable', s.root, 'absent').returncode, NOT_FOUND)
             for name in ('main', 'extra'):
                 self.assertEqual(cli('source-disable', s.root, name).returncode, 0)
@@ -126,7 +126,7 @@ class KeptIndexes(unittest.TestCase):
             # Another source's package still installs.
             result = confirmed('source-install', s.root, 'tool')
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertEqual((s.root / 'tool/Drawer/program').read_bytes(), b't2')
+            self.assertEqual((s.root / 'tool/program').read_bytes(), b't2')
             hidden.rename(s.main)
             result = confirmed('source-install', s.root, 'client')
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -233,7 +233,7 @@ class Search(unittest.TestCase):
             self.assertEqual(refused.returncode, CONFLICT, refused.stdout + refused.stderr)
             self.assertIn('another authority', refused.stderr)
             self.assertEqual((s.root / '.apkg/state').read_bytes(), before)
-            self.assertEqual((s.root / 'client/Drawer/program').read_bytes(), b'one')
+            self.assertEqual((s.root / 'client/program').read_bytes(), b'one')
 
 
 class Limits(unittest.TestCase):
@@ -355,7 +355,7 @@ class Yes(unittest.TestCase):
             self.assertIn('main', [r[1] for r in rows(cli('source-list', s.root))])
             got = cli('source-install', s.root, 'client', '--yes')
             self.assertEqual(got.returncode, 0, got.stdout + got.stderr)
-            self.assertEqual((s.root / 'client/Drawer/program').read_bytes(), b'old')
+            self.assertEqual((s.root / 'client/program').read_bytes(), b'old')
             both = cli('source-install', s.root, 'client', '--yes', '--confirm', '0' * 64)
             self.assertNotEqual(both.returncode, 0)
             gone = cli('source-remove', s.root, 'main', '--yes')

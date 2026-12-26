@@ -344,7 +344,7 @@ apkg_status ak_resolve_metadata(apkg_ctx *c, const apkg_snapshot *snapshot,
             for (k = 0; k < s.installed; k++)
                 if (!strcmp(s.pool[k]->name, s.pool[i]->name))
                     old = s.pool[k];
-            ak_entry_write(&entries, s.pool[i], reason, old);
+            ak_entry_write(&entries, c->root, s.pool[i], reason, old);
         }
     ak_buf_add(&entries, "]");
     code = entries.bad;

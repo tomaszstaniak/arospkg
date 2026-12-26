@@ -704,8 +704,11 @@ int ak_unsigned_entry_valid(const ak_json *, int);
 int ak_package_unsigned(const apkg_package *);
 apkg_status ak_unsigned_package(apkg_ctx *, apkg_bytes, apkg_package **);
 int ak_adoption_protected(const ak_json *, const char *);
-/* Packages kept where arospkg 0.8 put them (drawer.c). */
+/* The drawer of the archive a package is installed without (drawer.c). */
 int ak_drawer_only(const ak_json *descriptor, char[AK_PATH]);
+int ak_settings_file(const ak_json *descriptor, int row);
+int ak_drawer_declared(const ak_json *descriptor, char[AK_PATH]);
+int ak_drawer_fresh(const char *root, const apkg_package *nw, char[AK_PATH]);
 int ak_drawer_kept(const apkg_package *old, const apkg_package *nw,
                    char[AK_PATH]);
 int ak_drawer_valid(const ak_json *, int placement);
@@ -724,8 +727,8 @@ apkg_status ak_root_setup(const char *root, const char *target,
                           int (*confirm)(void *, const apkg_plan *,
                                          const char *),
                           void *, const apkg_observer *, apkg_error **);
-void ak_entry_write(ak_buf *, const apkg_package *, const char *,
-                    const apkg_package *);
+void ak_entry_write(ak_buf *, const char *root, const apkg_package *,
+                    const char *, const apkg_package *);
 struct apkg_plan {
     apkg_plan_view view;
     apkg_effect_view *effects;

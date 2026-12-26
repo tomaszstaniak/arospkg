@@ -71,7 +71,7 @@ class RootExport(unittest.TestCase):
         self.assertEqual(confirmed('source-install', self.apps, 'bb').returncode, 0)
         self.assertEqual(confirmed('source-install', self.apps, 'dd').returncode, 0)
         self.assertEqual(confirmed('remove', self.apps, 'cc').returncode, 0)
-        (self.apps / 'aa/Drawer/private.txt').write_text('mine')
+        (self.apps / 'aa/private.txt').write_text('mine')
         self.assertEqual(cli('prune', self.apps).returncode, 0)
         shutil.rmtree(self.s.main)                       # no channel from here on
         before = tree(self.vol)
@@ -102,16 +102,16 @@ class RootExport(unittest.TestCase):
         self.assertEqual(cli('prune', self.apps).returncode, 0)
         data = Path(cli('root-data', self.apps).stdout.split()[0])
         shutil.rmtree(data / 'objects', ignore_errors=True)
-        (self.apps / 'aa/Drawer/program').write_bytes(b'damaged')
+        (self.apps / 'aa/program').write_bytes(b'damaged')
         seed, r1, r2 = self.export(self.d / 'Disk')
         self.assertEqual(r1.returncode, 0)
         self.assertEqual(r2.returncode, 10)
         self.assertIn('neither the store nor the installed file', r2.stderr)
-        self.assertIn('aa/Drawer/program (package aa)', r2.stderr)
+        self.assertIn('aa/program (package aa)', r2.stderr)
         self.assertFalse((seed / 'apps/state').exists())
         self.assertEqual([p.name for p in (seed / 'system/roots').iterdir() if p.name.startswith('.export.')], [])
         # The refusal changed nothing on the source.
-        self.assertEqual((self.apps / 'aa/Drawer/program').read_bytes(), b'damaged')
+        self.assertEqual((self.apps / 'aa/program').read_bytes(), b'damaged')
 
     def test_an_interrupted_change_an_earlier_layout_and_a_repeated_export_are_refused(self):
         data = Path(cli('root-data', self.apps).stdout.split()[0])
