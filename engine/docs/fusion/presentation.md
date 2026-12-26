@@ -4,7 +4,7 @@
 # Signed descriptive metadata
 
 A common descriptor may carry an optional `body.presentation` object with
-`summary`, `category`, `license` and `repository` string fields. They are author
+`summary`, `category`, `license`, `repository` and `maturity` string fields. They are author
 declarations covered by the descriptor signature and digest. They confer no
 review, runtime-test result, channel privilege or author trust. Unknown fields,
 including attempted review/test status, refuse the descriptor.
@@ -15,7 +15,14 @@ canonical JSON framing. Control characters, embedded NUL, DEL, non-string values
 and overlong text refuse instead of truncating. These are single-line descriptive
 fields. Repository is displayed as text, not fetched or executed.
 
-An absent object or field is unknown. An explicitly empty string is recorded
+`maturity` is `stable`, `testing` or `experimental`; any other word refuses the
+descriptor. Absent means stable, and `apkg-build` leaves `stable` out, so that a
+stable package is read by apkg 1.0, which refuses the field and with it the whole
+channel. An install or update by name takes a build no further from stable than
+what the caller asked for (`apkg_client_maturity`) or than the installed build of
+that name; what a package needs is held to the level of that package.
+
+An absent object or other field is unknown. An explicitly empty string is recorded
 empty. The descriptor and installed/channel views preserve the original optional
 object bytes. `apkg_presentation_field` decodes a named field to owned text without
 I/O or authentication; NOT_FOUND represents absence and OK can return an empty

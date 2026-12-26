@@ -371,7 +371,7 @@ static void only_line(buf *b, const pm_plan_pkg *k, const pm_plan_ctx *c)
 size_t pm_plan_format(const pm_plan *p, const pm_plan_ctx *c, char *out, size_t n)
 {
     buf b;
-    int i, changes = 0, updates = 0, itself = 0, unsigned_ = 0, unverified = 0, refused = 0;
+    int i, changes = 0, updates = 0, itself = 0, unsigned_ = 0, unverified = 0, refused = 0, arriving = 0;
     const pm_plan_pkg *only = NULL;
     unsigned long long wr = 0, rm = 0;
     char size[32], publishers[300] = "";
@@ -391,6 +391,7 @@ size_t pm_plan_format(const pm_plan *p, const pm_plan_ctx *c, char *out, size_t 
                asks, and nobody has to. */
             if (strcmp(k->name, "apkg")) updates++; else itself = 1;
         }
+        if (k->selected) arriving++;
         if (k->selected && !k->system && !k->verified) { if (k->unsigned_) unsigned_++; else unverified++; }
         if (k->publisher[0] && !strstr(publishers, k->publisher) && strlen(publishers) + strlen(k->publisher) + 3 < sizeof publishers)
             snprintf(publishers + strlen(publishers), sizeof publishers - strlen(publishers), "%s%s",
@@ -423,8 +424,10 @@ size_t pm_plan_format(const pm_plan *p, const pm_plan_ctx *c, char *out, size_t 
             if (p->v[i].selected && p->v[i].changed && p->v[i].archive[0])
                 put(&b, "\33bFrom:\33n AROS Archives, %s\n\33bSignature:\33n none. Nothing confirms who made it.\n"
                         "\33bSHA-256:\33n %s, computed here from the download.\n", p->v[i].archive, p->v[i].sha256);
+        if (c && c->release && arriving) put(&b, "\33bRelease:\33n %s, so its author does not call it Stable yet.\n", c->release);
         if (publishers[0]) put(&b, "\33bPublisher:\33n %s\n", publishers);
-        if (!(only && only->archive[0])) put(&b, "\33bSignatures:\33n %s\n", unverified ? "NOT all verified (see Technical details)"
+        /* Of what comes in: a removal has nothing to say about signatures. */
+        if (arriving && !(only && only->archive[0])) put(&b, "\33bSignatures:\33n %s\n", unverified ? "NOT all verified (see Technical details)"
                                         : unsigned_ ? "some packages are unsigned (imported from arospkg 0.8)"
                                                     : "verified for every package");
         if (!only) {

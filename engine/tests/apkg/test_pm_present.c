@@ -78,7 +78,20 @@ static void plans(void)
     CHECK(strstr(out, "From:\33n efefefefefefefefefefefefefefefef, AROS Packages") != NULL);
     CHECK(strstr(out, "verified for every package") != NULL);
     CHECK(strstr(out, "restart") == NULL);
-    CHECK(!strstr(out, "SHA-256"));
+    CHECK(!strstr(out, "SHA-256") && !strstr(out, "Release"));
+    c.release = "Experimental";
+    pm_plan_format(&p, &c, out, sizeof out);
+    CHECK(strstr(out, "\33bRelease:\33n Experimental") != NULL);
+    c.release = NULL;
+    /* One archive nobody signed: where it is from and what it is. */
+    q = p; q.n = 1; q.nchannels = 0;
+    q.v[0].verified = 0; q.v[0].unsigned_ = 1; q.v[0].publisher[0] = 0; q.v[0].revision = 202612240930ULL;
+    snprintf(q.v[0].archive, sizeof q.v[0].archive, "app.x86_64-aros.zip");
+    snprintf(q.v[0].sha256, sizeof q.v[0].sha256, "%064d", 7);
+    pm_plan_format(&q, &c, out, sizeof out);
+    CHECK(strstr(out, "From:\33n AROS Archives, app.x86_64-aros.zip") != NULL);
+    CHECK(strstr(out, "Signature:\33n none. Nothing confirms who made it.") != NULL);
+    CHECK(strstr(out, "uploaded 2026-12-24") != NULL && !strstr(out, "verified for every"));
     free(t);
 
     t = fixture("plan-upgrade.txt");
@@ -121,6 +134,7 @@ static void plans(void)
     pm_plan_format(&q, &c, out, sizeof out);
     CHECK(strstr(out, "\33bRemove app\33n\n\n\33bVersion:\33n 1.0\n\33bFiles:\33n 5 to remove, 241 bytes freed") != NULL);
     CHECK(strstr(strstr(out, "Remove app") + 1, "Remove app") == NULL);
+    CHECK(!strstr(out, "Signature") && !strstr(out, "Release"));
     free(t);
 
     t = fixture("plan-system.txt");

@@ -158,7 +158,13 @@ DOWNLOAD_MAX = 1024 * 1024 * 1024
 # catalogue's own business (review state, publication data, test claims).
 BUILD_KEYS = ("id", "version", "apkg_version", "revision", "summary", "category", "license", "kind", "arch", "abi",
               "subdir", "icon", "depends", "depends_checked", "conflicts", "replaces", "config",
-              "launch", "requires_system", "recommends")
+              "launch", "requires_system", "recommends", "maturity")
+# apkg 1.0 refuses a whole channel that lists a package with a maturity in its
+# signed description, so such releases go into a channel only when it is made
+# for apkg 1.1 and later (--maturity). Those of a channel for everybody are
+# left out, and said so.
+MATURITY = ("stable", "testing", "experimental")
+maturity_most = "stable"
 # Catalogue fields apkg 0.9 has no place for yet; left out, and said so.
 NOT_CARRIED = ("post_install_notes", "installs_on", "runs_on", "does_not_run_on")
 
@@ -464,6 +470,14 @@ def readable(into):
 
 def author_toml(m):
     """The manifest as tools/apkg-build reads it."""
+    level = m.get("maturity", "stable")
+    if level not in MATURITY:
+        raise Unrebuildable(f"maturity is one of {', '.join(MATURITY)}, not {level!r}")
+    if MATURITY.index(level) > MATURITY.index(maturity_most):
+        raise Unrebuildable(f"{level} release: this channel is made for stable ones that apkg 1.0 reads too "
+                            f"(--maturity {level} makes one for apkg 1.1 and later)"
+                            if maturity_most == "stable" else
+                            f"{level} release: this channel goes as far as {maturity_most}")
     keep = {k: m[k] for k in BUILD_KEYS if k in m}
     if "apkg_version" in keep:
         keep["version"] = keep.pop("apkg_version")
@@ -886,6 +900,8 @@ def main():
                          "too (repeat for more)")
     ap.add_argument("--name", default=NAME,
                     help="the repository's name in channels.json, which users see (default: %(default)s)")
+    ap.add_argument("--maturity", choices=MATURITY, default="stable",
+                    help="how far from stable its releases may be; more than stable needs apkg 1.1 on every client")
     ap.add_argument("--publisher", help="who publishes it, in channels.json (optional)")
     ap.add_argument("--published-on", help="UTC day YYYY-MM-DD (default: today)")
     ap.add_argument("--report", type=Path, help="write what happened here as JSON")
@@ -897,6 +913,8 @@ def main():
     ap.add_argument("--retry-waits", help=argparse.SUPPRESS)        # tests: seconds, comma separated
     ap.add_argument("--rewrite-url", metavar="FROM=TO", help=argparse.SUPPRESS)   # tests: a local server
     a = ap.parse_args()
+    global maturity_most
+    maturity_most = a.maturity
     # The name becomes the source's name in apkg: the same rule as source-add.
     if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9._-]| (?! ))*", a.name) or len(a.name) > 63 \
             or not a.name[-1].isalnum():

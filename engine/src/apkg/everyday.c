@@ -232,6 +232,11 @@ static apkg_status offer(ak_buf *b, const ak_offer *o, const loose *x, int first
     ak_buf_add(b, ", \"revision\": %lld", stated(x, el, version, r->revision));
     field(b, "summary", r->presentation, "summary", 1);
     field(b, "category", r->presentation, "category", 1);
+    member(b, "maturity", apkg_maturity_word(o->maturity));
+    if (o->preview) {
+        member_t(b, "preview", o->preview->version);
+        member(b, "preview_maturity", apkg_maturity_word(ak_maturity(o->preview->presentation)));
+    }
     ak_buf_add(b, ", \"arch\": \"%s\", \"abi\": \"%s\"", t.cpu, t.abi);
     ak_buf_add(b, ", \"size\": %" PRIu64 ", \"sha256\": \"%s\", \"url\": \"%s/archives/%s.pkg\"", r->archive_bytes, sha,
                o->source->endpoint, sha);
@@ -390,6 +395,8 @@ static apkg_status record(const char *root, const apkg_snapshot *s, size_t i, un
     member(&b, "kind", kind_word(&j, body));
     field(&b, "summary", v->presentation, "summary", 1);
     field(&b, "category", v->presentation, "category", 1);
+    if (!archive)
+        member(&b, "maturity", apkg_maturity_word(ak_maturity(v->presentation)));
     ak_buf_add(&b, ",\n  \"dir\": \"%s\"", name);
     if (had) {
         loose_copy(&b, &old, 0, "subdir");

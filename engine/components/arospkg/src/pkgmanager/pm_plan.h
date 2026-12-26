@@ -79,6 +79,7 @@ typedef struct {
     void *user;
     const char *requested;          /* the package the user chose; NULL for Update all */
     const char *title;              /* "Install folio", "Update all", ... */
+    const char *release;            /* "Testing", "Experimental": what is chosen is not Stable; or NULL */
 } pm_plan_ctx;
 
 /* What the user reads before Proceed: what is installed, updated and

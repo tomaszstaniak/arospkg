@@ -117,7 +117,7 @@ int main(void)
 
     CHECK(parse("INFO soliton FIELD version", &r, err) == 0 && !strcmp(r.field, "version"));
     CHECK(parse("INFO FIELD=state soliton", &r, err) == 0 && !strcmp(r.field, "state") && !strcmp(r.package, "soliton"));
-    CHECK(parse("info soliton field STATE", &r, err) == 0 && !strcmp(r.field, "STATE"));
+    CHECK(parse("info soliton field STATE", &r, err) == 0 && !strcmp(r.field, "state"));
     bad("INFO soliton FIELD", "BADARGS FIELD needs a value");
     bad("INFO FIELD state", "BADARGS INFO needs PACKAGE");
 
@@ -125,6 +125,7 @@ int main(void)
     CHECK(parse("LIST INSTALLED", &r, err) == 0 && r.installed);
     CHECK(parse("LIST MATCH \"card game\"", &r, err) == 0 && !strcmp(r.match, "card game"));
     CHECK(parse("LIST installed MATCH=sol", &r, err) == 0 && r.installed && !strcmp(r.match, "sol"));
+    CHECK(parse("LIST SOURCE=main MATURITY experimental", &r, err) == 0 && !strcmp(r.source, "main") && !strcmp(r.maturity, "experimental"));
     bad("LIST INSTALLED=1", "BADARGS INSTALLED takes no value");
     bad("LIST soliton", "BADARGS LIST: unexpected argument");
 

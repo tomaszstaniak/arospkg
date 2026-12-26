@@ -102,6 +102,10 @@ static const char *hint_root;
 /* Names per kind in the summary after apkg update. */
 #define NEWS_SUMMARY_NAMES 5
 
+static const char *maturity_name(const char *word)
+{
+    return !strcmp(word, "testing") ? "Testing" : !strcmp(word, "experimental") ? "Experimental" : "Stable";
+}
 static void show_rich(pkg_ctx *c, const char *index, const char *id, const pkg_details *d)
 {
     char version[80], text[1200], why[240];
@@ -132,6 +136,12 @@ static void show_rich(pkg_ctx *c, const char *index, const char *id, const pkg_d
     else if (!d->in_index) pr_field("Catalogue", "no longer lists this package", PR_YELLOW);
     if (d->ambiguous) pr_field("Selection", "multiple matching builds; installation refused", PR_RED);
     if (*d->e.category) pr_field("Category", d->e.category, -1);
+    if (*d->e.maturity) pr_field("Release", maturity_name(d->e.maturity), strcmp(d->e.maturity, "stable") ? PR_YELLOW : -1);
+    if (*d->e.preview) {
+        snprintf(text, sizeof text, "%s, %s; install --%s takes it", d->e.preview, maturity_name(d->e.preview_maturity),
+                 d->e.preview_maturity);
+        pr_field("Also offered", text, -1);
+    }
     /* Before the technical sections: "needs the original game data" is
        what decides whether to install at all. */
     print_notes(d, 0);
@@ -213,6 +223,13 @@ static pkg_status show_package(pkg_ctx *c, const char *index, const char *id, pk
     else if (!d.in_index) printf("  index:        does not list it any more\n");
     if (d.ambiguous) printf("  ambiguous:    the index lists %d builds of it for this system; install refuses\n", d.ambiguous);
     if (d.e.category[0]) printf("  category:     %s\n", d.e.category);
+    if (d.e.maturity[0]) printf("  release:      %s\n", maturity_name(d.e.maturity));
+    if (d.e.preview[0]) {
+        char cmd[PKG_MAXPATH + 80], words[PKG_MAXID + 24];
+        snprintf(words, sizeof words, "install --%s %s", d.e.preview_maturity, id);
+        cmd_hint(cmd, sizeof cmd, hint_root, words);
+        printf("  also offered: %s, %s: %s\n", d.e.preview, maturity_name(d.e.preview_maturity), cmd);
+    }
     if (d.in_index) {
         printf("  target:       %s, ABI %s", d.e.arch[0] ? d.e.arch : "?", d.e.abi[0] ? d.e.abi : "?");
         if (d.nvariants > 1) printf(" (the index lists: %s)", d.variants);
@@ -309,7 +326,7 @@ static void show_archive(pkg_ctx *c, const ak_archive *a)
                                   : a->compat == AK_COMPAT_NO ? "no, it is built for another system"
                                                               : "not known: its file name does not state a platform");
     printf("  signature:    none\n");
-    printf("  maturity:     not stated\n");
+    printf("  release:      not stated\n");
     printf("  uploaded:     %s\n", *day ? day : "not known");
     printf("  archive:      %s, %llu bytes\n", a->file, (unsigned long long)a->size);
     printf("  address:      %s\n", url);
@@ -340,6 +357,8 @@ static void search_table(const pkg_entries *es, int hidden)
             snprintf(note, sizeof note, "%s: %s/%s", why, p->arch, p->abi);
         }
         if (archive) snprintf(note + strlen(note), sizeof note - strlen(note), ", %s", APKG_ARCHIVES_NAME);
+        else if (*p->maturity && strcmp(p->maturity, "stable"))
+            snprintf(note + strlen(note), sizeof note - strlen(note), ", %s", maturity_name(p->maturity));
         if (*p->version) rev_label(version, sizeof version, p->version, p->revision);
         else strcpy(version, "-");
         pr_search_row(p->id, version, archive && !p->installed ? "available" : p->installed ? "installed" : "not installed", p->summary, note);
@@ -417,6 +436,8 @@ static void print_rows(pkg_ctx *c, const pkg_entries *es, int hidden)
         printf(", \"arch\": ");                       jstr(p->arch);
         printf(", \"abi\": ");                        jstr(p->abi);
         printf(", \"kind\": ");                       jstr(p->kind);
+        printf(", \"maturity\": ");
+        if (*p->maturity) jstr(p->maturity); else printf("null");
         printf(", \"source\": ");
         jstr(!strcmp(p->kind, VIEW_ARCHIVE) || (p->installed && view_from_archives(c, p->id)) ? APKG_ARCHIVES_NAME : view_source(c, p->id));
         printf(", \"size\": %ld, \"ours\": %s, \"installed\": %s }",
@@ -1201,6 +1222,10 @@ void apkg_classic_usage(void)
            "  --to <dir>        With install: put it in this drawer, for example Work:Programs;\n"
            "                    with download and extract: use it instead of the current one\n"
            "  --remember        With install --to: and there again whenever it is installed\n"
+           "  --testing         With install and show: accept a Testing release\n"
+           "  --experimental    With install and show: accept an Experimental release too\n"
+           "  --maturity <level>  With search and list: only stable, testing, experimental,\n"
+           "                    or unknown (archives state none)\n"
            "  --plain           Disable formatting and progress output\n"
            "  --color=<mode>    Colour output: auto, always or never\n"
            "  --json            Output search, list, outdated and recent as JSON\n"
@@ -1771,6 +1796,8 @@ static int one(int argc, char **argv)
     int group_rc = -1, shown = 0;    /* upgrade --all: its own exit status; errors already shown */
     int expect = -1, retry = 0, json = 0, dry = 0, fetch = 0, plain = 0, color = PR_COLOR_AUTO, check = 0, all = 0;
     int later = 0;
+    int level = APKG_STABLE;         /* --testing, --experimental */
+    const char *only = NULL;         /* --maturity */
     int limit = -1, days = -1, builds = 0, added_only = 0, last_update = 0, rc_dry = 0;
     const char *since = NULL;
     int changing;
@@ -1809,6 +1836,9 @@ static int one(int argc, char **argv)
         else if (!strcmp(argv[i], "--clear")) clear = 1;
         else if (!strcmp(argv[i], "--builds")) builds = 1;
         else if (!strcmp(argv[i], "--added")) added_only = 1;
+        else if (!strcmp(argv[i], "--testing")) level = APKG_TESTING;
+        else if (!strcmp(argv[i], "--experimental")) level = APKG_EXPERIMENTAL;
+        else if (!strcmp(argv[i], "--maturity") && i + 1 < argc) only = argv[++i];
         else if (!strcmp(argv[i], "--yes")) assume_yes = 1;
         else if (!strcmp(argv[i], "--since-last-update")) last_update = 1;
         else if (!strcmp(argv[i], "--verbose")) pkg_set_verbose(1);
@@ -1891,6 +1921,18 @@ static int one(int argc, char **argv)
     }
     if (!strcmp(cmd, "place")) return place_command(root, rest, nrest, category, usual, forget, leave, json);
     changing = !strcmp(cmd, "install") || !strcmp(cmd, "upgrade") || !strcmp(cmd, "remove") || !strcmp(cmd, "rollback");
+    if (level && strcmp(cmd, "install") && strcmp(cmd, "show")) {
+        printf("apkg %s: --testing and --experimental go only with install and show. Nothing was changed.\n", cmd);
+        return 5;
+    }
+    if (only && ((strcmp(cmd, "search") && strcmp(cmd, "list")) || (strcmp(only, "stable") && strcmp(only, "testing") &&
+                 strcmp(only, "experimental") && strcmp(only, "unknown")))) {
+        printf("apkg %s: --maturity goes with search and list, and takes stable, testing, experimental or unknown\n", cmd);
+        return 5;
+    }
+    apkg_client_maturity(level);
+    ak_maturity_show(level);
+    view_only_maturity(only);
     /* --all stands for every name, so it goes with no name and only where it
        means something. Checked before anything reads or changes the drawer. */
     if (all && ((strcmp(cmd, "outdated") && strcmp(cmd, "upgrade")) || arg)) {
@@ -2031,10 +2073,14 @@ static int one(int argc, char **argv)
                    "         command will recover them.\n", pending);
     }
 
-    if (!strcmp(cmd, "list") && json) {
+    if (!strcmp(cmd, "list") && (json || only)) {
         pkg_entries es;
         st = pkg_installed(c, index, &es, &e);
-        if (st == PKG_OK) print_rows(c, &es, 0);
+        if (st == PKG_OK) {
+            view_keep_maturity(&es);
+            if (json) print_rows(c, &es, 0);
+            else for (i = 0; i < es.n; i++) puts(es.v[i].id);
+        }
         pkg_entries_free(&es);
     } else if (!strcmp(cmd, "list")) {
         char *out = NULL;
@@ -2253,6 +2299,28 @@ static int one(int argc, char **argv)
         snprintf(doing, sizeof doing, "install %s", arg);
         doing_id = arg;
         cancel_noun = "Installation";
+        {
+            /* A release its author does not call Stable is somebody's
+               decision, not what a name happens to stand for. */
+            pkg_details *d = (pkg_details *)calloc(1, sizeof *d);
+            char hint[PKG_MAXPATH + 80], words[PKG_MAXID + 24];
+            pkg_err none; memset(&none, 0, sizeof none);
+            if (d && !index && pkg_details_get(c, NULL, arg, d, &none) == PKG_OK && !d->e.installed
+                && ((level < APKG_TESTING && !strcmp(d->e.maturity, "testing"))
+                    || (level < APKG_EXPERIMENTAL && !strcmp(d->e.maturity, "experimental")))) {
+                snprintf(e.summary, sizeof e.summary, "%s %s is %s", arg, d->e.version,
+                         !strcmp(d->e.maturity, "testing") ? "a Testing release" : "an Experimental release");
+                snprintf(words, sizeof words, "install --%s %s", d->e.maturity, arg);
+                cmd_hint(hint, sizeof hint, root, words);
+                snprintf(e.detail, sizeof e.detail, "No Stable one is offered. To install it: %s", hint);
+                e.status = PKG_E_REQUIRES;
+                free(d);
+                if (json) json_error(&e); else show(&e);
+                pkg_close(c);
+                return 10;
+            }
+            free(d);
+        }
         {
             /* The plan first: what it needs, what it replaces, what it
                refuses. Only a plan beyond the package itself is asked about. */

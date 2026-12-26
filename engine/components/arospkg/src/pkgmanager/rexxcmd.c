@@ -13,20 +13,20 @@
 #include <string.h>
 
 /* One argument of a template: name and kind, as ReadArgs spells them. */
-typedef enum { A_POS_PKG, A_POS_ID, A_KEY_FIELD, A_KEY_MATCH, A_KEY_TO, A_KEY_SOURCE, A_SWITCH_INSTALLED, A_SWITCH_SHOW, A_SWITCH_ON, A_SWITCH_OFF } argkind;
+typedef enum { A_POS_PKG, A_POS_ID, A_KEY_FIELD, A_KEY_MATCH, A_KEY_TO, A_KEY_SOURCE, A_KEY_MATURITY, A_SWITCH_INSTALLED, A_SWITCH_SHOW, A_SWITCH_ON, A_SWITCH_OFF } argkind;
 
 typedef struct {
     rx_cmd      cmd;
     const char *name;
     int         nargs;
-    argkind     args[3];
+    argkind     args[4];
     int         required;       /* the positional must be given */
 } cmddef;
 
 static const cmddef cmds[] = {
     { RXC_VERSION,      "VERSION",      0, { 0 }, 0 },
     { RXC_HELP,         "HELP",         0, { 0 }, 0 },
-    { RXC_LIST,         "LIST",         3, { A_SWITCH_INSTALLED, A_KEY_MATCH, A_KEY_SOURCE }, 0 },
+    { RXC_LIST,         "LIST",         4, { A_SWITCH_INSTALLED, A_KEY_MATCH, A_KEY_SOURCE, A_KEY_MATURITY }, 0 },
     { RXC_INFO,         "INFO",         2, { A_POS_PKG, A_KEY_FIELD }, 1 },
     { RXC_REQUIREMENTS, "REQUIREMENTS", 1, { A_POS_PKG }, 1 },
     { RXC_SHOW,         "SHOW",         1, { A_POS_PKG }, 1 },
@@ -66,6 +66,7 @@ static const char *argname(argkind k)
     case A_SWITCH_INSTALLED: return "INSTALLED";
     case A_SWITCH_SHOW: return "SHOW";
     case A_KEY_SOURCE: return "SOURCE";
+    case A_KEY_MATURITY: return "MATURITY";
     case A_SWITCH_ON: return "ON";
     case A_SWITCH_OFF: return "OFF";
     }
@@ -184,7 +185,13 @@ static int set_arg(rx_req *r, argkind k, const char *v, char *err, size_t errn)
 {
     switch (k) {
     case A_POS_PKG:   return put(r->package, sizeof r->package, "PACKAGE", v, err, errn);
-    case A_KEY_FIELD: return put(r->field, sizeof r->field, "FIELD", v, err, errn);
+    case A_KEY_FIELD: {
+        /* ARexx writes a word in capitals unless it is quoted. */
+        char *p;
+        int rc = put(r->field, sizeof r->field, "FIELD", v, err, errn);
+        for (p = r->field; !rc && *p; p++) *p = (char)tolower((unsigned char)*p);
+        return rc;
+    }
     case A_KEY_MATCH: return put(r->match, sizeof r->match, "MATCH", v, err, errn);
     case A_KEY_TO:    return put(r->to, sizeof r->to, "TO", v, err, errn);
     case A_POS_ID: {
@@ -195,6 +202,7 @@ static int set_arg(rx_req *r, argkind k, const char *v, char *err, size_t errn)
         r->job = id; return 0;
     }
     case A_KEY_SOURCE: return put(r->source, sizeof r->source, "SOURCE", v, err, errn);
+    case A_KEY_MATURITY: return put(r->maturity, sizeof r->maturity, "MATURITY", v, err, errn);
     case A_SWITCH_INSTALLED: case A_SWITCH_SHOW: case A_SWITCH_ON: case A_SWITCH_OFF: return 0;
     }
     return -1;
@@ -204,7 +212,7 @@ int rx_parse(const char *line, rx_req *r, char *err, size_t errn)
 {
     char word[24]; size_t k = 0;
     const cmddef *d = NULL;
-    token t[MAXTOK]; int nt, i, j, given[3] = { 0, 0, 0 };
+    token t[MAXTOK]; int nt, i, j, given[4] = { 0 };
 
     memset(r, 0, sizeof *r);
     err[0] = 0;

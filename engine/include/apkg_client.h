@@ -569,6 +569,14 @@ apkg_status apkg_client_import_postpone(const char *root, int on, apkg_error **)
  * values, or is NULL. A later one replaces it. (transfer.c) */
 void apkg_client_keep_rejected(int on);
 const char *apkg_client_rejected(void);
+/* How far a release is, signed by its author in the package's description:
+ * Stable unless it says otherwise. An installation by name takes Testing or
+ * Experimental builds only after apkg_client_maturity said so, for this
+ * operation; an installed one gets later builds up to its own level, and a
+ * Stable one never becomes anything else by an update. */
+enum { APKG_STABLE, APKG_TESTING, APKG_EXPERIMENTAL };
+void apkg_client_maturity(int most);
+const char *apkg_maturity_word(int level); /* "stable", "testing", "experimental" */
 /* Places (src/apkg/places.c): drawers besides `main` that hold applications of
  * the same user, each a root of its own with the policy and sources of main.
  * An application stays where it was installed: only a new installation looks

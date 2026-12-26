@@ -175,3 +175,27 @@ Upload the new archive under a new address. Change `version`, or raise `revision
 An application's drawer must not hold programs for another CPU (an m68k or PowerPC build beside the AROS one, original Amiga game files that are programs), and every installed name must be printable ASCII without `\`. `apkg-pack check` names such members. Remove or rename them in your next archive. Until then a maintainer can leave exactly those members out of the signed package in the catalogue's `aros-packages.toml` (`[[leave_out]]`, for that archive's SHA-256), when the program works without them; every other file is installed with your bytes. A name that is not UTF-8 is read there as Latin-1, the AROS character set.
 
 If the new archive cannot be downloaded, its bytes differ from the manifest, or it cannot be built, the channel keeps the version it already has and the maintainers see the reason in the publication run. A version leaves the channel only when a newer one replaces it or a maintainer withdraws it in the catalogue's `aros-packages.toml`.
+
+## Testing and Experimental releases
+
+A release people should not get by accident says so in its manifest. The browser OWB, whose port still crashes on some pages, would be described like this:
+
+```toml
+id = "owb"
+version = "12.0"
+revision = 42
+maturity = "experimental"
+summary = "Web browser based on WebKit"
+category = "network/browser"
+kind = "app"
+arch = "x86_64"
+abi = "v1"
+subdir = "OWB"
+depends_checked = true
+```
+
+apkg 1.1 lists it with the word *Experimental* and installs it only with `apkg install --experimental owb`, or after the user has confirmed it in PkgManager. Those who installed it get its later releases. When the program is ready, publish a newer version or revision without the `maturity` line: everybody is offered it, and those who had the experimental one are updated to it.
+
+`"testing"` works the same way, one step closer to stable: use it for a release candidate. A stable release can stay in the catalogue beside a testing or experimental one.
+
+apkg 1.0 does not know the field and refuses a whole channel that has such an entry. AROS Packages therefore leaves these releases out of the channel 1.0 reads. If you run a channel of your own, `mkchannel.py --maturity experimental` includes them; publish it at an address of its own as long as some of your users have apkg 1.0.

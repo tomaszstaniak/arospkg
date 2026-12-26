@@ -98,6 +98,7 @@ typedef struct {
        "Places"); common_place: root may have to be made one first. */
     char            common_main[PKG_MAXPATH];
     int             common_place;
+    int             common_maturity; /* 0 Stable, 1 Testing, 2 Experimental: the furthest the user agreed to */
     int             common_archive; /* JOB_COMMON_SOURCE_INSTALL: id is one of AROS Archives */
 #endif
     char            index[PKG_MAXPATH];

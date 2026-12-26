@@ -69,7 +69,7 @@
 
 enum { ID_SEARCH = 1, ID_INSTALL, ID_REMOVE, ID_UPDATE, ID_CANCEL, ID_SELECT, ID_FILTER,
        ID_UPGRADE, ID_ROLLBACK, ID_PROCEED, ID_DECLINE, ID_ABOUT, ID_ABOUT_CLOSE, ID_OPEN, ID_RUN, ID_VERIFY,
-       ID_SYSUPDATES, ID_MAIN, ID_DETAILS, ID_BACK, ID_QUIT, ID_ROWCLICK, ID_ROWDOUBLE, ID_ONLYINST, ID_SOURCE, ID_ALLSYS, ID_GET, ID_UNPACK,
+       ID_SYSUPDATES, ID_MAIN, ID_DETAILS, ID_BACK, ID_QUIT, ID_ROWCLICK, ID_ROWDOUBLE, ID_ONLYINST, ID_SOURCE, ID_ALLSYS, ID_GET, ID_UNPACK, ID_PREVIEW, ID_RELEASE,
        ID_UPGRADEALL, ID_PREFS, ID_PREFS_CLOSE, ID_SRC_SELECT, ID_SRC_CLICK, ID_SRC_DOUBLE, ID_SRC_ADD,
        ID_SRC_REMOVE, ID_SRC_TOGGLE, ID_SRC_REFRESH, ID_SYS_CHECK, ID_SYS_DETAILS, ID_DL_LIMIT, ID_DL_CLEAR, ID_ADD_OK, ID_ADD_CANCEL,
        ID_ADD_ADVANCED, ID_SETUP, ID_INSTALL_IN, ID_PLACES, ID_TECH, ID_CHECK, ID_SELFUPDATE, ID_UNQUEUE,
@@ -78,7 +78,7 @@ enum { ID_SEARCH = 1, ID_INSTALL, ID_REMOVE, ID_UPDATE, ID_CANCEL, ID_SELECT, ID
 static Object *app, *win, *menus, *str_search, *lst_side, *lst_sidelist, *txt_view, *lst, *lst_list,
               *gauge, *grp_progress, *btn_cancel,
               *btn_open, *btn_details, *btn_upall, *btn_update,
-              *btn_main2, *btn_open2, *btn_remove2, *btn_get2, *btn_unpack2, *cyc_source, *grp_source, *chk_all, *grp_all, *btn_back, *grp_head,
+              *btn_main2, *btn_open2, *btn_remove2, *btn_get2, *btn_unpack2, *btn_preview2, *cyc_release, *grp_release, *grp_origin, *cyc_source, *grp_source, *chk_all, *grp_all, *btn_back, *grp_head,
               *win_confirm, *btn_proceed, *btn_decline, *btn_tech,
               /* The page's pictures: the icon, and the screenshots in a strip */
               *pic_icon2, *pic_car[PM_SHOTS], *grp_car, *virt_car, *grp_carnav, *btn_prev, *btn_next, *txt_caption,
@@ -185,6 +185,7 @@ static int legacy_root(void);
 static pm_source arch_src;
 static int all_systems;                 /* archives for other systems too */
 static int archives_hidden;
+static int release_chosen;              /* the release filter: an entry of release_entries, 0 for all */
 static char source_chosen[PM_SOURCE_NAME];  /* the source filter, "" for all */
 static int may_queue(void)
 {
@@ -290,6 +291,15 @@ static const char *source_words_of(const pm_app *a)
     return a->source[0] ? a->source : a->installed ? "(installed only)" : "-";
 }
 
+/* What is not Stable says so beside its version, in every view. */
+static void row_version(const pm_app *a, char *out, size_t n)
+{
+    size_t k;
+    pm_app_version(a, out, n);
+    k = strlen(out);
+    if (pm_maturity_level(a->maturity)) snprintf(out + k, n - k, " (%s)", pm_maturity_word(a->maturity));
+}
+
 AROS_UFH3S(void, display_func,
     AROS_UFHA(struct Hook *, hook,  A0),
     AROS_UFHA(char **,       array, A2),
@@ -320,7 +330,7 @@ AROS_UFH3S(void, display_func,
             snprintf(img, sizeof img, "\33O[%08lx]", (unsigned long)(IPTR)row_img[at]);
         snprintf(name, sizeof name, "%s", pm_app_title(a));
         text_fit(name, name_room);
-        pm_app_version(a, ver, sizeof ver);
+        row_version(a, ver, sizeof ver);
         text_fit(ver, version_room);
         /* In the two news views the summary starts with what is new about
            the row, and since when. */
@@ -379,7 +389,7 @@ static void columns_measure(const char *term, const char *button)
         char ver[240];
         if (!passes_filters(&apps.v[i], term)) continue;
         if ((w = text_width(&rp, pm_app_title(&apps.v[i]))) > namew) namew = w;
-        pm_app_version(&apps.v[i], ver, sizeof ver);
+        row_version(&apps.v[i], ver, sizeof ver);
         if ((w = text_width(&rp, ver)) > verw) verw = w;
         if (row_sources && (w = text_width(&rp, source_words_of(&apps.v[i]))) > srcw) srcw = w;
         if (row_img && row_img[i]) icons = 1;
@@ -638,8 +648,10 @@ static Object *source_cycle(void)
     return CycleObject, ButtonFrame, MUIA_CycleChain, 1, MUIA_Cycle_Entries, (IPTR)source_entries,
         MUIA_ShortHelp, (IPTR)"Show the applications of one source.", End;
 }
+static const char *release_entries[] = { "All releases", "Stable", "Testing", "Experimental", "Not stated", NULL };
 static void source_filter_update(void)
 {
+    static int sources_many;
     static char was[(PM_SOURCES_MAX + 2) * PM_SOURCE_NAME];
     char now[sizeof was];
     size_t k = 0;
@@ -673,7 +685,21 @@ static void source_filter_update(void)
             DoMethod(made, MUIM_Notify, MUIA_Cycle_Active, MUIV_EveryTime, (IPTR)app, 2, MUIM_Application_ReturnID, ID_SOURCE);
         }
         DoMethod(grp_source, MUIM_Group_ExitChange);
-        SetAttrs(grp_all, MUIA_ShowMe, n > 2, TAG_DONE);
+        SetAttrs(grp_origin, MUIA_ShowMe, n > 2, TAG_DONE);
+        sources_many = n > 2;
+    }
+    {
+        /* The release filter is there once something is not Stable. */
+        static int was_far;
+        int far = 0;
+        for (i = 0; i < apps.n && !far; i++) far = pm_maturity_level(apps.v[i].maturity) || pm_maturity_level(apps.v[i].preview_maturity);
+        if (!far && release_chosen) {
+            release_chosen = 0;
+            SetAttrs(cyc_release, MUIA_NoNotify, TRUE, MUIA_Cycle_Active, 0, TAG_DONE);
+        }
+        if (far != was_far) SetAttrs(grp_release, MUIA_ShowMe, far, TAG_DONE);
+        was_far = far;
+        SetAttrs(grp_all, MUIA_ShowMe, sources_many || far, TAG_DONE);
     }
     SetAttrs(chk_all, MUIA_Disabled, !arch_src.enabled, TAG_DONE);
 }
@@ -682,6 +708,8 @@ static int passes_filters(const pm_app *a, const char *term)
 {
     if (only_installed && !a->installed) return 0;
     if (source_chosen[0] && strcmp(a->source, source_chosen)) return 0;
+    if (release_chosen && strcmp(pm_maturity_word(a->maturity), release_entries[release_chosen])
+        && !(a->preview[0] && !strcmp(pm_maturity_word(a->preview_maturity), release_entries[release_chosen]))) return 0;
     if (cat_chosen[0]) {
         char top[32];
         top_category(a->category, top, sizeof top);
@@ -1180,7 +1208,7 @@ static void search_acknowledged(void)
 
 /* The buttons of the selected application, under the list and on its page. */
 static int main_action;
-static struct { int install, run, upgrade, rollback, verify, open, remove, restart, fetch; } can;
+static struct { int install, run, upgrade, rollback, verify, open, remove, restart, fetch, preview; } can;
 
 static void show_actions(int off)
 {
@@ -1199,17 +1227,21 @@ static void show_actions(int off)
     if (waits_for) { label = "Do not wait"; main_action = ID_UNQUEUE; off_install = 0; }
     {
         /* The page's header is laid out again when its buttons change. */
-        static int was_open = -1, was_remove = -1, was_get = -1;
+        static int was_open = -1, was_remove = -1, was_get = -1, was_preview = -1;
+        static char preview_label[60];
         static const char *was_label;
-        int change = was_open != open_too || was_remove != !!can.remove || was_get != !!can.fetch || was_label != label;
+        int change = was_open != open_too || was_remove != !!can.remove || was_get != !!can.fetch || was_label != label
+                     || was_preview != !!can.preview;
         if (change) DoMethod(grp_head, MUIM_Group_InitChange);
         SetAttrs(btn_main2, MUIA_Text_Contents, (IPTR)label, MUIA_Disabled, off_install || !main_action, TAG_DONE);
         SetAttrs(btn_open2,   MUIA_ShowMe, open_too, MUIA_Disabled, off, TAG_DONE);
         SetAttrs(btn_remove2, MUIA_ShowMe, can.remove, MUIA_Disabled, off_remove, TAG_DONE);
         SetAttrs(btn_get2,    MUIA_ShowMe, can.fetch, MUIA_Disabled, off, TAG_DONE);
         SetAttrs(btn_unpack2, MUIA_ShowMe, can.fetch, MUIA_Disabled, off, TAG_DONE);
+        if (can.preview && a) snprintf(preview_label, sizeof preview_label, "%s %.30s...", pm_maturity_word(a->preview_maturity), a->preview);
+        SetAttrs(btn_preview2, MUIA_ShowMe, can.preview, MUIA_Disabled, off, MUIA_Text_Contents, (IPTR)preview_label, TAG_DONE);
         if (change) DoMethod(grp_head, MUIM_Group_ExitChange);
-        was_open = open_too; was_remove = !!can.remove; was_get = !!can.fetch; was_label = label;
+        was_open = open_too; was_remove = !!can.remove; was_get = !!can.fetch; was_label = label; was_preview = !!can.preview;
     }
     SetAttrs(btn_open,    MUIA_ShowMe, can.open, MUIA_Disabled, off, TAG_DONE);
     SetAttrs(btn_details, MUIA_Disabled, !a, TAG_DONE);
@@ -1223,6 +1255,7 @@ static void show_actions(int off)
     DoMethod(menus, MUIM_SetUData, ID_REMOVE,   MUIA_Menuitem_Enabled, !off_remove && can.remove);
     DoMethod(menus, MUIM_SetUData, ID_GET,      MUIA_Menuitem_Enabled, !off && can.fetch);
     DoMethod(menus, MUIM_SetUData, ID_UNPACK,   MUIA_Menuitem_Enabled, !off && can.fetch);
+    DoMethod(menus, MUIM_SetUData, ID_PREVIEW,  MUIA_Menuitem_Enabled, !off && can.preview);
     DoMethod(menus, MUIM_SetUData, ID_UPDATE,   MUIA_Menuitem_Enabled, !off);
     SetAttrs(btn_upall,  MUIA_ShowMe, apps.updates > 0, MUIA_Disabled, off, TAG_DONE);
     SetAttrs(btn_update, MUIA_Disabled, off, TAG_DONE);
@@ -1498,6 +1531,9 @@ static void show_detail(void)
     if (o && o->repository[0]) tb_add(&b, "\33bWebsite:\33n %s\n", o->repository);
     else if (r && r->project[0]) tb_add(&b, "\33bWebsite:\33n %s\n", r->project);
     if (a->category[0]) tb_add(&b, "\33bCategory:\33n %s\n", a->category);
+    if (a->maturity[0] || a->archive) tb_add(&b, "\33bRelease:\33n %s\n", pm_maturity_word(a->maturity));
+    if (a->preview[0]) tb_add(&b, "\33bAlso offered:\33n %s, %s. It is installed only when you choose it.\n",
+                              a->preview, pm_maturity_word(a->preview_maturity));
     if (a->archive && !strcmp(a->state, "archive-unavailable")) tb_add(&b, "\33bCompatibility:\33n not known to run on this system\n");
     else if (a->archive) tb_add(&b, "\33bCompatibility:\33n for this system, by the archive's name\n");
     else if (!strcmp(a->state, "unavailable")) tb_add(&b, "\33bCompatibility:\33n no build for this system\n");
@@ -1581,6 +1617,7 @@ static void show_detail(void)
     can.restart = a->action == PM_ACT_RESTART;
     can.open = can.verify = can.remove = can.rollback = a->installed;
     can.fetch = pm_app_can_get(a);
+    can.preview = a->preview[0] && !a->archive && a->action != PM_ACT_RESTART;
     can.run = a->installed && (a->start == PM_START_READY || a->start == PM_START_UNKNOWN);
     show_actions(busy_now());
 }
@@ -1689,7 +1726,7 @@ static void finish(rx_job *j, rx_jobstate st, const char *error, const char *mes
 /* What the worker is to do it on: a package or source name, and for a new
    source or the update of arospkg its address and channel id; for the
    screenshots of an application, its version. */
-typedef struct { const char *id, *endpoint, *channel, *version, *place; } job_args;
+typedef struct { const char *id, *endpoint, *channel, *version, *place; int maturity; } job_args;
 static int was_installed;         /* the job's package, when it began */
 
 /* On a drawer of arospkg 0.8 that was not imported: what needs no import. */
@@ -1752,6 +1789,9 @@ static int start(job_kind kind, const job_args *ja)
             cur.common_place = 1;
         }
     }
+    /* The row's own release, which the plan names before anything is done, or
+       the further one the user chose. */
+    cur.common_maturity = ja && ja->maturity ? ja->maturity : of && !of->installed ? pm_maturity_level(of->maturity) : 0;
     cur.common_archive = of && of->archive && (kind == JOB_COMMON_SOURCE_INSTALL || kind == JOB_UPGRADE);
     snprintf(cur.current, sizeof cur.current, "%s", PM_VERSION);
     cur.reply = port;
@@ -2081,6 +2121,8 @@ static int script_unattended(void)
     int i, changed = 0, own = 0;
     /* An archive nobody signed is the user's to accept, every time. */
     if (cur.common_archive) return 0;
+    /* So is a release its author does not call Stable. */
+    if (cur.common_maturity) return 0;
     /* Asked for while another operation ran: that press was the answer, for
        just this package in the version the row showed. */
     if (origin_is("queue")) return confirm_readable && !confirm_blocked && pm_queue_plan_is(&queued_now, &plan_shown);
@@ -2165,6 +2207,18 @@ static void ask_for(pm_qkind kind, const pm_app *a, const char *place)
     logline("queue: %d %s rc=%d waiting=%d", (int)kind, queue.n ? queue.v[queue.n - 1].name : "-", rc, queue.n);
     relist_keep("queue");
     status(line);
+}
+/* Package > the Testing or Experimental release: the user's own choice, asked
+   about once more by the plan. */
+static void take_preview(void)
+{
+    const pm_app *a = selected();
+    job_args ja;
+    if (!a || !can.preview || busy_now()) return;
+    memset(&ja, 0, sizeof ja);
+    ja.id = a->name;
+    ja.maturity = pm_maturity_level(a->preview_maturity);
+    begin_args(JOB_COMMON_SOURCE_INSTALL, &ja, "window");
 }
 static void unqueue(const pm_app *a)
 {
@@ -2290,6 +2344,8 @@ static void confirm_build(void)
     c.channel_source = source_with_channel;
     c.requested = cur.kind == JOB_COMMON_UPGRADE_ALL ? NULL : cur.common_archive && !strncmp(cur.id, "archives/", 9) ? cur.id + 9 : cur.id;
     c.title = title;
+    if (cur.common_maturity) c.release = cur.common_maturity == 2 ? "Experimental" : "Testing";
+    else if (a && cur.kind == JOB_COMMON_SOURCE_INSTALL && pm_maturity_level(a->maturity)) c.release = pm_maturity_word(a->maturity);
     k = pm_plan_format(&plan_shown, &c, confirm_readable, cap);
     /* Update all: what waits for a restart, said where the list is. */
     if (cur.kind == JOB_COMMON_UPGRADE_ALL && apps.restarts && k < cap) {
@@ -3752,10 +3808,15 @@ static void rx_rows(void)
     if (!busy_now() && !rows_current()) refill_keep("arexx");
 }
 
-/* LIST [INSTALLED] [MATCH m]: names, from the same rows as the window. */
+/* LIST [INSTALLED] [MATCH m] [SOURCE s] [MATURITY l]: names, from the same rows as the window. */
 static void rx_list(rexx_msg *m, const rx_req *r)
 {
     size_t k = 0; int i, over = 0, offered = 0;
+    if (r->maturity[0] && strcasecmp(r->maturity, "stable") && strcasecmp(r->maturity, "testing")
+        && strcasecmp(r->maturity, "experimental") && strcasecmp(r->maturity, "unknown")) {
+        rx_fail(m, RX_RC_FAIL, "BADARGS MATURITY takes stable, testing, experimental or unknown");
+        return;
+    }
     rx_rows();
     rxout[0] = 0;
     for (i = 0; i < apps.n && !over; i++) {
@@ -3765,6 +3826,7 @@ static void rx_list(rexx_msg *m, const rx_req *r)
         if (!r->installed && !apps.v[i].source[0]) continue;
         if (r->source[0] && strcasecmp(apps.v[i].source, r->source)) continue;
         if (r->match[0] && !pm_app_matches(&apps.v[i], r->match)) continue;
+        if (r->maturity[0] && strcasecmp(apps.v[i].maturity[0] ? apps.v[i].maturity : "unknown", r->maturity)) continue;
         if (k + n + 2 > sizeof rxout) { over = 1; break; }
         if (k) rxout[k++] = ' ';
         memcpy(rxout + k, apps.v[i].name, n + 1); k += n;
@@ -3776,7 +3838,7 @@ static void rx_list(rexx_msg *m, const rx_req *r)
 
 /* INFO beside the fields of arospkg 0.8 (pm_view.h): what a system with
    several sources adds. `offer` is what the engine makes of the offer. */
-static const char app_fields[] = "name source publisher signature offer action installed location file uploaded";
+static const char app_fields[] = "name source publisher signature offer action installed location file uploaded maturity preview";
 
 static int app_field(const pm_app *a, const char *f, char *out, size_t n)
 {
@@ -3786,6 +3848,8 @@ static int app_field(const pm_app *a, const char *f, char *out, size_t n)
     else if (!strcmp(f, "signature")) snprintf(out, n, "%s", a->archive ? "none" : a->source[0] ? "verified" : "");
     else if (!strcmp(f, "file")) snprintf(out, n, "%s", a->file);
     else if (!strcmp(f, "uploaded")) snprintf(out, n, "%s", a->uploaded);
+    else if (!strcmp(f, "maturity")) snprintf(out, n, "%s", a->maturity[0] ? a->maturity : "unknown");
+    else if (!strcmp(f, "preview")) snprintf(out, n, "%s%s%s", a->preview, a->preview[0] ? " " : "", a->preview_maturity);
     else if (!strcmp(f, "offer")) snprintf(out, n, "%s", a->state);
     else if (!strcmp(f, "action")) snprintf(out, n, "%s", pm_action_label(a->action));
     else if (!strcmp(f, "installed")) snprintf(out, n, "%s", a->installed ? "yes" : "no");
@@ -3906,6 +3970,8 @@ static void filters_clear(int view)
     view_state = view;
     only_installed = 0;
     source_chosen[0] = 0;
+    release_chosen = 0;
+    SetAttrs(cyc_release, MUIA_NoNotify, TRUE, MUIA_Cycle_Active, 0, TAG_DONE);
     if (cyc_source) SetAttrs(cyc_source, MUIA_NoNotify, TRUE, MUIA_Cycle_Active, 0, TAG_DONE);
     SetAttrs(chk_inst, MUIA_NoNotify, TRUE, MUIA_Selected, FALSE, TAG_DONE);
     page_close();
@@ -4248,6 +4314,7 @@ static int real_main(int argc, char **argv)
             { NM_ITEM,  (STRPTR)"Install",        (STRPTR)"I", 0, 0, (APTR)ID_INSTALL },
             { NM_ITEM,  (STRPTR)"Install in...",  NULL, 0, 0, (APTR)ID_INSTALL_IN },
             { NM_ITEM,  (STRPTR)"Update",         NULL, 0, 0, (APTR)ID_UPGRADE },
+            { NM_ITEM,  (STRPTR)"Testing or experimental release...", NULL, 0, 0, (APTR)ID_PREVIEW },
             { NM_ITEM,  (STRPTR)"Run",            (STRPTR)"R", 0, 0, (APTR)ID_RUN },
             { NM_ITEM,  (STRPTR)"Roll back",      NULL, 0, 0, (APTR)ID_ROLLBACK },
             { NM_ITEM,  (STRPTR)"Verify",         (STRPTR)"V", 0, 0, (APTR)ID_VERIFY },
@@ -4325,6 +4392,16 @@ static int real_main(int argc, char **argv)
                                 End),
                                 Child, (grp_all = HGroup,
                                     MUIA_ShowMe, FALSE,
+                                    Child, (grp_release = HGroup,
+                                        MUIA_ShowMe, FALSE,
+                                        Child, Label1("Release:"),
+                                        Child, (cyc_release = CycleObject, ButtonFrame, MUIA_CycleChain, 1,
+                                            MUIA_Cycle_Entries, (IPTR)release_entries,
+                                            MUIA_ShortHelp, (IPTR)"Show only releases their authors call Stable, Testing or Experimental.",
+                                        End),
+                                    End),
+                                    Child, (grp_origin = HGroup,
+                                    MUIA_ShowMe, FALSE,
                                     Child, Label1("Source:"),
                                     Child, (grp_source = HGroup, Child, (cyc_source = source_cycle()), End),
                                     Child, HSpace(0),
@@ -4339,6 +4416,8 @@ static int real_main(int argc, char **argv)
                                         MUIA_ShortHelp,      (IPTR)"List the archives of AROS Archives for other systems too. They can be downloaded, not installed.",
                                     End),
                                     Child, Label1("Archives for other systems"),
+                                    End),
+                                    Child, HSpace(0),
                                 End),
                                 Child, (lst = ListviewObject,
                                     MUIA_CycleChain, 1,
@@ -4407,6 +4486,7 @@ static int real_main(int argc, char **argv)
                                     Child, (btn_get2    = help_button("Download...", "Save the archive in a drawer you choose.")),
                                     Child, (btn_unpack2 = help_button("Unpack...", "Unpack the archive in a drawer you choose. Nothing in it is started.")),
                                 End),
+                                Child, (btn_preview2 = help_button(" ", "Install the newer release its author does not call Stable. You see what changes first.")),
                                 Child, VSpace(0),
                             End),
                         End),
@@ -4650,6 +4730,8 @@ static int real_main(int argc, char **argv)
     NOTIFY_PRESS(btn_open2, ID_OPEN);
     NOTIFY_PRESS(btn_get2, ID_GET);
     NOTIFY_PRESS(btn_unpack2, ID_UNPACK);
+    NOTIFY_PRESS(btn_preview2, ID_PREVIEW);
+    DoMethod(cyc_release, MUIM_Notify, MUIA_Cycle_Active, MUIV_EveryTime, (IPTR)app, 2, MUIM_Application_ReturnID, ID_RELEASE);
     NOTIFY_PRESS(btn_details, ID_DETAILS);
     NOTIFY_PRESS(btn_upall, ID_UPGRADEALL);
     NOTIFY_PRESS(btn_update, ID_UPDATE);
@@ -4834,6 +4916,14 @@ static int real_main(int argc, char **argv)
         case ID_INSTALL_IN: install_in(); break;
         case ID_GET: archive_get(JOB_ARCHIVE_DOWNLOAD); break;
         case ID_UNPACK: archive_get(JOB_ARCHIVE_EXTRACT); break;
+        case ID_PREVIEW: take_preview(); break;
+        case ID_RELEASE: {
+            IPTR at = 0;
+            GetAttr(MUIA_Cycle_Active, cyc_release, &at);
+            if ((LONG)at < 0 || at > 4 || (int)at == release_chosen) break;
+            release_chosen = (int)at;
+            relist_keep("release filter");
+        } break;
         case ID_SOURCE: {
             IPTR at = 0;
             GetAttr(MUIA_Cycle_Active, cyc_source, &at);

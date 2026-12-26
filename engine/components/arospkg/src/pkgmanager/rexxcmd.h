@@ -38,6 +38,7 @@ typedef struct {
     char   match[128];          /* LIST MATCH */
     char   to[256];             /* INSTALL TO: the drawer for this installation; DOWNLOAD, EXTRACT TO */
     char   source[64];          /* LIST SOURCE: the rows of one source */
+    char   maturity[16];        /* LIST MATURITY: stable, testing, experimental or unknown */
     int    on, off;             /* SOURCE name ON or OFF */
     int    installed;           /* LIST INSTALLED */
     int    show;                /* OUTDATED SHOW */

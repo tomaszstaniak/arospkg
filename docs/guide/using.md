@@ -84,6 +84,50 @@ In a script there is nobody to answer, so such a plan needs `--yes`; without it 
 
 What apkg does not do: install a library, a command or a font that a program needs from the system (those are requirements, which `show` checks); upgrade a dependency that is too old (it says which `apkg upgrade` to run); or treat a replacement as the old package for others that depend on it.
 
+### Testing and Experimental releases
+
+An author can say that a release is not finished yet: *Testing* is meant to become the next stable release and wants users who report problems, *Experimental* may not work at all. A release without such a mark is *Stable*. `search` and `show` say which one it is, and the package manager takes a Stable one unless you ask for another:
+
+```text
+apkg search --maturity experimental
+apkg show owb
+apkg install --experimental owb
+apkg install --testing owb
+```
+
+`--testing` accepts Testing and Stable releases, `--experimental` all three; the newest of them is installed. When a program has only an Experimental release, `apkg install owb` installs nothing and prints the command that would.
+
+Updates follow what you have. A Stable program is updated to Stable releases only. An Experimental one gets newer Experimental, Testing and Stable releases, whichever is newest, and a Testing one Testing and Stable releases. Once a Stable release has replaced it, the program stays with Stable ones. To go back to Stable without waiting for a newer one, remove the program and install it again.
+
+## Programs from AROS Archives
+
+[AROS Archives](https://archives.arosworld.org) holds the uploads of many authors. It is off at first. Turn it on in PkgManager under **Settings > Preferences...**, or in a Shell:
+
+```text
+apkg sources enable "AROS Archives"
+apkg update
+apkg search ghostscript
+```
+
+Its archives are then listed beside the packages of your other sources, with the source named. `apkg sources disable "AROS Archives"` takes the list away again; what you installed from it stays and can still be checked and removed.
+
+These archives are not packages. Nobody signed them, so nothing confirms who made one, and they do not say how finished a program is. apkg shows that before an installation and waits for your answer. It computes the SHA-256 of the archive when it downloads it, which later tells whether the files changed, not who wrote them.
+
+```text
+apkg show dirtree
+apkg install dirtree
+apkg download dirtree
+apkg extract dirtree
+```
+
+- `install` unpacks a ZIP or LHA archive for this system into a drawer of its own, records its files, and gives the program the same `verify`, `rollback` and `remove` as any other. Files you added or changed are kept.
+- `download` saves the archive in the current drawer, `extract` unpacks it there into a new drawer; `--to` names another one. Use them when `install` refuses: an archive with its own installer, one that wants files in system drawers, one for another system, or one whose names cannot be written on this system. apkg never starts an installer it finds in an archive and never puts files in system drawers.
+- `run` works when it is clear which program is meant. With several programs in the archive, use `apkg open` and start the one you want.
+
+When AROS Packages and AROS Archives have a program of the same name, the name alone means the package of AROS Packages, and `archives/dirtree` the archive. One never replaces the other by itself: remove the installed one first if you want to change over.
+
+A newer upload is shown by `outdated`. It is installed when you ask for it with `apkg upgrade <id>`, never by `upgrade --all`.
+
 ## Start a program
 
 ```text
@@ -317,6 +361,11 @@ In PkgManager the same is in **Settings > Preferences > Downloads**.
   that says what a click does: **Install** for a package that is not
   installed, **Run** for an installed one, **Update** for an installed one
   with a newer version or revision that can be installed.
+  With more than one software source, or when some release is not Stable, a
+  line above the list has filters: **Release**, **Source**, and **Archives
+  for other systems**, which lists those of AROS Archives that can be
+  downloaded but not installed here. A Testing or Experimental release has
+  the word after its version.
 - **Under the list**: the selected package, with its name, version, state
   and size, and a line for whatever needs attention, such as an available
   update. **Open folder** is there for an installed package, and
@@ -333,7 +382,10 @@ same window. **Back** returns to the list.
 - The header has the icon, the name, the summary, a line with the version,
   state, size and category, and the main button (**Install**, **Run** or
   **Update**). For an installed package, **Open folder** and **Remove**
-  are under it.
+  are under it. An archive of AROS Archives has **Download...** and
+  **Unpack...** there. When a newer Testing or Experimental release exists, a
+  button with its version is there too; it shows what changes and asks before
+  it installs it.
 - When the package has screenshots, they are shown in a strip under the
   header. **Previous** and **Next** move through them; each can have a
   caption.

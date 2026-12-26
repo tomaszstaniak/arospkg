@@ -78,6 +78,8 @@ typedef struct {
     long installed_revision;      /* from the registry; 0 when it stated none */
     char name[64];         /* what to call it in a list: the catalogue's name, else its
                               drawer's; "" when neither is known (then the id is shown) */
+    char maturity[16];     /* "stable", "testing", "experimental"; "" when not stated */
+    char preview[64], preview_maturity[16]; /* a newer one that has to be asked for */
 } pkg_entry;
 
 /* What an upgrade or a rollback would do, from the library's own planner --

@@ -283,7 +283,10 @@ REL_KEYS = ("depends", "recommends", "conflicts", "replaces")
 # downloaded, 128 MiB for one unpacked ZIP member, 64 MiB for one unpacked
 # LHA member, 256 MiB unpacked in all. Those clients refuse an entry that
 # names a feature they do not know, before downloading.
-CLIENT_FEATURES = ("relations", "large-members", "large-archives")
+# "maturity": a release its author calls testing or experimental. Clients
+# that do not know the word would install it as any other.
+CLIENT_FEATURES = ("relations", "large-members", "large-archives", "maturity")
+MATURITY = ("stable", "testing", "experimental")
 OLD_CLIENT_MAX_MEMBER = 64 * 1024 * 1024
 LIMITS_085 = {"download": 64 * 1024 * 1024, "member_zip": 128 * 1024 * 1024,
               "member_lha": 64 * 1024 * 1024, "unpacked": 256 * 1024 * 1024}
@@ -396,6 +399,8 @@ def client_features(m, review_rec=None):
     size = m.get("size")
     if over_085_limits(size if isinstance(size, int) else 0, (review_rec or {}).get("sizes")):
         out.append("large-archives")
+    if m.get("maturity", "stable") != "stable":
+        out.append("maturity")
     return out
 
 
@@ -520,6 +525,8 @@ def check_notes(v):
 def check_strings(m):
     """Every string the index carries, against what the 0.3 client can read."""
     problems = []
+    if m.get("maturity", "stable") not in MATURITY:
+        problems.append(f"maturity is one of {', '.join(MATURITY)}")
     fields = [(k, m.get(k)) for k in list(OPERATIONAL_MAX) + list(DISPLAY_MAX)]
     src = m.get("source")
     if isinstance(src, dict):

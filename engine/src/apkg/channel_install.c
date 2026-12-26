@@ -201,6 +201,12 @@ apkg_status ak_plan_channels_install(apkg_ctx *ctx, const apkg_snapshot *s,
     }
     pool[0].channel = requested_channel;
     count = 1;
+    /* What it needs may be as far from Stable as it is itself, no further. */
+    const apkg_channel_entry_view *first = NULL;
+    code = apkg_channel_entry_at(channels[requested_channel], requested, &first, error);
+    if (code)
+        goto done;
+    int most = ak_maturity(first->presentation);
     for (size_t k = 0; k < nchannels; k++) {
         uint64_t entries = apkg_channel_get(channels[k])->entry_count;
         seen[k] = calloc(entries ? (size_t)entries : 1, 1);
@@ -259,6 +265,9 @@ apkg_status ak_plan_channels_install(apkg_ctx *ctx, const apkg_snapshot *s,
                         if (!matches)
                             continue;
                         seen[k][index] = 1;
+                        int level = ak_maturity(row->presentation);
+                        if (level > most && level > ak_maturity_have(s, row->name))
+                            continue;
                         /* The same exact package from a later source is the
                          * one already pooled from an earlier source. */
                         int duplicate = 0;

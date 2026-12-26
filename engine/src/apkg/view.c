@@ -559,7 +559,25 @@ pkg_status view_archive_get(pkg_ctx *c, const char *id, int unpack, const char *
     ak_tohex(digest.bytes, 32, sha256);
     return PKG_OK;
 }
+/* --maturity: only the rows of one level; an archive states none. */
+static const char *only_maturity;
+void view_only_maturity(const char *word) { only_maturity = word; }
+void view_keep_maturity(pkg_entries *es) {
+    int n = 0;
+    for (int i = 0; only_maturity && i < es->n; i++)
+        if (!strcmp(es->v[i].maturity, strcmp(only_maturity, "unknown") ? only_maturity : ""))
+            es->v[n++] = es->v[i];
+    if (only_maturity)
+        es->n = n;
+}
+static pkg_status search_all(pkg_ctx *c, const char *index_path, const char *term, pkg_entries *out, int *hidden, pkg_err *e);
 pkg_status view_search(pkg_ctx *c, const char *index_path, const char *term, pkg_entries *out, int *hidden, pkg_err *e) {
+    pkg_status st = search_all(c, index_path, term, out, hidden, e);
+    if (st == PKG_OK)
+        view_keep_maturity(out);
+    return st;
+}
+static pkg_status search_all(pkg_ctx *c, const char *index_path, const char *term, pkg_entries *out, int *hidden, pkg_err *e) {
     pkg_err none;
     ak_archives *l = index_path ? NULL : archives(c);
     memset(&none, 0, sizeof none);
@@ -621,6 +639,7 @@ pkg_status pkg_installed(pkg_ctx *c, const char *index_path, pkg_entries *out, p
         record_text(d->records[i].text, "summary", ent.summary, sizeof ent.summary);
         record_text(d->records[i].text, "category", ent.category, sizeof ent.category);
         record_text(d->records[i].text, "kind", ent.kind, sizeof ent.kind);
+        record_text(d->records[i].text, "maturity", ent.maturity, sizeof ent.maturity);
         if (entries_push(out, &ent) != 0)
             return pkg_fail(e, PKG_E_NOMEM, "out of memory", "", "");
     }
@@ -768,9 +787,10 @@ pkg_status pkg_search(pkg_ctx *c, const char *index_path, const char *term,
         const char *tag = p->ours ? ""
             : (*pkg_arch() && p->arch[0] && strcmp(p->arch, pkg_arch())) ? "[other CPU] "
             : !pkg_abi_known(p->abi) ? "[unknown ABI] " : "[other ABI] ";
-        olen += (size_t)sprintf(buf + olen, "%-20s %-10s %-9s %s%s%s\n",
+        const char *far = !strcmp(p->maturity, "testing") ? "[Testing] " : !strcmp(p->maturity, "experimental") ? "[Experimental] " : "";
+        olen += (size_t)sprintf(buf + olen, "%-20s %-10s %-9s %s%s%s%s\n",
                                 p->id, *p->version ? p->version : "-", *p->arch ? p->arch : "-",
-                                strcmp(p->kind, VIEW_ARCHIVE) ? "" : "[" APKG_ARCHIVES_NAME "] ", tag, p->summary);
+                                strcmp(p->kind, VIEW_ARCHIVE) ? "" : "[" APKG_ARCHIVES_NAME "] ", far, tag, p->summary);
     }
     if (!es.n) olen += (size_t)sprintf(buf + olen, "nothing matches\n");
     if (hidden)

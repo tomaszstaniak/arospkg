@@ -42,10 +42,13 @@ class Sources:
         self.main = d / 'main'; self.extra = d / 'extra'; self.n = 0
         self.root = d / 'root'
         state(self.root, policy=policy_two(second_author), **(dict(target=target) if target else {}))
-    def offer(self, where, name, version, data, depends=None, author=None):
+    def offer(self, where, name, version, data, depends=None, author=None, maturity=None):
         self.n += 1; folder = self.d / ('src%d' % self.n); folder.mkdir()
         source = folder / 'Drawer'; author_fixture(source, name=name, version=version, depends=depends or [])
         (source / 'program').write_bytes(data); archive = folder / 'p.pkg'
+        if maturity:
+            manifest = folder / 'Drawer.arospkg.toml'
+            manifest.write_text(f'maturity = "{maturity}"\n' + manifest.read_text())
         extra = ('--authority', AUTH2) if author else ()
         result = build(source, archive, self.d / ('author2-key' if author else 'author-key'), *extra)
         assert result.returncode == 0, result.stderr

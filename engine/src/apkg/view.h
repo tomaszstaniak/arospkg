@@ -74,6 +74,9 @@ const char *view_target(const pkg_ctx *);
  * others, of kind VIEW_ARCHIVE. A name that a signed source offers, or that
  * is installed, means that one; archives/NAME always means the archive. */
 #define VIEW_ARCHIVE "archive"
+/* --maturity WORD of search and list; "unknown" is what states none. */
+void view_only_maturity(const char *word);
+void view_keep_maturity(pkg_entries *);
 pkg_status view_search(pkg_ctx *, const char *index_path, const char *term, pkg_entries *, int *hidden, pkg_err *);
 const ak_archive *view_archive(pkg_ctx *, const char *id);
 int view_archive_known(pkg_ctx *, const char *id);

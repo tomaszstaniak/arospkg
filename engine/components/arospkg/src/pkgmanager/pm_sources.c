@@ -269,6 +269,16 @@ void pm_app_version(const pm_app *a, char *out, size_t n)
     else snprintf(out, n, "%s", a->installed && a->installed_version[0] ? a->installed_version : a->version);
 }
 
+int pm_maturity_level(const char *maturity)
+{
+    return !strcmp(maturity, "testing") ? 1 : !strcmp(maturity, "experimental") ? 2 : 0;
+}
+const char *pm_maturity_word(const char *maturity)
+{
+    int level = pm_maturity_level(maturity);
+    return level == 2 ? "Experimental" : level ? "Testing" : maturity[0] ? "Stable" : "Not stated";
+}
+
 const char *pm_state_text(const char *state)
 {
     if (!strcmp(state, "install")) return "Available for this system.";
@@ -404,6 +414,9 @@ int pm_apps_build(const char *json, const char *installed, pm_apps *out)
         jcopy(json, t, nt, e, "summary", a->summary, sizeof a->summary);
         jcopy(json, t, nt, e, "category", a->category, sizeof a->category);
         jcopy(json, t, nt, e, "target", a->target, sizeof a->target);
+        jcopy(json, t, nt, e, "maturity", a->maturity, sizeof a->maturity);
+        jcopy(json, t, nt, e, "preview", a->preview, sizeof a->preview);
+        jcopy(json, t, nt, e, "preview_maturity", a->preview_maturity, sizeof a->preview_maturity);
         jcopy(json, t, nt, e, "archive_bytes", rev, sizeof rev);
         a->archive_bytes = strtoull(rev, NULL, 10);
         also = js_member(json, t, nt, e, "requires_system");
@@ -526,7 +539,7 @@ int pm_apps_archives(pm_apps *out, const char *json)
                 if (used + strlen(a->source) + strlen(a->version) + 3 < sizeof a->also)
                     snprintf(a->also + used, sizeof a->also - used, "%s%s=%s", used ? "," : "", a->source, a->version);
             }
-            a->authority[0] = a->requires[0] = 0;
+            a->authority[0] = a->requires[0] = a->maturity[0] = a->preview[0] = a->preview_maturity[0] = 0;
             a->requires_long = 0;
             a->archive_bytes = 0;
             a->revision = 0;

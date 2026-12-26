@@ -490,6 +490,7 @@ pkg_status pm_common_install(job *j, pkg_err *error) {
                                           &result, &detail);
     } else if (j->kind == JOB_COMMON_SOURCE_INSTALL) {
         /* id: the package name, from the root's own source list. */
+        apkg_client_maturity(j->common_maturity);
         status = j->common_main[0] && j->common_place ? place_ready(j, &observer, &made, &detail) : APKG_OK;
         if (!status)
             status = j->common_archive
@@ -497,6 +498,7 @@ pkg_status pm_common_install(job *j, pkg_err *error) {
                                                        ask, j, &observer, &result, &detail)
                          : apkg_client_source_install(j->root, j->id, 0, ask, j,
                                                       &observer, &result, &detail);
+        apkg_client_maturity(APKG_STABLE);
     } else if (j->kind == JOB_COMMON_SELF_UPDATE || j->kind == JOB_CHECK_RELEASE) {
         /* common_package: endpoint, common_pool: channel id, common_action:
          * 1 checks only. The report becomes the window's record. */

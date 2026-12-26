@@ -122,6 +122,9 @@ static void row_from_element(const char *json, const js_tok *t, int ntok, int el
     member_str(json, t, ntok, el, "abi",      e->abi,      sizeof e->abi);
     member_str(json, t, ntok, el, "kind",     e->kind,     sizeof e->kind);
     member_str(json, t, ntok, el, "name",     e->name,     sizeof e->name);
+    member_str(json, t, ntok, el, "maturity", e->maturity, sizeof e->maturity);
+    member_str(json, t, ntok, el, "preview",  e->preview,  sizeof e->preview);
+    member_str(json, t, ntok, el, "preview_maturity", e->preview_maturity, sizeof e->preview_maturity);
     if (!e->name[0])
     {
         /* The drawer's name is how the program calls itself ("Alien Breed

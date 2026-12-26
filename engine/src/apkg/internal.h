@@ -347,6 +347,8 @@ typedef struct {
     const apkg_channel_entry_view *row;
     const ak_source *source;
     const char *state;
+    int maturity;
+    const apkg_channel_entry_view *preview; /* newer, and only when asked for; NULL */
 } ak_offer;
 typedef struct {
     apkg_ctx *ctx;
@@ -849,6 +851,13 @@ apkg_status ak_plan_heads(apkg_ctx *, const apkg_snapshot *, const char *, const
 int ak_cancelled(const apkg_observer *);
 int ak_descriptor(const ak_json *);
 int ak_presentation_valid(const ak_json *, int);
+/* APKG_STABLE, APKG_TESTING or APKG_EXPERIMENTAL (presentation.c): of a build,
+ * of the installed one, and as the operation was asked for. */
+int ak_maturity(apkg_bytes presentation);
+int ak_maturity_have(const apkg_snapshot *, apkg_text name);
+int ak_maturity_asked(void);
+void ak_maturity_show(int most);
+int ak_maturity_shown(void);
 int ak_day_valid(apkg_text);
 int ak_valid_name(const char *);
 int ak_valid_path(const char *);

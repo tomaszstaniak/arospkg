@@ -121,6 +121,10 @@ typedef struct {
        signed. The upload's file, day, format and address. */
     int  archive;
     char file[128], uploaded[11], format[8], url[260];
+    /* How far the author says the release is: "stable", "testing" or
+       "experimental"; "" when nothing states it. And a newer build beyond
+       what is taken by itself: only on the user's word. */
+    char maturity[16], preview[96], preview_maturity[16];
 } pm_app;
 enum { PM_LAST_NEW = 1, PM_LAST_BUILD, PM_LAST_UPDATED, PM_LAST_ADDED };
 
@@ -173,6 +177,9 @@ int  pm_archives_source(const char *json, pm_source *out);
 int  pm_apps_away(pm_apps *, int place, const char *names);
 pm_action pm_action_for(const char *state, int installed);
 const char *pm_action_label(pm_action);
+/* "Stable", "Testing", "Experimental"; "Not stated" for "". And 0, 1, 2. */
+const char *pm_maturity_word(const char *maturity);
+int  pm_maturity_level(const char *maturity);
 /* The name to show: the title, or the id when there is none. */
 const char *pm_app_title(const pm_app *);
 /* The lines of apkg_client_startable, NAME TAB STATE TAB TITLE TAB PROGRAM

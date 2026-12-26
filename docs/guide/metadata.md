@@ -47,7 +47,7 @@ All keys are top-level unless shown inside a table. Keys `mkindex.py` does not k
 | Needed in the catalogue, added by `apkg-pack submit` | `status = "approved"`, `url`, `size`, `sha256` |
 | What is installed | `subdir`, `icon` |
 | What it needs | `requires_system`, `depends`, `recommends`, `conflicts`, `replaces` |
-| Shown to the user | `summary`, `category`, `license`, `revision`, `post_install_notes` |
+| Shown to the user | `summary`, `category`, `maturity`, `license`, `revision`, `post_install_notes` |
 | How it starts | `[launch]` with `executable` and `mode` |
 | Where it came from | `[source]` |
 | Kept from older entries | `installs_on`, `runs_on`, `does_not_run_on`, `upload_date`, `selected_by` |
@@ -73,6 +73,7 @@ An author who uses `apkg-pack` writes the description once with `init` and never
 | `summary` | string | no | `""` | `summary` | shown; searched | One line, no trailing full stop. Client keeps 159 characters. |
 | `category` | string | no | `""` | `category` | shown; searched | AROS Archives style, `"game/strategy"`. Client keeps 63 characters. |
 | `kind` | string | yes | none | `kind` | shown in ARexx `INFO`; no effect on installing | Package kind, for example `"app"` or `"tool"`. Client keeps 15 characters. `"system"` is a [system package](#system-packages), installed by apkg 1.0 only. |
+| `maturity` | string | no | `"stable"` | | `show`, `search`; decides what is installed by itself | `"stable"`, `"testing"` or `"experimental"`. Leave it out for a stable release. Anything else needs apkg 1.1: see [Testing and Experimental releases](aros-packages.md#testing-and-experimental-releases). |
 | `license` | string | no | absent | `license` | shown by `show` and in the window | Free text, optional. Give it when you know it: people see it before they install. Nothing checks it. Client keeps 63 characters. |
 
 ### Target

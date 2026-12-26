@@ -550,8 +550,11 @@ static apkg_status install_named(apkg_ctx *c, const apkg_snapshot *s,
     char *text = NULL;
     size_t best_k = 0, system_k = 0, other_k = 0;
     const apkg_channel_entry_view *best = NULL;
-    int current = 0, other_target = 0, system = 0, other_authority = 0;
+    int current = 0, other_target = 0, system = 0, other_authority = 0, beyond = 0;
+    int most = ak_maturity_have(s, (apkg_text){name, strlen(name)});
     apkg_status code = APKG_OK;
+    if (ak_maturity_asked() > most)
+        most = ak_maturity_asked();
     for (size_t k = 0; !code && k < count; k++) {
         const apkg_channel_view *view = apkg_channel_get(channels[k]);
         for (uint64_t i = 0; !code && i < view->entry_count; i++) {
@@ -585,6 +588,12 @@ static apkg_status install_named(apkg_ctx *c, const apkg_snapshot *s,
                  state.state != APKG_CANDIDATE_NEWER) ||
                 row->author_trust != APKG_TRUST_ACCEPTED || !row->target_matches)
                 continue;
+            int level = ak_maturity(row->presentation);
+            if (level > most) {
+                if (!beyond || level < beyond)
+                    beyond = level;
+                continue;
+            }
             if (!best) {
                 best = row;
                 best_k = k;
@@ -638,7 +647,13 @@ static apkg_status install_named(apkg_ctx *c, const apkg_snapshot *s,
                 r->view.outcome = APKG_UNCHANGED;
                 *out = r;
             }
-        } else if (other_authority)
+        } else if (beyond)
+            code = ak_fail(e, APKG_POLICY,
+                           beyond == APKG_TESTING
+                               ? "only a Testing release of it is offered; it is installed when you ask for one"
+                               : "only an Experimental release of it is offered; it is installed when you ask for one",
+                           name);
+        else if (other_authority)
             /* The installed package's authority is pinned: a build signed
              * by another authority is never a silent replacement. */
             code = ak_fail(e, APKG_CONFLICT,

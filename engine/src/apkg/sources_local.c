@@ -809,7 +809,8 @@ typedef struct {
     uint64_t index;
     const apkg_channel_entry_view *row;
     apkg_candidate_state state;
-    int system;
+    int system, maturity;
+    int beyond; /* further from Stable than what the user took so far */
 } hit;
 static int same(apkg_text a, apkg_text b) {
     return a.size == b.size && (!a.size || !memcmp(a.data, b.data, a.size));
@@ -844,13 +845,30 @@ static int build_order(const apkg_channel_entry_view *a,
                                                                           : 0;
     return order;
 }
-/* The row install would choose for one name, and what that means here. */
+/* A Testing or Experimental build that is installed only when asked for: the
+ * newest one that is newer than what was chosen. NULL when there is none. */
+static const hit *preview_of(const hit *group, size_t n, size_t chosen) {
+    const hit *best = NULL;
+    for (size_t i = 0; i < n; i++)
+        if (i != chosen && group[i].beyond && !group[i].system && group[i].row->author_trust == APKG_TRUST_ACCEPTED &&
+            group[i].row->target_matches && build_order(group[i].row, group[chosen].row) == 1 &&
+            (!best || build_order(group[i].row, best->row) == 1))
+            best = &group[i];
+    return best;
+}
+static const char *search_among(const hit *group, size_t n, size_t *chosen, int all);
+/* The row install would choose for one name, and what that means here. One
+ * that is beyond is shown where nothing else is offered. */
 static const char *search_state(const hit *group, size_t n, size_t *chosen) {
+    const char *state = search_among(group, n, chosen, 0);
+    return state ? state : search_among(group, n, chosen, 1);
+}
+static const char *search_among(const hit *group, size_t n, size_t *chosen, int all) {
     const hit *best = NULL;
     int conflict = 0;
     for (size_t i = 0; i < n; i++) {
         const hit *h = &group[i];
-        if (h->system || h->row->author_trust != APKG_TRUST_ACCEPTED ||
+        if ((h->beyond && !all) || h->system || h->row->author_trust != APKG_TRUST_ACCEPTED ||
             !h->row->target_matches ||
             (h->state != APKG_CANDIDATE_NOT_INSTALLED &&
              h->state != APKG_CANDIDATE_NEWER))
@@ -872,6 +890,8 @@ static const char *search_state(const hit *group, size_t n, size_t *chosen) {
     }
     if (best) {
         *chosen = (size_t)(best - group);
+        if (best->beyond && best->state == APKG_CANDIDATE_NEWER)
+            return "unavailable"; /* an update never leaves Stable by itself */
         return conflict ? "conflict"
                : best->state == APKG_CANDIDATE_NEWER ? "upgrade"
                                                      : "install";
@@ -896,7 +916,7 @@ static const char *search_state(const hit *group, size_t n, size_t *chosen) {
             return "system";
         }
     *chosen = 0;
-    return "unavailable";
+    return all ? "unavailable" : NULL;
 }
 static apkg_status collect(const apkg_snapshot *s, apkg_channel *channel,
                            size_t source, const char *text, hit **hits,
@@ -940,6 +960,8 @@ static apkg_status collect(const apkg_snapshot *s, apkg_channel *channel,
         h->index = i;
         h->row = row;
         h->state = state.state;
+        h->maturity = ak_maturity(row->presentation);
+        h->beyond = h->maturity > ak_maturity_shown() && h->maturity > ak_maturity_have(s, row->name);
     }
     return APKG_OK;
 }
@@ -998,8 +1020,15 @@ static void emit_group(ak_buf *b, int json, const ak_source *rows,
         json_text(b, h->row->authority.data, h->row->authority.size);
         ak_buf_add(b, ",\"category\":");
         field_json(b, h->row->presentation, "category");
-        ak_buf_add(b, ",\"name\":");
+        ak_buf_add(b, ",\"maturity\":\"%s\",\"name\":", apkg_maturity_word(h->maturity));
         json_text(b, h->row->name.data, h->row->name.size);
+        const hit *ahead = preview_of(group, n, chosen);
+        if (ahead) {
+            ak_buf_add(b, ",\"preview\":{\"maturity\":\"%s\",\"version\":", apkg_maturity_word(ahead->maturity));
+            json_text(b, ahead->row->version.data, ahead->row->version.size);
+            ak_buf_add(b, "}");
+        } else
+            ak_buf_add(b, ",\"preview\":null");
         ak_requires_json(b, h->row->descriptor.data, h->row->descriptor.size);
         ak_buf_add(b,
                    ",\"revision\":\"%" PRIu64 "\",\"source\":\"%s\","
@@ -1137,6 +1166,9 @@ apkg_status ak_offers_open(const char *root, ak_offers *o, apkg_error **e) {
         v->state = search_state(hits + g, n, &chosen);
         v->row = hits[g + chosen].row;
         v->source = &o->sources[hits[g + chosen].source];
+        v->maturity = hits[g + chosen].maturity;
+        const hit *ahead = preview_of(hits + g, n, chosen);
+        v->preview = ahead ? ahead->row : NULL;
     }
     if (!code && seen.bad)
         code = (apkg_status)seen.bad;
@@ -1247,6 +1279,7 @@ apkg_status apkg_client_source_details(const char *root, const char *name,
             day_json(&b, r->first_added);
             ak_buf_add(&b, ",\"license\":");
             field_json(&b, r->presentation, "license");
+            ak_buf_add(&b, ",\"maturity\":\"%s\"", apkg_maturity_word(hits[i].maturity));
             /* Of the build that would be installed: the others' would only
              * be looked up on this machine for nothing. */
             ak_buf_add(&b, ",\"needs\":");

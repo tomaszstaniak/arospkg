@@ -25,10 +25,14 @@ import tomllib
 HERE=Path(__file__).resolve().parents[1]
 PACK=runpy.run_path(str(HERE/'components/arospkg/tools/apkg-pack'),run_name='apkg_pack_library')
 RULES=PACK['mkindex']
-ALLOWED=set(PACK['ORDER'])|{'launch','requires_system','source','config','recommends'}
+ALLOWED=set(PACK['ORDER'])|{'maturity','launch','requires_system','source','config','recommends'}
 RESERVED='Package.arospkg.toml'
 # What one package holds: the engine's AK_TREE_MAX and the PKG/1 envelope.
 PACKAGE_MAX=2147483647
+
+# How far the author says the release is. Stable is what a package without the
+# field is, so it is not written: every client reads such a package.
+MATURITY=('stable','testing','experimental')
 
 class Refusal(Exception):pass
 
@@ -38,10 +42,11 @@ def common_strings(manifest):
  # Technical fields retain the apkg-pack profile. Descriptive text travels in
  # the common signed presentation object, whose bounds/decoding/control rules
  # are validated by the native engine, not by the old index's ASCII parser.
- technical={key:value for key,value in manifest.items() if key not in ('summary','category','license','source')}
+ technical={key:value for key,value in manifest.items() if key not in ('summary','category','license','source','maturity')}
  problems=RULES.check_strings(technical)
  for key in ('summary','category','license'):
   if key in manifest and not isinstance(manifest[key],str):problems.append(key+' is not a string')
+ if manifest.get('maturity','stable') not in MATURITY:problems.append('maturity is one of '+', '.join(MATURITY))
  return problems
 def run(engine,*args):
  done=subprocess.run([str(engine),*map(str,args)],capture_output=True,text=True)
@@ -279,6 +284,9 @@ def write_archive(args,m,files,objects,target,key,output,temp):
  if system:body['requires_system']=system
  presentation={field:m[field] for field in ('summary','category','license') if field in m}
  if 'repository' in m.get('source',{}):presentation['repository']=m['source']['repository']
+ if m.get('maturity','stable')!='stable':
+  presentation['maturity']=m['maturity']
+  print(f"note: a {m['maturity']} release needs apkg 1.1 or later, and so does a channel that lists it",file=sys.stderr)
  if presentation:body['presentation']=presentation
  descriptor=encode(dict(body=body,format='apkg-json-1',requires=[],schema='1',type='descriptor'))
  descriptor_path=temp/'descriptor.json';descriptor_path.write_bytes(descriptor)

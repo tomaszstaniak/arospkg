@@ -267,6 +267,27 @@ static void test_rows(void)
     pm_apps_free(&a);
 }
 
+/* What the author calls Testing or Experimental, and a further build beside
+   the one that is taken by itself. */
+static void test_maturity(void)
+{
+    pm_apps a;
+    assert(pm_apps_build("{\"results\":["
+        "{\"name\":\"calm\",\"version\":\"1\",\"source\":\"m\",\"state\":\"current\",\"maturity\":\"stable\","
+        "\"preview\":\"2\",\"preview_maturity\":\"testing\"},"
+        "{\"name\":\"owb\",\"version\":\"13\",\"source\":\"m\",\"state\":\"install\",\"maturity\":\"experimental\"}]}",
+        "calm\t1\t\t\nold\t1\t\t\n", &a) == 0 && a.n == 3);
+    assert(!strcmp(pm_maturity_word(a.v[0].maturity), "Stable") && !strcmp(a.v[0].preview, "2"));
+    assert(pm_maturity_level(a.v[0].preview_maturity) == 1 && a.v[0].action == PM_ACT_INSTALLED && !a.updates);
+    assert(!strcmp(pm_maturity_word(a.v[1].maturity), "Not stated"));
+    assert(pm_maturity_level(a.v[2].maturity) == 2 && !strcmp(pm_maturity_word(a.v[2].maturity), "Experimental"));
+    /* An archive states none, whatever a signed source offers of that name. */
+    assert(pm_apps_archives(&a, "{\"results\":[{\"id\":\"calm\",\"name\":\"calm\",\"version\":\"1\",\"state\":\"current\"},"
+        "{\"id\":\"new\",\"name\":\"new\",\"version\":\"1\",\"state\":\"archive\"}]}") == 0 && a.n == 4);
+    for (int i = 0; i < a.n; i++) if (a.v[i].archive) assert(!a.v[i].maturity[0] && !a.v[i].preview[0]);
+    pm_apps_free(&a);
+}
+
 /* Applications in other drawers, on the rows of the main one. */
 static void test_places(void)
 {
@@ -448,6 +469,7 @@ int main(void)
     test_catalogue();
     test_restart_and_details();
     test_rows();
+    test_maturity();
     test_places();
     test_needs();
     test_last_refresh();

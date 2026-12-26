@@ -183,7 +183,7 @@ class Archives(unittest.TestCase):
         self.assertIn('apkg show archives/client', shown)
         shown = self.run_('show', 'archives/client')
         self.assertIn('signature:    none', shown)
-        self.assertIn('maturity:     not stated', shown)
+        self.assertIn('release:      not stated', shown)
         # Updates do not come from here.
         self.assertEqual(json.loads(self.run_('outdated', '--json'))['newer'], 0)
 
