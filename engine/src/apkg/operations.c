@@ -223,7 +223,13 @@ static apkg_status desired(const char *observed, const ak_json *old,
                 /* A settings file that is there before the package brings its
                  * own is somebody's: the user's or the distribution's. */
                 int settings = l >= 0 && o < 0 && ak_settings_file(nw, n);
-                if (l >= 0 && o < 0 && !settings &&
+                /* A drawer that is there with other protection bits becomes
+                 * the package's; what is in it is compared on its own. */
+                int drawer =
+                    l >= 0 &&
+                    ak_equal(&live, ak_member(&live, l, "type"), "directory") &&
+                    ak_equal(nw, ak_member(nw, n, "type"), "directory");
+                if (l >= 0 && o < 0 && !settings && !drawer &&
                     !same_file(&live, l, nw, n)) {
                     strcpy(clash, path);
                     code = APKG_CONFLICT;

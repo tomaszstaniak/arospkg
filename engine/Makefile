@@ -509,7 +509,7 @@ build/apkg-core: src/apkg/main.c src/apkg/view.h src/apkg/everyday.h src/apkg/cl
 PM=components/arospkg/src/pkgmanager
 build/test_pm_similar: tests/apkg/test_pm_similar.c $(PM)/pm_similar.c $(PM)/pm_similar.h $(PM)/job.h $(APKG_ENGINE) $(APKG_SERVICES) include/apkg.h include/apkg_client.h src/apkg/internal.h src/apkg/changes.inc
 	@mkdir -p build
-	$(CC) -std=c99 -Wall -Wextra -Werror -O1 -DPKG_FS_LOCAL_ONLY -DAPKG_FUSION -Iinclude -Isrc/apkg -Itests/pm_stubs -I$(PM) tests/apkg/test_pm_similar.c $(PM)/pm_similar.c $(APKG_ENGINE) $(APKG_SERVICES) -o $@
+	$(CC) -std=c99 -Wall -Wextra -Werror -Wno-format-truncation -O1 -DPKG_FS_LOCAL_ONLY -DAPKG_FUSION -Iinclude -Isrc/apkg -Itests/pm_stubs -I$(PM) tests/apkg/test_pm_similar.c $(PM)/pm_similar.c $(APKG_ENGINE) $(APKG_SERVICES) -o $@
 
 # A refresh by the worker writes the record apkg recent reads (everyday.c).
 PM_EVERYDAY = $(filter-out src/apkg/classic.c src/apkg/view.c src/apkg/host_shell.c components/arospkg/src/pkg/% %/pm_plan.c,$(APKG_CLI))

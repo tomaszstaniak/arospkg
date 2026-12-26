@@ -83,7 +83,7 @@ class Drawer(unittest.TestCase):
         inner.rename(aside)
         inner.mkdir()
         aside.rename(inner / self.drawer)
-        (inner / self.drawer).chmod(0o755)
+        (inner / self.drawer).chmod((self.d / 'src1' / self.drawer).stat().st_mode & 0o777)
         (inner / f'{self.drawer}.info').write_bytes(b'drawer icon')
         state.write_bytes(json.dumps(doc, sort_keys=True, separators=(',', ':')).encode())
         self.done('verify', self.root, NAME, '--strict')
@@ -146,6 +146,27 @@ class Drawer(unittest.TestCase):
         self.done('remove', self.root, NAME, '--yes')
         self.install()
         self.assertEqual(self.here('Dockbar'), b'program 2')
+
+    def test_a_drawer_the_distribution_made_first_takes_the_packages_protection(self):
+        drawer = self.root / NAME / 'Widgets'
+        drawer.mkdir(parents=True)
+        (drawer / 'mine').write_bytes(b'of the distribution')
+        drawer.chmod(0o700)
+        self.offer('1.0', self.FILES)
+        self.install()
+        self.assertEqual(self.here('Widgets/one'), b'widget')
+        self.assertEqual(self.here('Widgets/mine'), b'of the distribution')
+        self.assertEqual(drawer.stat().st_mode, (self.d / 'src1/Dockbar/Widgets').stat().st_mode)
+        self.assertIn('changed 0', self.done('verify', self.root, NAME))
+        self.done('remove', self.root, NAME, '--yes')
+        self.assertEqual([p.name for p in drawer.iterdir()], ['mine'])
+
+    def test_a_file_where_the_package_has_a_drawer_refuses(self):
+        (self.root / NAME).mkdir()
+        (self.root / NAME / 'Widgets').write_bytes(b'a file')
+        self.offer('1.0', self.FILES)
+        self.assertIn('Widgets', self.install(code=14))
+        self.assertEqual(self.here('Widgets'), b'a file')
 
     def test_a_single_inner_drawer_is_the_applications(self):
         self.offer('1.0', {'Data/program': b'one'})
