@@ -227,7 +227,7 @@ apkg-core rollback ROOT RETAINED-HISTORY [--confirm DIGEST]
 apkg-core resolve ROOT SIGNED-FOLDER [--pool SIGNED-FOLDERS] [--takeover] [--confirm DIGEST]
 apkg-core channel-update ROOT ENDPOINT CHANNEL-ID NAME --policy FILE [--target TARGET] [--takeover] [--repair] [--yes | --confirm DIGEST]
 apkg-core channel-mirror ROOT ENDPOINT CHANNEL-ID NAME DIRECTORY
-apkg-core rollback-package ROOT NAME [--confirm DIGEST]
+apkg-core rollback-package ROOT NAME [--yes | --confirm DIGEST]
 apkg-core prune ROOT [--all]
 apkg-core bundle-check FOLDER TARGET
 apkg-core run-bundle FOLDER TARGET

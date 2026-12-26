@@ -229,7 +229,7 @@ void apkg_classic_drawer_help(FILE *out) {
             "  repair ROOT --all --yes\n"
             "  rollback ROOT HISTORY\n"
             "  rollback-last ROOT NAME|-\n"
-            "  rollback-package ROOT NAME\n"
+            "  rollback-package ROOT NAME [--yes | --confirm DIGEST]\n"
             "  inspect ROOT\n"
             "  recover ROOT\n"
             "  prune ROOT [--all]\n"
@@ -1510,7 +1510,8 @@ static int apkg_main(int argc, char **argv) {
         for (int i = 4; i < argc; i += 2) {
             /* --yes: approve the plan without a second run (scripts). */
             if (!strcmp(argv[i], "--yes") && !yes && !confirmation &&
-                (!strcmp(argv[1], "repair") || !strcmp(argv[1], "remove"))) {
+                (!strcmp(argv[1], "repair") || !strcmp(argv[1], "remove") ||
+                 !strcmp(argv[1], "rollback-package"))) {
                 yes = 1;
                 i--;
                 continue;
