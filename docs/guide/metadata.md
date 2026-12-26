@@ -67,13 +67,13 @@ An author who uses `apkg-pack` writes the description once with `init` and never
 
 | field | type | required | default | index | client | meaning and constraints |
 |---|---|---|---|---|---|---|
-| `id` | string | yes | none | `id` | registry key; installed drawer is `<root>/<id>`, icon `<root>/<id>.info` | `^[a-z][a-z0-9._-]{0,63}$`, and at most 63 characters (refused otherwise: the client keeps 63). Stable: a different `id` is a different package. Unique per (`id`, `arch`, `abi`) in the current index. |
+| `id` | string | yes | none | `id` | registry key; installed drawer is `<root>/<id>`, icon `<root>/<id>.info` | `^[a-z][a-z0-9._-]{0,63}$`, and at most 63 characters (refused otherwise: the client keeps 63). Stable: a different `id` is a different package. Unique per (`id`, `arch`, `abi`) in the current index; a testing and an experimental release may stand beside the stable one. |
 | `version` | string | yes | none | `version` | compared for upgrades | Upstream's version string; ordered when it follows the [supported version scheme](using.md#keep-things-up-to-date). Example `"0.1.0-rc3"`. At most 63 characters. |
 | `revision` | integer | no | absent | `revision` | absent reads as 0; shown as `<version>-aros<revision>`; for an unchanged `version`, upgrade requires a higher `revision`; a newer version can have any revision | This port's release count for that `version`: an integer from 1 to 2147483647. Anything else is refused. |
 | `summary` | string | no | `""` | `summary` | shown; searched | One line, no trailing full stop. Client keeps 159 characters. |
 | `category` | string | no | `""` | `category` | shown; searched | AROS Archives style, `"game/strategy"`. Client keeps 63 characters. |
 | `kind` | string | yes | none | `kind` | shown in ARexx `INFO`; no effect on installing | Package kind, for example `"app"` or `"tool"`. Client keeps 15 characters. `"system"` is a [system package](#system-packages), installed by apkg 1.0 only. |
-| `maturity` | string | no | `"stable"` | | `show`, `search`; decides what is installed by itself | `"stable"`, `"testing"` or `"experimental"`. Leave it out for a stable release. Anything else needs apkg 1.1: see [Testing and Experimental releases](aros-packages.md#testing-and-experimental-releases). |
+| `maturity` | string | no | `"stable"` | | `show`, `search`; decides what is installed by itself | `"stable"`, `"testing"` or `"experimental"`. Leave it out for a stable release. The manifest of any other level is kept in `<id>.<arch>.<abi>.<maturity>.toml`, beside the stable one, and reaches users of apkg 1.1 and later only: see [Testing and Experimental releases](aros-packages.md#testing-and-experimental-releases). |
 | `license` | string | no | absent | `license` | shown by `show` and in the window | Free text, optional. Give it when you know it: people see it before they install. Nothing checks it. Client keeps 63 characters. |
 
 ### Target

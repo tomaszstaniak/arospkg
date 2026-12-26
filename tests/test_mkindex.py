@@ -208,6 +208,38 @@ code, text, out = run({"demo.x86_64.v11.toml": toml(GOOD)}, overrides={"demo.x86
 if code == 0 or "may not change sha256" not in out:
     fails.append(f"override of sha256 must be refused: exit {code}")
 
+# Testing and Experimental releases: each beside the stable one, in a file of
+# its own, and ordered as apkg orders versions.
+V = lambda v, r=1, level="stable": {**GOOD, "version": v, "revision": r, "maturity": level}
+for a, b, want in ((V("1.0"), V("1.0", 2), -1), (V("1.10"), V("1.9"), 1), (V("1.0-rc2"), V("1.0"), -1),
+                   (V("1.0-rc10"), V("1.0-rc9"), 1), (V("1.0-rc1"), V("1.0-test1"), None), (V("1.0"), V("1.0.0"), 0),
+                   (V("1.0-r2"), V("1.0"), 1), (V("1.0-rc1-r2"), V("1.0-rc1-r3"), -1), (V("2024a"), V("1.0"), None)):
+    got = mkindex.release_order(a, b)
+    if got != want or (want is not None and mkindex.release_order(b, a) != -want):
+        fails.append(f"release_order {a['version']} r{a['revision']}, {b['version']} r{b['revision']}: {got}, not {want}")
+three = [("s", V("2.0")), ("t", V("2.0", 2, "testing")), ("e", V("1.9", 9, "experimental"))]
+if mkindex.superseded(three) != [("e", "s")]:
+    fails.append(f"superseded: {mkindex.superseded(three)}")
+STABLE, EXPER = "demo.x86_64.v11.toml", "demo.x86_64.v11.experimental.toml"
+code, text, out = run({STABLE: toml(GOOD), EXPER: toml({**GOOD, "version": "2.0", "maturity": "experimental"})})
+got = [(p["version"], p.get("maturity"), p.get("client_features")) for p in json.loads(text)["packages"]] if not code else out
+if got != [("1.0", None, None)] or "demo 2.0 (experimental, x86_64/v11)" not in out:
+    fails.append(f"a stable and an experimental release: apkg 0.8 gets the stable one: {got} {out}")
+code, text, out = run({EXPER: toml({**GOOD, "maturity": "experimental"})})
+if code or "for apkg 1.1 and later" not in out:
+    fails.append(f"an experimental release alone: exit {code}: {out}")
+for what, files, want in (
+        ("in the stable file", {STABLE: toml({**GOOD, "maturity": "experimental"})}, "its experimental release is described in"),
+        ("a stable one in its file", {EXPER: toml(GOOD)}, "its stable release is described in"),
+        ("one version on two levels", {STABLE: toml(GOOD), EXPER: toml({**GOOD, "maturity": "experimental"})},
+         "needs a new version or revision"),
+        ("a stable package that needs an experimental one",
+         {EXPER: toml({**GOOD, "maturity": "experimental"}),
+          "app.x86_64.v11.toml": toml({**GOOD, "id": "app", "depends": ["demo"]})}, "only a less stable, experimental")):
+    code, text, out = run(files)
+    if not code or want not in out:
+        fails.append(f"{what} must be refused with {want!r}: exit {code}: {out}")
+
 if fails:
     print("\n".join(fails)); print(f"MKINDEX: {len(fails)} failed"); sys.exit(1)
 print("MKINDEX: all refusals and publication rules hold")

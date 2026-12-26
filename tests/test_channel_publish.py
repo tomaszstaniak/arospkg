@@ -23,6 +23,8 @@ publication after another:
                and the next run returns to the manifests without downloads
   damaged      a published entry whose parts are damaged and cannot be
                built again: nothing is pushed
+  levels       an experimental release is listed for apkg 1.1 only, and goes
+               when a more stable one that caught up with it is published
   atomic       the branch and its tag are one push: a refused tag leaves
                the branch where it was, a refused branch gets no tag
 
@@ -403,7 +405,48 @@ def scenario(src, work):
         state, seq, _ = channel_state(remote, work)
         check(code == 0 and state.get("delta") == 2, f"delta revision 2 replaces the damaged entry: {state}")
 
-        # 9. Atomic: the branch and its tag are one push. A remote that
+        # 9. Levels: an experimental alpha that a newer stable one has caught
+        # up with stays on offer for as long as that one is not published.
+        full = work / "look" / TARGET
+
+        def levels():
+            channel_state(remote, work)
+            head = (full / "current-1.1").read_text().strip()
+            body = json.loads((full / "snapshots" / head / "channel.json").read_bytes())["body"]
+            return sorted((mkchannel.level_of(e), int(e["descriptor"]["body"]["revision"])) for e in body["entries"]
+                          if e["descriptor"]["body"]["name"] == "alpha")
+        plain = index / "manifests/alpha.x86_64.v1.toml"
+        stable = plain.read_text()
+        manifest(index, "alpha", 3, app_zip("alpha", b"alpha3"), srv)
+        (index / "manifests/alpha.x86_64.v1.experimental.toml").write_text(
+            plain.read_text() + 'maturity = "experimental"\n')
+        plain.write_text(stable)
+        code, out = publish()
+        state, seq, _ = channel_state(remote, work)
+        check(code == 0 and state["alpha"] == 2 and levels() == [("experimental", 3), ("stable", 2)],
+              f"an experimental release is in the full list only: {state} {levels()}")
+        manifest(index, "alpha", 4, app_zip("alpha", b"alpha4"), srv)
+        srv.status["alpha-4.zip"] = 503
+        code, out = publish()
+        check(code == 0 and levels() == [("experimental", 3), ("stable", 2)],
+              f"it stays while the newer stable one cannot be downloaded: {levels()}")
+        mixed = (full / "current-1.1").read_text().strip()
+        del srv.status["alpha-4.zip"]
+        code, out = publish()
+        state, seq, _ = channel_state(remote, work)
+        check(code == 0 and state["alpha"] == 4 and levels() == [("stable", 4)] and
+              (full / "current").read_text() == (full / "current-1.1").read_text(),
+              f"and goes once that one is published: {state} {levels()}")
+        # Going back to a full list: the experimental release returns to it,
+        # and apkg 1.0's list gets the stable ones only.
+        code, out = publish("--restore", f"{TARGET}={mixed}")
+        state, back, _ = channel_state(remote, work)
+        check(code == 0 and back > seq and state["alpha"] == 2 and levels() == [("experimental", 3), ("stable", 2)],
+              f"--restore of a full list keeps the levels apart: {state} {levels()}")
+        code, out = publish()
+        check(code == 0 and levels() == [("stable", 4)], f"and the next run returns to the manifests: {levels()}")
+
+        # 10. Atomic: the branch and its tag are one push. A remote that
         # refuses the tag keeps the branch as it was; one that refuses the
         # branch gets no tag; then both arrive together.
         def tags():

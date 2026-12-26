@@ -735,7 +735,7 @@ def file_problem(name, m):
         return None                     # check() says so
     want = variant_file(m)
     if (level != "stable" or name.endswith((".testing.toml", ".experimental.toml"))) and name != want:
-        return (f"a {level} release is described in manifests/{want}; the stable manifest, "
+        return (f"its {level} release is described in manifests/{want}; the stable manifest, "
                 "if there is one, stays as it is")
     return None
 

@@ -356,6 +356,43 @@ CHANNEL/snapshots/CHANNEL-SHA256/channel.signature.json
 CHANNEL/.publish.lock
 ```
 
+### Two lists: `current` and `current-1.1`
+
+apkg 1.0 refuses a whole channel for one entry with a `maturity` field. A
+channel that offers testing or experimental releases can therefore name a
+second list for newer clients:
+
+```text
+CHANNEL/current          # stable releases only; what apkg 1.0 reads
+CHANNEL/current-1.1      # every release; what apkg 1.1 and later read
+```
+
+Both files have the same form and name snapshots in the same `snapshots/`
+drawer, signed with the same key under the same channel id. They share one
+sequence. While both name the same snapshot there is nothing to tell apart; when
+they differ, the full list must have the higher sequence, so a root that goes
+from apkg 1.0 to 1.1 moves forward.
+
+apkg 1.1 asks for `current-1.1` first. It reads `current` when there is no such
+file (HTTP 403, 404 or 410, or no file in a file channel) or when the answer is
+not a snapshot reference, as with servers that send a page for every unknown
+address. Any other failure is an error, and so is a snapshot that
+`current-1.1` names and that does not verify: apkg does not try the other list
+then. Whoever controls the server can hide `current-1.1`, which is no more than
+serving an older `current`; the root's replay floor applies to both.
+
+A root that has read the full list refuses the stable one with a lower sequence
+until the next publication. This concerns a root used with apkg 1.0 again after
+1.1. apkg 1.0 cannot read such a root at all once 1.1 has installed a new package
+into it.
+
+A mirror made by `channel-mirror` has only `current`, which names the list the
+mirroring client read. Make a mirror for an apkg 1.0 boot medium with apkg 1.0.
+
+`tools/mkchannel.py` of arospkg writes both files. `apkg-channel` writes only
+`current` and refuses a channel that has `current-1.1`, because it would leave
+that list behind.
+
 Archive transfer uses 64 KiB chunks, with length and SHA-256 checks during copy.
 Channel metadata is bounded to 16 MiB, the engine's object limit; a signature
 envelope to 16 KiB. A publication that would exceed it is refused;

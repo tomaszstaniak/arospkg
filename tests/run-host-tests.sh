@@ -140,7 +140,7 @@ python3 "$HERE/test_apkg_pack.py" || fail=1
 python3 "$HERE/test_ci_check.py" || fail=1
 python3 "$HERE/test_package_check.py" || fail=1
 # AROS Packages from end to end, with apkg 0.9's engine when one is built
-# (APKG_FUSION: an apkg-fusion checkout after make build/apkg).
+# (APKG_FUSION: an apkg-fusion checkout after make build/apkg build/test_pm_view).
 if [ -n "${APKG_FUSION:-}" ]; then
     echo "== test_channel_e2e"
     python3 "$HERE/test_channel_e2e.py" --engine-source "$APKG_FUSION" || fail=1
@@ -148,6 +148,8 @@ if [ -n "${APKG_FUSION:-}" ]; then
     python3 "$HERE/test_system_coexist.py" --engine-source "$APKG_FUSION" || fail=1
     echo "== test_channel_publish"
     python3 "$HERE/test_channel_publish.py" --engine-source "$APKG_FUSION" || fail=1
+    echo "== test_channel_levels"
+    python3 "$HERE/test_channel_levels.py" --engine-source "$APKG_FUSION" || fail=1
 fi
 python3 "$HERE/test_publish_index.py" || fail=1
 python3 "$HERE/test_publish_github.py" || fail=1

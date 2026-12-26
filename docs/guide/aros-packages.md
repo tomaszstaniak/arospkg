@@ -178,8 +178,9 @@ If the new archive cannot be downloaded, its bytes differ from the manifest, or 
 
 ## Testing and Experimental releases
 
-A release people should not get by accident says so in its manifest. The browser OWB, as long as its author does not consider the port ready for everyday use, would be described like this:
+A release people should not get by accident says so in its manifest, with one line. The browser OWB, as long as its author does not consider the port ready for everyday use, would be described like this:
 
+<!-- validate: none -->
 ```toml
 id = "owb"
 version = "12.0"
@@ -194,8 +195,38 @@ subdir = "OWB"
 depends_checked = true
 ```
 
-apkg 1.1 lists it with the word *Experimental* and installs it only with `apkg install --experimental owb`, or after the user has confirmed it in PkgManager. Those who installed it get its later releases. When the program is ready, publish a newer version or revision without the `maturity` line: everybody is offered it, and those who had the experimental one are updated to it.
+Use `"testing"` for a release candidate: it is meant to become the next stable release and you want reports. Use `"experimental"` for a program that may not work at all. A stable release has no `maturity` line.
 
-`"testing"` works the same way, one step closer to stable: use it for a release candidate. A stable release can stay in the catalogue beside a testing or experimental one.
+Check and submit it as any other release. You need the apkg-pack that comes with apkg 1.1; version 0.3.0 does not know the field, and the check on the pull request refuses what it writes.
 
-apkg 1.0 does not know the field and refuses a whole channel that has such an entry. AROS Packages therefore leaves these releases out of the channel 1.0 reads. If you run a channel of your own, `mkchannel.py --maturity experimental` includes them; publish it at an address of its own as long as some of your users have apkg 1.0.
+### Who gets it
+
+| Client | Testing or Experimental release |
+|---|---|
+| apkg 1.1 | Listed with its level. Installed with `apkg install --experimental owb` (or `--testing`), or after the user confirms it in PkgManager. |
+| apkg 1.0 | Not listed. It keeps seeing your stable release, if there is one. |
+| arospkg 0.8.8 | Gets your stable release. If there is none, it refuses to install the package and asks for a newer apkg. |
+
+Someone who installed an Experimental release is updated to whatever is newest: Experimental, Testing or Stable. From Testing, updates go to Testing or Stable. Once a user has a Stable release, only Stable ones follow, until they ask for another level again.
+
+### Stable and Experimental side by side
+
+Each level has a manifest of its own in the catalogue, and `apkg-pack submit` picks the file:
+
+| Release | File in `manifests/` |
+|---|---|
+| Stable | `owb.x86_64.v1.toml` |
+| Testing | `owb.x86_64.v1.testing.toml` |
+| Experimental | `owb.x86_64.v1.experimental.toml` |
+
+Submitting an Experimental release therefore leaves your stable one alone. Every release needs its own version or revision: 12.0 revision 42 cannot be Experimental and Stable at once.
+
+### From Experimental to Stable
+
+1. Take out the `maturity` line and raise `version` or `revision`. The archive itself may stay the same.
+2. Submit it. In the same pull request, delete the old `.experimental.toml` file. If you forget, the catalogue stops offering that release anyway, because the stable one is newer, and the publication run says that the file can go.
+3. After the merge everybody is offered the stable release, and those who had the Experimental one are updated to it.
+
+For the next round, submit an Experimental release with a higher version. Users on Stable stay where they are.
+
+To take back an Experimental release without a stable one to replace it, ask the maintainers to withdraw it. Copies already installed stay on the users' disks.
