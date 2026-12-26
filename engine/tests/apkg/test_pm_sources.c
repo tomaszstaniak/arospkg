@@ -425,13 +425,16 @@ static void test_archives(void)
         "{\"name\":\"archives/both\",\"id\":\"both\",\"state\":\"archive-other\",\"version\":\"3\",\"file\":\"both.zip\",\"format\":\"zip\",\"bytes\":\"5\"},"
         "{\"name\":\"fresh\",\"id\":\"fresh\",\"state\":\"archive\",\"version\":\"1.5\",\"summary\":\"New \\u00e9\",\"category\":\"game/puzzle\",\"file\":\"fresh.lha\",\"format\":\"lha\",\"uploaded\":\"2026-01-02\",\"url\":\"https://x/f\",\"bytes\":\"2048\"},"
         "{\"name\":\"tool\",\"id\":\"tool\",\"state\":\"archive-update\",\"version\":\"1.1\",\"file\":\"tool.zip\",\"bytes\":\"7\"},"
-        "{\"name\":\"rar\",\"id\":\"rar\",\"state\":\"archive-format\",\"version\":\"0\",\"file\":\"rar.rar\"}],\"hidden\":\"3\"}";
+        "{\"name\":\"rar\",\"id\":\"rar\",\"state\":\"archive-format\",\"version\":\"0\",\"file\":\"rar.rar\"},"
+        "{\"name\":\"old\",\"id\":\"old\",\"state\":\"archive-unavailable\",\"version\":\"1\",\"file\":\"old.zip\",\"target_cpu\":\"i386\",\"target_abi\":\"v0\"},"
+        "{\"name\":\"pics\",\"id\":\"pics\",\"state\":\"archive-data\",\"version\":\"1\",\"file\":\"pics.zip\"}],\"hidden\":\"3\"}";
     pm_apps a;
     pm_source s;
     int i;
-    const pm_app *tool = NULL, *both = NULL, *other = NULL, *fresh = NULL, *rar = NULL;
+    const pm_app *tool = NULL, *both = NULL, *other = NULL, *fresh = NULL, *rar = NULL, *old = NULL, *pics = NULL;
+    char target[120];
     assert(!pm_apps_build(json, "tool\t1.0\tMine\tutility\nboth\t1.0\n", &a) && a.updates == 1);
-    assert(!pm_apps_archives(&a, rows) && a.n == 5);
+    assert(!pm_apps_archives(&a, rows) && a.n == 7);
     for (i = 0; i < a.n; i++) {
         const pm_app *v = &a.v[i];
         if (!strcmp(v->name, "tool")) tool = v;
@@ -439,17 +442,26 @@ static void test_archives(void)
         if (!strcmp(v->name, "archives/both")) other = v;
         if (!strcmp(v->name, "fresh")) fresh = v;
         if (!strcmp(v->name, "rar")) rar = v;
+        if (!strcmp(v->name, "old")) old = v;
+        if (!strcmp(v->name, "pics")) pics = v;
     }
     /* Installed from there: its own update, the signed one only named. */
     assert(tool && tool->archive && tool->action == PM_ACT_UPDATE && !strcmp(tool->source, PM_ARCHIVES_NAME));
     assert(!strcmp(tool->version, "1.1") && !strcmp(tool->installed_version, "1.0") && !strcmp(tool->also, "main=9.0"));
     /* Update all counts the signed one alone. */
     assert(both && !both->archive && both->action == PM_ACT_UPDATE && a.updates == 1 && a.archive_updates == 1);
-    assert(other && !strcmp(pm_app_title(other), "both") && other->action == PM_ACT_NONE && pm_row_does(other) == PM_ROW_NONE && pm_app_can_get(other));
+    assert(other && !strcmp(pm_app_title(other), "both") && other->action == PM_ACT_NONE && pm_row_does(other) == PM_ROW_PAGE && pm_app_can_get(other));
     assert(fresh && fresh->action == PM_ACT_INSTALL && fresh->archive_bytes == 2048 && !strcmp(fresh->uploaded, "2026-01-02"));
     assert(pm_app_matches(fresh, "puzzle") && pm_state_text(fresh->state)[0]);
     assert(rar && rar->action == PM_ACT_NONE && !rar->version[0] && pm_app_can_get(rar));
-    assert(pm_apps_archives(&a, "{}") == -1 && a.n == 5 && !pm_apps_archives(&a, NULL));
+    /* What cannot be installed has a button too, to the page that says why. */
+    assert(old && pm_row_does(old) == PM_ROW_PAGE && !strcmp(pm_row_label(old), "Details") && pm_state_text(old->state)[0]);
+    pm_archive_target(old, target, sizeof target);
+    assert(!strcmp(target, "not this system: built for i386 ABIv0"));
+    assert(pics && !strcmp(pm_row_label(pics), "Details") && pm_app_can_get(pics) && pm_state_text(pics->state)[0]);
+    pm_archive_target(pics, target, sizeof target);
+    assert(strstr(target, "any system"));
+    assert(pm_apps_archives(&a, "{}") == -1 && a.n == 7 && !pm_apps_archives(&a, NULL));
     pm_apps_free(&a);
     /* With the source off and nothing of it installed there is no row. */
     assert(!pm_apps_build(NULL, "", &a) && !pm_apps_archives(&a, "{\"results\":[],\"hidden\":\"0\"}") && !a.n);

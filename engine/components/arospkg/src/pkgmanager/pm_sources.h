@@ -83,7 +83,8 @@ typedef enum { PM_START_UNKNOWN = 0, PM_START_READY, PM_START_NONE, PM_START_BRO
 
 /* What a press on the row's button does. An installed application is
    started; one without a program to start (or with a description that
-   cannot be used) has its drawer opened instead. */
+   cannot be used) has its drawer opened instead. What cannot be installed
+   has its page opened, which says why. */
 typedef enum { PM_ROW_NONE = 0, PM_ROW_INSTALL, PM_ROW_UPDATE, PM_ROW_RUN, PM_ROW_OPEN, PM_ROW_PAGE } pm_rowdoes;
 
 typedef struct {
@@ -121,6 +122,7 @@ typedef struct {
        signed. The upload's file, day, format and address. */
     int  archive;
     char file[128], uploaded[11], format[8], url[260];
+    char target_cpu[10], target_abi[4]; /* as the name states them; cpu also "source", "host" */
     /* How far the author says the release is: "stable", "testing" or
        "experimental"; "" when nothing states it. And a newer build beyond
        what is taken by itself: only on the user's word. */
@@ -169,6 +171,7 @@ int  pm_apps_place(pm_apps *, int place, const char *search_json, const char *in
 int  pm_apps_archives(pm_apps *, const char *json);
 /* An archive can only be downloaded or unpacked, not installed. */
 int  pm_app_can_get(const pm_app *);
+void pm_archive_target(const pm_app *, char *out, size_t n);
 /* The built-in source, from the "archives" object of
    apkg_client_source_list_format(json 1), with an empty channel. */
 int  pm_archives_source(const char *json, pm_source *out);

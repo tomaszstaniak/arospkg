@@ -317,14 +317,19 @@ static void show_archive(pkg_ctx *c, const ak_archive *a)
     if (*a->summary) printf("  %s\n", a->summary);
     printf("  source:       %s\n", APKG_ARCHIVES_NAME);
     printf("  category:     %s\n", a->category);
-    if (*a->cpu) {
+    if (!strcmp(a->cpu, "source")) printf("  contents:     source code\n");
+    else if (!strcmp(a->cpu, "host")) printf("  contents:     cross-development tools for another operating system\n");
+    else if (*a->cpu) {
         printf("  built for:    %s%s%s", a->cpu, *a->abi ? "/" : "", a->abi);
         if (a->system) printf(", the system of %u-%02u", a->system / 100, a->system % 100);
         putchar('\n');
     }
     printf("  runs here:    %s\n", a->compat == AK_COMPAT_YES ? "yes, by the platform in its file name"
+                                  : a->compat == AK_COMPAT_DATA ? "no program: icons, a theme or a document for any system"
+                                  : !strcmp(a->cpu, "source") ? "no, it is source code"
                                   : a->compat == AK_COMPAT_NO ? "no, it is built for another system"
-                                                              : "not known: its file name does not state a platform");
+                                  : *a->cpu ? "not known: its file name does not state an ABI"
+                                            : "not known: its file name does not state a platform");
     printf("  signature:    none\n");
     printf("  release:      not stated\n");
     printf("  uploaded:     %s\n", *day ? day : "not known");
@@ -350,7 +355,10 @@ static void search_table(const pkg_entries *es, int hidden)
         char version[80], note[100];
         int archive = !strcmp(p->kind, VIEW_ARCHIVE);
         snprintf(note, sizeof note, "%s/%s", p->arch, p->abi);
-        if (archive && !*p->arch) snprintf(note, sizeof note, "platform not stated");
+        if (archive && !*p->arch) snprintf(note, sizeof note, "%s", p->ours ? "any system" : "platform not stated");
+        else if (archive && !strcmp(p->arch, "source")) snprintf(note, sizeof note, "source code");
+        else if (archive && !strcmp(p->arch, "host")) snprintf(note, sizeof note, "tools for another operating system");
+        else if (archive && !*p->abi) snprintf(note, sizeof note, "%s, ABI not stated", p->arch);
         else if (!p->ours) {
             const char *why = (*pkg_arch() && *p->arch && strcmp(p->arch, pkg_arch())) ? "other CPU" :
                               !pkg_abi_known(p->abi) ? "unknown ABI" : "other ABI";

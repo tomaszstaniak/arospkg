@@ -159,6 +159,45 @@ class Archives(unittest.TestCase):
         self.assertEqual(rows['old', 'v0']['compatible'], 'no')
         self.assertEqual((rows['untagged', None]['compatible'], rows['untagged', None]['version']), ('unknown', None))
 
+    def test_whose_programs_an_archive_has(self):
+        """The marks in use beside the plain ones, and what is no program."""
+        cases = {
+            ('utility', 'pen.x86-64-aros-v11.zip'): ('pen', 'x86_64', 'v11', 'yes'),
+            ('utility', 'digi.x86-64_aros-v11.zip'): ('digi', 'x86_64', 'v11', 'yes'),
+            ('utility', 'clone.x86-64-v11-aros.zip'): ('clone', 'x86_64', 'v11', 'yes'),
+            ('development/cross', 'x86_64-aros-gcc-4.5.2-mingw64-bin.zip'): ('x86_64-aros-gcc-4.5.2-mingw64-bin', 'host', None, 'no'),
+            ('development/cross', 'arm-aros-gcc-4.5.2-macosx-x86_64-bin.tar.bz2'): (None, 'host', None, 'no'),
+            ('development/cross', 'gcc.x86_64-aros-v11.lha'): ('gcc', 'x86_64', 'v11', 'yes'),
+            ('game/fps', 'quake.src-aros.tgz'): ('quake', 'source', None, 'no'),
+            ('game/fps', 'duke.src.lha'): ('duke', 'source', None, 'no'),
+            ('game', 'whack_arosx86.lha'): ('whack', 'i386', 'v0', 'no'),
+            ('graphics', 'icon.m68k-aros.lha'): ('icon', 'm68k', None, 'no'),
+            ('graphics/icon', 'blue.zip'): ('blue', None, None, 'data'),
+            ('document/manual', 'guide.pdf'): ('guide.pdf', None, None, 'data'),
+            ('graphics/icon', 'tool.i386-aros.zip'): ('tool', 'i386', 'v0', 'no'),
+            ('graphics/misc', 'viewer.zip'): ('viewer', None, None, 'unknown'),
+        }
+        for category, name in cases:
+            self.share.add(category, name, '0')
+        # Before x86_64 had two ABIs the mark said nothing about them.
+        self.share.add('library', 'early.x86_64-aros-lib.zip', '0', date='20100109-06.50')
+        self.share.add('library', 'late.x86_64-aros.zip', '0', date='20260109-06.50')
+        self.on()
+        found = {x['file']: x for x in self.rows('', '--all')['archives']}
+        for (category, name), (id, cpu, abi, fits) in cases.items():
+            with self.subTest(name):
+                x = found[name]
+                self.assertEqual((x['cpu'], x['abi'], x['compatible']), (cpu, abi, fits))
+                if id:
+                    self.assertEqual(x['name'], id)
+        self.assertEqual([(found[n]['abi'], found[n]['compatible']) for n in ('early.x86_64-aros-lib.zip', 'late.x86_64-aros.zip')],
+                         [(None, 'unknown'), ('v1', 'no')])
+        # Data is for every system, so it is listed; it is no application.
+        self.assertIn('blue', {x['name'] for x in self.rows()['archives']})
+        self.assertIn('icons, a theme or a document', self.run_('show', 'blue'))
+        self.assertIn('no program to install', self.run_('install', 'blue', '--yes', code=10))
+        self.assertIn('source code', self.run_('install', 'duke', '--yes', code=10))
+
     def test_lines_that_could_leave_the_address_or_the_drawer_are_not_taken(self):
         for category, name in (('../x', 'a.zip'), ('a//b', 'a.zip'), ('a', '..'), ('a', 'x:y.zip'), ('a', 'x/../../y.zip'),
                                ('a', 'x?y.zip'), ('a', '%2e.zip'), ('a', '"q".zip')):

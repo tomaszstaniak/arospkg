@@ -1226,7 +1226,7 @@ static void show_actions(int off)
     pm_rowdoes does = a ? pm_row_does(a) : PM_ROW_NONE;
     /* The word on the row's button; Open folder is then the main button and
        not beside it again. */
-    const char *label = a && pm_row_label(a)[0] ? pm_row_label(a) : "Install";
+    const char *label = a && a->action != PM_ACT_NONE && pm_row_label(a)[0] ? pm_row_label(a) : "Install";
     /* While an operation runs, what changes packages can wait for it. */
     pm_qkind waits_for = a ? pm_queue_has(&queue, a->name) : (pm_qkind)0;
     int wait = off && may_queue() && a && strcmp(a->name, cur.id);
@@ -1545,8 +1545,11 @@ static void show_detail(void)
     if (a->maturity[0] || a->archive) tb_add(&b, "\33bRelease:\33n %s\n", pm_maturity_word(a->maturity));
     if (a->preview[0]) tb_add(&b, "\33bAlso offered:\33n %s, %s. It is installed only when you choose it.\n",
                               a->preview, pm_maturity_word(a->preview_maturity));
-    if (a->archive && !strcmp(a->state, "archive-unavailable")) tb_add(&b, "\33bCompatibility:\33n not known to run on this system\n");
-    else if (a->archive) tb_add(&b, "\33bCompatibility:\33n for this system, by the archive's name\n");
+    if (a->archive) {
+        char target[120];
+        pm_archive_target(a, target, sizeof target);
+        tb_add(&b, "\33bCompatibility:\33n %s\n", target);
+    }
     else if (!strcmp(a->state, "unavailable")) tb_add(&b, "\33bCompatibility:\33n no build for this system\n");
     else if (o) tb_add(&b, "\33bCompatibility:\33n %s (%s)\n", o->target_matches ? "built for this system" : "built for another system", o->target);
     else if (a->source[0] || a->installed) tb_add(&b, "\33bCompatibility:\33n built for this system (see Details)\n");
@@ -4495,7 +4498,7 @@ static int real_main(int argc, char **argv)
                                 End),
                                 Child, (HGroup,
                                     Child, (btn_get2    = help_button("Download...", "Save the archive in a drawer you choose.")),
-                                    Child, (btn_unpack2 = help_button("Unpack...", "Unpack the archive in a drawer you choose. Nothing in it is started.")),
+                                    Child, (btn_unpack2 = help_button("Extract...", "Extract the archive to a drawer you choose. Nothing in it is started.")),
                                 End),
                                 Child, (btn_preview2 = help_button(" ", "Install the newer release its author does not call Stable. You see what changes first.")),
                                 Child, VSpace(0),

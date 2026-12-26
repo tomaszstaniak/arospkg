@@ -599,7 +599,7 @@ static pkg_status search_all(pkg_ctx *c, const char *index_path, const char *ter
         pkg_entry p;
         if (!ak_archive_first(l, i) || !ak_archive_matches(a, term))
             continue;
-        if (a->compat != AK_COMPAT_YES && !pkg_abi_show_all()) {
+        if (a->compat < AK_COMPAT_DATA && !pkg_abi_show_all()) {
             (*hidden)++;
             continue;
         }
@@ -612,7 +612,7 @@ static pkg_status search_all(pkg_ctx *c, const char *index_path, const char *ter
         snprintf(p.abi, sizeof p.abi, "%s", a->abi);
         strcpy(p.kind, VIEW_ARCHIVE);
         p.size = a->size > 2147483647u ? -1 : (long)a->size;
-        p.ours = a->compat == AK_COMPAT_YES;
+        p.ours = a->compat >= AK_COMPAT_DATA;
         const char *txt = from_archives(c, a->id) ? recorded(at(c, a->id), a->id, NULL) : NULL;
         if (txt) {
             p.installed = 1;
@@ -1596,7 +1596,8 @@ static void archives_say(pkg_ctx *top, pkg_ctx *c, pkg_update_row *r) {
  * archive-other (the name belongs to an application of another source),
  * archive-current, archive-update, archive-later (a later upload without an
  * order), archive-newer, archive-gone, archive-unavailable (another system),
- * archive-format (only to be downloaded). */
+ * archive-format (only to be downloaded), archive-data (icons, a theme or a
+ * document: to be unpacked). */
 static void archive_row(ak_buf *b, pkg_ctx *top, const char *id, const ak_archive *a, size_t *shown) {
     pkg_ctx *c = at(top, id);
     const char *txt = recorded(c, id, NULL), *state;
@@ -1620,7 +1621,7 @@ static void archive_row(ak_buf *b, pkg_ctx *top, const char *id, const ak_archiv
         state = s == PKG_UPD_BLOCKED ? "archive-update" : s == PKG_UPD_INCOMPARABLE ? "archive-later"
               : s == PKG_UPD_NEWER_INSTALLED ? "archive-newer" : s == PKG_UPD_NOT_IN_INDEX ? "archive-gone" : "archive-current";
     } else
-        state = a->compat != AK_COMPAT_YES ? "archive-unavailable" : txt ? "archive-other"
+        state = a->compat == AK_COMPAT_DATA ? "archive-data" : a->compat != AK_COMPAT_YES ? "archive-unavailable" : txt ? "archive-other"
               : a->format == AK_ARCHIVE_OTHER ? "archive-format" : "archive";
     char number[24];
     snprintf(number, sizeof number, "%llu", a ? (unsigned long long)a->size : 0ull);
@@ -1648,7 +1649,7 @@ char *view_archive_rows(pkg_ctx *c, int all) {
         for (next = i + 1; next < l->n && !strcasecmp(l->v[next].id, l->v[i].id); next++)
             if (l->v[next].compat > a->compat)
                 a = &l->v[next];
-        if (!all && a->compat != AK_COMPAT_YES && !from_archives(at(c, a->id), a->id)) {
+        if (!all && a->compat < AK_COMPAT_DATA && !from_archives(at(c, a->id), a->id)) {
             hidden++;
             continue;
         }

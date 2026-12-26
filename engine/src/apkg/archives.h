@@ -12,11 +12,12 @@
 #define ARCHIVES_PREFIX "archives/"
 
 enum { AK_ARCHIVE_OTHER, AK_ARCHIVE_ZIP, AK_ARCHIVE_LHA };
-enum { AK_COMPAT_NO, AK_COMPAT_UNKNOWN, AK_COMPAT_YES };
+/* DATA: icons, themes and documents, for any system; no application. */
+enum { AK_COMPAT_NO, AK_COMPAT_UNKNOWN, AK_COMPAT_DATA, AK_COMPAT_YES };
 typedef struct {
     char id[ARCHIVES_ID];
     char category[64], file[128], version[64], summary[320];
-    char cpu[10], abi[4]; /* empty: the file name does not say */
+    char cpu[10], abi[4]; /* empty: the file name does not say; cpu also "source", "host" */
     uint64_t size, date;  /* date: YYYYMMDDhhmm of the upload, 0 unknown */
     unsigned system;      /* YYYYMM: the month of the system it is for, 0 not said */
     int format, compat;

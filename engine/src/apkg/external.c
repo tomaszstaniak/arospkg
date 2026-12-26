@@ -430,10 +430,15 @@ done:
 static apkg_status refused(const ak_archive *a, const apkg_snapshot *s, const char **old, apkg_error **e) {
     *old = NULL;
     if (a->compat == AK_COMPAT_NO)
-        return ak_fail(e, APKG_TARGET, "the archive is built for another system", a->file);
+        return !strcmp(a->cpu, "source")
+                   ? ak_fail(e, APKG_UNSUPPORTED, "the archive has source code; download or unpack it instead", a->file)
+                   : ak_fail(e, APKG_TARGET, "the archive is built for another system", a->file);
+    if (a->compat == AK_COMPAT_DATA)
+        return ak_fail(e, APKG_UNSUPPORTED, "the archive has no program to install; download or unpack it instead", a->file);
     if (a->compat != AK_COMPAT_YES)
         return ak_fail(e, APKG_UNSUPPORTED,
-                       "the archive's name does not say which system it is built for; download or unpack it instead", a->file);
+                       *a->cpu ? "the archive's name does not say which ABI it is built for; download or unpack it instead"
+                               : "the archive's name does not say which system it is built for; download or unpack it instead", a->file);
     if (a->format == AK_ARCHIVE_OTHER)
         return ak_fail(e, APKG_UNSUPPORTED, "apkg installs ZIP and LHA archives; download this one instead", a->file);
     if (!ak_valid_name(a->id))

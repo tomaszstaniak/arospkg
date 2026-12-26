@@ -231,7 +231,7 @@ pm_rowdoes pm_row_does(const pm_app *a)
     if (a->action == PM_ACT_INSTALL) return PM_ROW_INSTALL;
     if (a->action == PM_ACT_UPDATE) return PM_ROW_UPDATE;
     if (a->action == PM_ACT_RESTART) return PM_ROW_PAGE;
-    if (!a->installed) return PM_ROW_NONE;
+    if (!a->installed) return PM_ROW_PAGE;
     if (!strcmp(a->state, "system") || a->start == PM_START_UNKNOWN) return PM_ROW_PAGE;
     return a->start == PM_START_READY ? PM_ROW_RUN : PM_ROW_OPEN;
 }
@@ -243,7 +243,7 @@ const char *pm_row_label(const pm_app *a)
     case PM_ROW_UPDATE:  return "Update";
     case PM_ROW_RUN:     return "Run";
     case PM_ROW_OPEN:    return "Open folder";
-    case PM_ROW_PAGE:    return pm_action_label(a->action);
+    case PM_ROW_PAGE:    return a->action == PM_ACT_NONE ? "Details" : pm_action_label(a->action);
     case PM_ROW_NONE:    break;
     }
     return "";
@@ -305,7 +305,8 @@ const char *pm_state_text(const char *state)
         return "An application of this name from another source is installed. To change to this one, remove that one first.";
     if (!strcmp(state, "archive-format"))
         return "PkgManager installs ZIP and LHA archives. This one can be downloaded.";
-    if (!strcmp(state, "archive-unavailable")) return "The archive is for another system, or does not say for which.";
+    if (!strcmp(state, "archive-unavailable")) return "Not known to run on this system.";
+    if (!strcmp(state, "archive-data")) return "No program to install. Use Extract or Download.";
     if (!strcmp(state, "away")) return "Installed on a volume that is not available now.";
     if (!strcmp(state, "unavailable")) return "No source offers a build for this system.";
     return "";
@@ -562,6 +563,8 @@ int pm_apps_archives(pm_apps *out, const char *json)
         jcopy(json, t, nt, e, "uploaded", a->uploaded, sizeof a->uploaded);
         jcopy(json, t, nt, e, "format", a->format, sizeof a->format);
         jcopy(json, t, nt, e, "url", a->url, sizeof a->url);
+        jcopy(json, t, nt, e, "target_cpu", a->target_cpu, sizeof a->target_cpu);
+        jcopy(json, t, nt, e, "target_abi", a->target_abi, sizeof a->target_abi);
         jcopy(json, t, nt, e, "bytes", number, sizeof number);
         a->archive_bytes = strtoull(number, NULL, 10);
         a->action = pm_action_for(a->state, a->installed);
@@ -572,6 +575,21 @@ int pm_apps_archives(pm_apps *out, const char *json)
     counts(out);
     pm_apps_sort(out);
     return 0;
+}
+
+/* The system an archive is for, as its name and category tell. */
+void pm_archive_target(const pm_app *a, char *out, size_t n)
+{
+    const char *cpu = a->target_cpu, *abi = a->target_abi;
+    if (!strcmp(a->state, "archive-data")) snprintf(out, n, "any system (icons, a theme or a document)");
+    else if (!strcmp(a->state, "archive-gone")) snprintf(out, n, "this system");
+    else if (strcmp(a->state, "archive-unavailable")) snprintf(out, n, "this system, by the archive's name");
+    else if (!cpu[0]) snprintf(out, n, "unknown: the archive's name states no platform");
+    else if (!strcmp(cpu, "source")) snprintf(out, n, "none: source code");
+    else if (!strcmp(cpu, "host")) snprintf(out, n, "none: cross-development tools for another operating system");
+    else if (!abi[0] && !strcmp(cpu, "x86_64")) snprintf(out, n, "unknown: %s, the archive's name states no ABI", cpu);
+    else if (!abi[0]) snprintf(out, n, "not this system: built for %s", cpu);
+    else snprintf(out, n, "not this system: built for %s ABI%s", cpu, abi);
 }
 
 int pm_app_can_get(const pm_app *a) { return a->archive && a->file[0]; }

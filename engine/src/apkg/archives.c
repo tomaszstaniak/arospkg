@@ -18,7 +18,9 @@
  *
  * in Latin-1. The platform is a tag in the file name: x86_64-aros-v11 is
  * ABIv11, x86_64-aros is ABIv1. A name without a tag says nothing about its
- * platform, and that is what is reported. Nothing of the index is trusted:
+ * platform, and that is what is reported; only the categories that hold no
+ * programs (icons, themes, documents) are data for every system. Nothing of
+ * the index is trusted:
  * categories and file names become parts of an address and of a file name
  * here, so only plain ones are taken. */
 #define _POSIX_C_SOURCE 200809L
@@ -80,26 +82,48 @@ apkg_status ak_archives_enable(const char *root, int on) {
 
 /* ---- the index ------------------------------------------------------------ */
 
-/* The longer tag before the one it contains. */
+/* The longer tag before the one it contains. "-" and "_" in a tag stand for
+ * each other: x86-64_aros-v11 is in use as well. */
 static const struct {
     const char *tag, *cpu, *abi;
 } tags[] = {{"x86_64-aros-v11", "x86_64", "v11"},
+            {"x86_64-v11-aros", "x86_64", "v11"},
             {"aarch64-aros-v11", "aarch64", "v11"},
             {"aarch64-aros", "aarch64", "v1"},
             {"x86_64-aros", "x86_64", "v1"},
             {"i386-aros", "i386", "v0"},
+            {"x86-aros", "i386", "v0"},
+            {"arosx86", "i386", "v0"},
             {"os3-68k-aros", "m68k", ""},
+            {"m68k-aros", "m68k", ""},
             {"68k-aros", "m68k", ""},
+            {"arm-aros", "arm", ""},
+            {"powerpc-aros", "ppc", ""},
             {"ppc-aros", "ppc", ""},
             {"ppc-morphos", "morphos", ""},
             {"aarch64", "aarch64", "v1"},
             {"x86_64", "x86_64", "v1"},
             {"i386", "i386", "v0"},
             {"os3-68k", "m68k", ""},
+            {"m68k", "m68k", ""},
             {"68k", "m68k", ""},
             {"ppc", "ppc", ""},
-            {"source", "source", ""}};
+            {"src-aros", "source", ""},
+            {"source", "source", ""},
+            {"src", "source", ""}};
 #define TAGS (sizeof tags / sizeof *tags)
+/* Cross compilers name the system they run on beside the one they build
+ * for: "i386-aros-gcc-4.5.2-macosx-x86_64-bin" is a program of macOS. */
+#define CROSS "development/cross"
+static const char *const hosts[] = {"macosx", "mingw32", "mingw64", "migw32", "cygwin", "linux"};
+#define HOSTS (sizeof hosts / sizeof *hosts)
+/* x86_64-aros was in use before x86_64 had two ABIs. What was uploaded before
+ * the first archives with the v11 tag says nothing about its ABI. */
+#define TWO_ABIS 202303150000ull
+/* Categories without programs. */
+static int data_category(const char *c) {
+    return !strcmp(c, "graphics/icon") || !strcmp(c, "graphics/theme") || !strncmp(c, "document/", 9);
+}
 static const char *const suffixes[] = {".tar.gz", ".tar.bz2", ".tar.xz", ".tgz", ".tbz", ".lha", ".lzx", ".lzh",
                                        ".zip",    ".7z",      ".rar",    ".tar", ".gz",  ".bz2", ".xz"};
 #define SUFFIXES (sizeof suffixes / sizeof *suffixes)
@@ -111,10 +135,15 @@ static int ends(const char *s, const char *tail) {
 }
 /* The tag with a separator before it and after it, in a lowercase name. */
 static char *tag_in(char *name, const char *tag) {
-    size_t n = strlen(tag);
-    for (char *at = name; (at = strstr(at, tag)); at++)
-        if (at > name && separator(at[-1]) && (separator(at[n]) || !at[n]))
+    if (!*name)
+        return NULL;
+    for (char *at = name + 1; *at; at++) {
+        size_t n = 0;
+        while (tag[n] && (at[n] == tag[n] || (tag[n] == '-' && at[n] == '_') || (tag[n] == '_' && at[n] == '-')))
+            n++;
+        if (!tag[n] && separator(at[-1]) && (separator(at[n]) || !at[n]))
             return at;
+    }
     return NULL;
 }
 /* What may follow the tag: "x86_64-aros-202612" is for the mainline of that
@@ -270,11 +299,16 @@ static int line_read(const char *s, const char *end, ak_archive *a) {
     for (k = 0; k <= n[1]; k++)
         low[k] = (char)tolower((unsigned char)a->file[k]);
     char *tag;
-    for (size_t i = 0; i < TAGS; i++)
+    for (size_t i = 0; i < HOSTS && !strcmp(a->category, CROSS); i++)
+        if (tag_in(low, hosts[i]))
+            strcpy(a->cpu, "host");
+    for (size_t i = 0; i < TAGS && !*a->cpu; i++)
         if ((tag = tag_in(low, tags[i].tag)) != NULL) {
             month_after(tag + strlen(tags[i].tag), &a->system);
             strcpy(a->cpu, tags[i].cpu);
             strcpy(a->abi, tags[i].abi);
+            if (!strcmp(a->cpu, "x86_64") && !strcmp(a->abi, "v1") && !a->system && a->date && a->date < TWO_ABIS)
+                *a->abi = 0;
             break;
         }
     a->format = ends(low, ".zip") ? AK_ARCHIVE_ZIP
@@ -338,7 +372,8 @@ apkg_status ak_archives_parse(const char *text, size_t size, const char *target,
             if (line_read(p, end, a))
                 out->unread++;
             else {
-                a->compat = !*a->cpu || !known               ? AK_COMPAT_UNKNOWN
+                a->compat = !*a->cpu && data_category(a->category) ? AK_COMPAT_DATA
+                            : !*a->cpu || !known             ? AK_COMPAT_UNKNOWN
                             : strcmp(a->cpu, own.cpu)         ? AK_COMPAT_NO
                             : !*a->abi                        ? AK_COMPAT_UNKNOWN
                             : strcmp(a->abi, own.abi)         ? AK_COMPAT_NO
@@ -445,7 +480,7 @@ const ak_archive *ak_archives_find(const ak_archives *l, const char *name) {
         if (!strcasecmp(l->v[i].id, name)) {
             if (l->v[i].compat == AK_COMPAT_YES)
                 return &l->v[i];
-            if (!other || (other->compat == AK_COMPAT_NO && l->v[i].compat == AK_COMPAT_UNKNOWN))
+            if (!other || other->compat < l->v[i].compat)
                 other = &l->v[i];
         }
     return other;
@@ -458,7 +493,7 @@ int ak_archive_first(const ak_archives *l, size_t i) {
 /* ---- answers --------------------------------------------------------------- */
 
 static const char *const formats[] = {"other", "zip", "lha"};
-static const char *const compats[] = {"no", "unknown", "yes"};
+static const char *const compats[] = {"no", "unknown", "data", "yes"};
 const char *ak_archive_format_word(const ak_archive *a) { return formats[a->format]; }
 const char *ak_archive_compat_word(const ak_archive *a) { return compats[a->compat]; }
 static int contains(const char *hay, const char *needle) {
@@ -556,7 +591,7 @@ apkg_status apkg_client_archives_search(const char *root, const char *text, int 
     for (size_t i = 0; i < l.n; i++) {
         if (!ak_archive_first(&l, i) || !ak_archive_matches(&l.v[i], text))
             continue;
-        if (!all && l.v[i].compat != AK_COMPAT_YES) {
+        if (!all && l.v[i].compat < AK_COMPAT_DATA) {
             hidden++;
             continue;
         }
