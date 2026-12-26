@@ -687,7 +687,12 @@ pkg_status pkg_requirements(pkg_ctx *c, const char *index_path, const char *id,
         int how;
         found = index_select_variant(idx, t, ntok, arr, id, pkg_arch(), pkg_abi(), &how, NULL);
     }
-    if (found < 0) { free(t); return pkg_fail(e, PKG_E_NOT_FOUND, "no such package in the index", "", id); }
+    if (found < 0) {
+        free(t);
+        if (view_from_archives(c, id) || view_archive(c, id))
+            return pkg_fail(e, PKG_E_REQUIRES, "its requirements are not known", APKG_ARCHIVES_NAME " does not state them.", id);
+        return pkg_fail(e, PKG_E_NOT_FOUND, "no such package in the index", "", id);
+    }
     if (req_parse(idx, t, ntok, found, reqs, MAXREQ, &nreq, why, sizeof why) != 0) {
         free(t);
         return pkg_fail(e, PKG_E_REQUIRES, "this package's system requirements are not readable", why, id);
