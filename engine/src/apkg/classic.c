@@ -138,7 +138,7 @@ static void show_rich(pkg_ctx *c, const char *index, const char *id, const pkg_d
     if (*d->e.category) pr_field("Category", d->e.category, -1);
     if (*d->e.maturity) pr_field("Release", maturity_name(d->e.maturity), strcmp(d->e.maturity, "stable") ? PR_YELLOW : -1);
     if (*d->e.preview) {
-        snprintf(text, sizeof text, "%s, %s; install --%s takes it", d->e.preview, maturity_name(d->e.preview_maturity),
+        snprintf(text, sizeof text, "%s, %s; %s --%s takes it", d->e.preview, maturity_name(d->e.preview_maturity), d->e.installed ? "upgrade" : "install",
                  d->e.preview_maturity);
         pr_field("Also offered", text, -1);
     }
@@ -226,7 +226,7 @@ static pkg_status show_package(pkg_ctx *c, const char *index, const char *id, pk
     if (d.e.maturity[0]) printf("  release:      %s\n", maturity_name(d.e.maturity));
     if (d.e.preview[0]) {
         char cmd[PKG_MAXPATH + 80], words[PKG_MAXID + 24];
-        snprintf(words, sizeof words, "install --%s %s", d.e.preview_maturity, id);
+        snprintf(words, sizeof words, "%s --%s %s", d.e.installed ? "upgrade" : "install", d.e.preview_maturity, id);
         cmd_hint(cmd, sizeof cmd, hint_root, words);
         printf("  also offered: %s, %s: %s\n", d.e.preview, maturity_name(d.e.preview_maturity), cmd);
     }
@@ -1224,8 +1224,8 @@ void apkg_classic_usage(void)
            "  --to <dir>        With install: put it in this drawer, for example Work:Programs;\n"
            "                    with download and extract: use it instead of the current one\n"
            "  --remember        With install --to: and there again whenever it is installed\n"
-           "  --testing         With install and show: accept a Testing release\n"
-           "  --experimental    With install and show: accept an Experimental release too\n"
+           "  --testing         With install, upgrade <id> and show: accept a Testing release\n"
+           "  --experimental    The same, and an Experimental release too\n"
            "  --maturity <level>  With search and list: only stable, testing, experimental,\n"
            "                    or unknown (archives state none)\n"
            "  --plain           Disable formatting and progress output\n"
@@ -1923,8 +1923,8 @@ static int one(int argc, char **argv)
     }
     if (!strcmp(cmd, "place")) return place_command(root, rest, nrest, category, usual, forget, leave, json);
     changing = !strcmp(cmd, "install") || !strcmp(cmd, "upgrade") || !strcmp(cmd, "remove") || !strcmp(cmd, "rollback");
-    if (level && strcmp(cmd, "install") && strcmp(cmd, "show")) {
-        printf("apkg %s: --testing and --experimental go only with install and show. Nothing was changed.\n", cmd);
+    if (level && strcmp(cmd, "install") && strcmp(cmd, "show") && (strcmp(cmd, "upgrade") || all)) {
+        printf("apkg %s: --testing and --experimental go only with install, upgrade <id> and show. Nothing was changed.\n", cmd);
         return 5;
     }
     if (only && ((strcmp(cmd, "search") && strcmp(cmd, "list")) || (strcmp(only, "stable") && strcmp(only, "testing") &&

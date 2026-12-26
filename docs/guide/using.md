@@ -97,7 +97,7 @@ apkg install --testing owb
 
 `--testing` accepts Testing and Stable releases, `--experimental` all three; the newest of them is installed. When a program has only an Experimental release, `apkg install owb` installs nothing and prints the command that would.
 
-Updates follow what you have. A Stable program is updated to Stable releases only. An Experimental one gets newer Experimental, Testing and Stable releases, whichever is newest, and a Testing one Testing and Stable releases. Once a Stable release has replaced it, the program stays with Stable ones. To go back to Stable without waiting for a newer one, remove the program and install it again.
+Updates follow what you have. A Stable program is updated to Stable releases only. An Experimental one gets newer Experimental, Testing and Stable releases, whichever is newest, and a Testing one Testing and Stable releases. Once a Stable release has replaced it, the program stays with Stable ones. To try a further release of a program you already have, use `apkg upgrade --experimental owb` or `--testing`; `apkg rollback owb` returns to the one before. To go back to Stable without waiting for a newer one, remove the program and install it again.
 
 ## Programs from AROS Archives
 
