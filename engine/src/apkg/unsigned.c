@@ -6,7 +6,10 @@
  * archive. Migration registers it with "signature": null, the reserved
  * all-zero authority and adoption evidence whose source is arospkg-v1. The
  * form is recognised from the structure of the entry alone: nothing here
- * calls signature code, and no policy can grant the reserved authority. */
+ * calls signature code, and no policy can grant the reserved authority.
+ *
+ * An archive of AROS Archives is registered in the same form with evidence
+ * whose source is archive (external.c). */
 #include "internal.h"
 #include <errno.h>
 #include <stdlib.h>
@@ -61,9 +64,8 @@ int ak_unsigned_entry_valid(const ak_json *j, int entry) {
                       j->tokens[evidence].end - j->tokens[evidence].start,
                       &spec))
         return 0;
-    valid = ak_equal(&spec,
-                     ak_member(&spec, ak_member(&spec, 0, "body"), "source"),
-                     "arospkg-v1");
+    int source = ak_member(&spec, ak_member(&spec, 0, "body"), "source");
+    valid = ak_equal(&spec, source, "arospkg-v1") || ak_equal(&spec, source, "archive");
     ak_json_free(&spec);
     errno = 0;
     return valid;

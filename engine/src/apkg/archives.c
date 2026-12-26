@@ -548,7 +548,8 @@ apkg_status apkg_client_archives_search(const char *root, const char *text, int 
 
 /* ---- the archive itself ------------------------------------------------------ */
 
-apkg_status ak_archive_fetch(const ak_archive *a, const char *path, apkg_digest *digest, apkg_error **e) {
+apkg_status ak_archive_fetch_observed(const ak_archive *a, const char *path, const apkg_observer *observer, apkg_digest *digest,
+                                      apkg_error **e) {
     char url[AK_PATH + 160];
     uint64_t size = 0;
     ak_archive_url(a, url, sizeof url);
@@ -556,7 +557,13 @@ apkg_status ak_archive_fetch(const ak_archive *a, const char *path, apkg_digest 
         return ak_fail(e, APKG_LIMIT, "the archive is larger than apkg downloads (2 GB)", a->file);
     /* One byte more than the index says, so that a longer file is seen as
      * another file and not as a cut one. */
-    apkg_status code = apkg_client_fetch(url, path, NULL, a->size + 1, digest, &size, e);
+    ak_import_progress progress = {0};
+    progress.observer = observer;
+    progress.subject = a->id;
+    progress.total = a->size + 1;
+    if (observer && pkg_fs_random(progress.operation_id.bytes, 16))
+        return APKG_IO;
+    apkg_status code = ak_fetch_watched(url, path, NULL, a->size + 1, observer ? &progress : NULL, digest, &size, e);
     if (code == APKG_LIMIT || (!code && size != a->size)) {
         if (!code)
             unlink(path);
@@ -568,6 +575,9 @@ apkg_status ak_archive_fetch(const ak_archive *a, const char *path, apkg_digest 
                        "the archive has another size than the index says; refresh the sources and try again", url);
     }
     return code;
+}
+apkg_status ak_archive_fetch(const ak_archive *a, const char *path, apkg_digest *digest, apkg_error **e) {
+    return ak_archive_fetch_observed(a, path, NULL, digest, e);
 }
 static int beside(const char *directory, const char *leaf, char out[AK_PATH]) {
     if (!*directory) {

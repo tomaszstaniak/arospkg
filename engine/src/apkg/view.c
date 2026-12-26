@@ -447,7 +447,12 @@ void view_signature(pkg_ctx *c, const char *id, char *out, size_t n) {
         return;
     record_text(text, "signature", sig, sizeof sig);
     record_text(text, "authority", who, sizeof who);
-    if (!strcmp(sig, "verified"))
+    char file[300], sha[65];
+    record_text(text, "archive", file, sizeof file);
+    record_text(text, "archive_sha256", sha, sizeof sha);
+    if (*file)
+        snprintf(out, n, "none -- %.120s of AROS Archives, SHA-256 %.16s... computed at download", file, sha);
+    else if (!strcmp(sig, "verified"))
         snprintf(out, n, "verified, by %s", who);
     else
         snprintf(out, n, "none -- installed by arospkg 0.8, checked by size and SHA-256");
@@ -505,6 +510,7 @@ static ak_archives *archives(pkg_ctx *c) {
     }
     return &v->archives;
 }
+static int from_archives(pkg_ctx *, const char *id);
 static int offered_signed(pkg_ctx *c, const char *id) {
     const ak_day *d = &V(c)->day;
     for (size_t i = 0; i < d->noffers; i++)
@@ -583,6 +589,11 @@ pkg_status view_search(pkg_ctx *c, const char *index_path, const char *term, pkg
         strcpy(p.kind, VIEW_ARCHIVE);
         p.size = a->size > 2147483647u ? -1 : (long)a->size;
         p.ours = a->compat == AK_COMPAT_YES;
+        const char *txt = from_archives(c, a->id) ? recorded(at(c, a->id), a->id, NULL) : NULL;
+        if (txt) {
+            p.installed = 1;
+            record_text(txt, "version", p.installed_version, sizeof p.installed_version);
+        }
         if (entries_push(out, &p)) {
             pkg_entries_free(out);
             return pkg_fail(e, PKG_E_NOMEM, "out of memory", "", "");
@@ -852,7 +863,8 @@ static void engine_says(const ak_day *d, pkg_update_row *r) {
     }
     r->newer = r->state == PKG_UPD_AVAILABLE || r->state == PKG_UPD_BLOCKED;
 }
-static pkg_status updates_of(pkg_ctx *c, const char *index_path, int probe, pkg_updates *out, pkg_err *e) {
+static void archives_say(pkg_ctx *top, pkg_ctx *c, pkg_update_row *);
+static pkg_status updates_of(pkg_ctx *top, pkg_ctx *c, const char *index_path, int probe, pkg_updates *out, pkg_err *e) {
     ak_day *d = &V(c)->day;
     upd_installed *inst = calloc(d->nrecords ? d->nrecords : 1, sizeof *inst);
     size_t len = 0;
@@ -889,10 +901,12 @@ static pkg_status updates_of(pkg_ctx *c, const char *index_path, int probe, pkg_
         pkg_updates_free(out);
         return pkg_fail(e, PKG_E_NOMEM, "out of memory", "", "");
     }
-    if (!index_path && !d->legacy && out->catalogue == PKG_CAT_OK) {
+    if (!index_path && !d->legacy) {
         out->newer = out->ready = out->blocked = 0;
         for (int i = 0; i < out->n; i++) {
-            engine_says(d, &out->rows[i]);
+            if (out->catalogue == PKG_CAT_OK)
+                engine_says(d, &out->rows[i]);
+            archives_say(top, c, &out->rows[i]);
             out->newer += out->rows[i].newer;
             out->ready += out->rows[i].state == PKG_UPD_AVAILABLE;
             out->blocked += out->rows[i].state == PKG_UPD_BLOCKED;
@@ -906,7 +920,7 @@ static int row_order(const void *a, const void *b) {
 }
 /* The main drawer's, with those of each place among them. */
 pkg_status pkg_updates_get(pkg_ctx *c, const char *index_path, int probe, pkg_updates *out, pkg_err *e) {
-    pkg_status st = updates_of(c, index_path, probe, out, e);
+    pkg_status st = updates_of(c, c, index_path, probe, out, e);
     for (size_t k = 0; st == PKG_OK && k < V(c)->nothers; k++) {
         pkg_ctx *o = V(c)->others[k];
         pkg_updates more;
@@ -916,7 +930,7 @@ pkg_status pkg_updates_get(pkg_ctx *c, const char *index_path, int probe, pkg_up
             V(o)->partial = 0;
             view_reload(o);
         }
-        if ((st = updates_of(o, index_path, probe, &more, e)) != PKG_OK)
+        if ((st = updates_of(c, o, index_path, probe, &more, e)) != PKG_OK)
             break;
         pkg_update_row *rows = realloc(out->rows, (size_t)(out->n + more.n + 1) * sizeof *rows);
         if (!rows)
@@ -1150,7 +1164,7 @@ char *pkg_install_plan_json(const pkg_install_plan *pl)
 
 /* Which drawer a new application goes to: named with this command, or by the
  * user's rules. dest stays NULL for the main one. */
-static pkg_status choose(pkg_ctx *c, const char *index_path, const char *id, pkg_err *e) {
+static pkg_status choose_for(pkg_ctx *c, const char *index_path, const char *id, const char *category, pkg_err *e) {
     view *v = V(c);
     char place[PKG_MAXPATH], path[PKG_MAXPATH];
     apkg_error *err = NULL;
@@ -1166,9 +1180,9 @@ static pkg_status choose(pkg_ctx *c, const char *index_path, const char *id, pkg
         pkg_details *d = malloc(sizeof *d);
         if (!d)
             return pkg_fail(e, PKG_E_NOMEM, "out of memory", "", id);
-        pkg_status st = pkg_details_get(c, NULL, id, d, e);
+        pkg_status st = category ? PKG_OK : pkg_details_get(c, NULL, id, d, e);
         if (st == PKG_OK)
-            code = apkg_client_place_for(c->root, id, d->e.category, place, sizeof place, v->where_why,
+            code = apkg_client_place_for(c->root, id, category ? category : d->e.category, place, sizeof place, v->where_why,
                                          sizeof v->where_why, &err);
         free(d);
         if (st != PKG_OK)
@@ -1215,6 +1229,9 @@ static pkg_status choose(pkg_ctx *c, const char *index_path, const char *id, pkg
     V(v->dest)->more = v->more;
     V(v->dest)->more_user = v->more_user;
     return PKG_OK;
+}
+static pkg_status choose(pkg_ctx *c, const char *index_path, const char *id, pkg_err *e) {
+    return choose_for(c, index_path, id, NULL, e);
 }
 const char *view_destination(const pkg_ctx *c, const char **why) {
     const view *v = (const view *)c;
@@ -1273,6 +1290,7 @@ typedef struct {
     const char *id;
     seen *drawer;
     const pkg_install_plan *shown;
+    const ak_archive *archive; /* instead of an action of the client */
     int dry, asked, declined, removing;
     char *text;
     pm_plan plan;
@@ -1352,6 +1370,8 @@ static int agree(void *user, const apkg_plan *plan, const char *text) {
 }
 static apkg_status engine(asking *a, apkg_client_action action, apkg_result **r, apkg_error **err) {
     apkg_observer o = {event, a, NULL};
+    if (a->archive)
+        return ak_archive_install(a->c->root, a->archive, agree, a, &o, r, err);
     if (action != APKG_CLIENT_SOURCE_INSTALL)
         return apkg_client_apply(action, a->c->root, a->id, NULL, agree, a, &o, r, err);
     apkg_client_request q = {0};
@@ -1366,7 +1386,7 @@ static apkg_status engine(asking *a, apkg_client_action action, apkg_result **r,
     return apkg_client_request_apply(&q, r, err);
 }
 static pkg_status change_seen(pkg_ctx *c, const char *index_path, const char *id, apkg_client_action action,
-                              const pkg_install_plan *plan, seen *drawer, pkg_err *e) {
+                              const pkg_install_plan *plan, const ak_archive *archive, seen *drawer, pkg_err *e) {
     asking *a = calloc(1, sizeof *a);
     apkg_result *r = NULL;
     apkg_error *err = NULL;
@@ -1387,6 +1407,7 @@ static pkg_status change_seen(pkg_ctx *c, const char *index_path, const char *id
     a->id = id;
     a->shown = plan;
     a->drawer = drawer;
+    a->archive = archive;
     a->removing = action == APKG_CLIENT_REMOVE;
     apkg_status code = engine(a, action, &r, &err);
     if (code == APKG_CANCELLED && a->declined) {
@@ -1394,6 +1415,9 @@ static pkg_status change_seen(pkg_ctx *c, const char *index_path, const char *id
         st = pkg_fail(e, PKG_E_CANCELLED, "the plan was not accepted", "Nothing was changed.", id);
     } else if (code) {
         st = view_error(e, code, err, id, c->root);
+        /* Refused before anything of the drawer was touched. */
+        if (archive && !a->asked)
+            snprintf(e->detail, sizeof e->detail, "Nothing was changed.");
         /* What is lacking is a record or an archive here, no offer of a
          * source and no room on the volume. */
         if (action == APKG_CLIENT_ROLLBACK_PACKAGE && (code == APKG_NOT_FOUND || code == APKG_INTEGRITY || strstr(e->summary, "earlier version")))
@@ -1409,7 +1433,7 @@ static pkg_status change_seen(pkg_ctx *c, const char *index_path, const char *id
 }
 static pkg_status change(pkg_ctx *c, const char *index_path, const char *id, apkg_client_action action,
                          const pkg_install_plan *plan, pkg_err *e) {
-    return change_seen(c, index_path, id, action, plan, NULL, e);
+    return change_seen(c, index_path, id, action, plan, NULL, NULL, e);
 }
 /* After a change: what is in the place now, for when it is away. The next
  * change writes it if this cannot. */
@@ -1481,11 +1505,102 @@ static pkg_status upgrade_refused(pkg_ctx *c, const char *index_path, const char
 pkg_status pkg_upgrade(pkg_ctx *c, const char *index_path, const char *id, pkg_stop stop, pkg_err *e) {
     pkg_ctx *top = c;
     FIND(c, id, e);
+    if (!index_path && from_archives(c, id))
+        return view_archive_install(top, id, e);
     pkg_status st = upgrade_refused(c, index_path, id, e);
     (void)stop;
     if (st == PKG_OK)
         st = change(c, index_path, id, APKG_CLIENT_SOURCE_INSTALL, NULL, e);
     noted(top, c);
+    return st;
+}
+/* ---- an application from AROS Archives ------------------------------------------ */
+
+static int from_archives(pkg_ctx *c, const char *id) {
+    char source[64] = "";
+    const char *txt = recorded(at(c, id), id, NULL);
+    if (txt)
+        record_text(txt, "source", source, sizeof source);
+    return !strcmp(source, APKG_ARCHIVES_NAME);
+}
+int view_from_archives(pkg_ctx *c, const char *id) { return from_archives(c, id); }
+/* How the installed one stands to what the index has now. */
+static pkg_upd_state archive_state(pkg_ctx *c, const char *text, const ak_archive *a, char *why, size_t n) {
+    char have[80], version[80], uploaded[24];
+    (void)c;
+    if (!a) {
+        snprintf(why, n, "AROS Archives does not list it now, or is turned off");
+        return PKG_UPD_NOT_IN_INDEX;
+    }
+    record_text(text, "version", have, sizeof have);
+    record_text(text, "uploaded", uploaded, sizeof uploaded);
+    ak_archive_version(a, version);
+    int order = ak_version_compare(have, version), later = a->date > strtoull(uploaded, NULL, 10);
+    if (order == -1 || (!order && later)) {
+        snprintf(why, n, "it is not signed, so it is taken by name only: apkg upgrade %s", a->id);
+        return PKG_UPD_BLOCKED;
+    }
+    if (order == 2 && later) {
+        snprintf(why, n, "a later upload whose version has no order with this one; apkg upgrade %s takes it", a->id);
+        return PKG_UPD_INCOMPARABLE;
+    }
+    return order == 1 ? PKG_UPD_NEWER_INSTALLED : PKG_UPD_CURRENT;
+}
+static void archives_say(pkg_ctx *top, pkg_ctx *c, pkg_update_row *r) {
+    const char *txt = recorded(c, r->id, NULL);
+    if (!txt || !from_archives(c, r->id))
+        return;
+    const ak_archive *a = ak_archives_find(archives(top), r->id);
+    r->why[0] = 0;
+    r->state = archive_state(c, txt, a, r->why, sizeof r->why);
+    r->newer = r->state == PKG_UPD_BLOCKED;
+    r->available_revision = 0;
+    r->available_version[0] = 0;
+    if (a) {
+        char version[80];
+        ak_archive_version(a, version);
+        snprintf(r->available_version, sizeof r->available_version, "%s", version);
+    }
+}
+/* Installs it, or takes the later one when it is installed from there. */
+pkg_status view_archive_install(pkg_ctx *c, const char *id, pkg_err *e) {
+    pkg_ctx *top = c;
+    const ak_archive *a = ak_archives_find(archives(c), id);
+    char why[240];
+    if (!a)
+        return pkg_fail(e, PKG_E_NOT_FOUND, ak_archives_enabled(c->root) ? "AROS Archives has no archive of this name now"
+                                                                       : "AROS Archives is not turned on",
+                        ak_archives_enabled(c->root) ? "" : "Turn it on with: apkg sources enable \"" APKG_ARCHIVES_NAME "\"", id);
+    char name[ARCHIVES_ID];
+    snprintf(name, sizeof name, "%s", a->id);
+    FIND(c, name, e);
+    const char *txt = recorded(c, name, NULL);
+    if (txt && !from_archives(c, name))
+        return pkg_fail(e, PKG_E_EXISTS, "an application of this name is installed from another source",
+                        "To change to the one of AROS Archives, remove the installed one first; files you changed or added stay.", name);
+    if (txt) {
+        pkg_upd_state state = archive_state(c, txt, a, why, sizeof why);
+        if (state != PKG_UPD_BLOCKED && state != PKG_UPD_INCOMPARABLE)
+            return pkg_fail(e, PKG_E_CONFLICT, "nothing to upgrade to",
+                            state == PKG_UPD_CURRENT ? "AROS Archives has what is installed." : "The installed one is newer.", name);
+    } else {
+        V(top)->dest = NULL;
+        pkg_status st = choose_for(top, NULL, name, a->category, e);
+        if (st != PKG_OK)
+            return st;
+        if (V(top)->dest) {
+            apkg_error *err = NULL;
+            c = V(top)->dest;
+            apkg_status code = apkg_client_place_prepare(top->root, c->root, NULL, &err);
+            if (code)
+                return view_error(e, code, err, name, c->root);
+            V(c)->fresh = 0;
+        }
+    }
+    pkg_status st = change_seen(c, NULL, name, APKG_CLIENT_SOURCE_INSTALL, NULL, a, NULL, e);
+    noted(top, c);
+    if (c != top)
+        view_reload(top);
     return st;
 }
 pkg_status pkg_rollback(pkg_ctx *c, const char *id, pkg_stop stop, pkg_err *e) {
@@ -1698,7 +1813,7 @@ pkg_status pkg_remove(pkg_ctx *c, const char *id, pkg_stop stop, pkg_err *e) {
     snprintf(leaf, sizeof leaf, "%s.info", id);
     int had_icon = !ak_path(icon, c->root, leaf) && ak_exists(icon) == 1;
     /* What stays is known from the state before: read first, said after. */
-    pkg_status st = change_seen(c, NULL, id, APKG_CLIENT_REMOVE, NULL, &was, e);
+    pkg_status st = change_seen(c, NULL, id, APKG_CLIENT_REMOVE, NULL, NULL, &was, e);
     vf_item *items = was.items;
     int read = was.read, n = was.n;
     if (st == PKG_OK) {

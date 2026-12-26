@@ -532,24 +532,17 @@ static void list_into(apkg_ctx *c, const ak_source *rows, size_t count,
     if (json)
         ak_buf_add(b, "]");
 }
-/* The built-in source has no channel and no place in the signed list. */
-static void archives_into(apkg_ctx *c, int json, ak_buf *b) {
+/* The built-in source has no channel and no place in the signed list: only
+ * the JSON names it, beside that list. */
+static void archives_into(apkg_ctx *c, ak_buf *b) {
     ak_source_kept_info k;
     kept_values v;
-    int enabled = ak_archives_enabled(c->root);
     ak_archives_facts(c->root, &k);
-    if (json) {
-        kept_json(&k, (long long)time(NULL), &v);
-        ak_buf_add(b, "\"archives\":{\"age_seconds\":%s,\"enabled\":%s,\"endpoint\":\"%s\",\"fetched\":%s,"
-                      "\"index\":\"%s\",\"name\":\"%s\",\"signature\":\"none\"}",
-                   v.age, enabled ? "true" : "false", ak_archives_address(), v.fetched, k.present ? "kept" : "none",
-                   APKG_ARCHIVES_NAME);
-    } else {
-        ak_buf_add(b, "-\t%s\t-\t%s\t%s\t%s\t", APKG_ARCHIVES_NAME, ak_archives_address(),
-                   enabled ? "enabled" : "disabled", k.present ? "kept" : "none");
-        kept_text(b, &k);
-        ak_buf_add(b, "\n");
-    }
+    kept_json(&k, (long long)time(NULL), &v);
+    ak_buf_add(b, "\"archives\":{\"age_seconds\":%s,\"enabled\":%s,\"endpoint\":\"%s\",\"fetched\":%s,"
+                  "\"index\":\"%s\",\"name\":\"%s\",\"signature\":\"none\"}",
+               v.age, ak_archives_enabled(c->root) ? "true" : "false", ak_archives_address(), v.fetched,
+               k.present ? "kept" : "none", APKG_ARCHIVES_NAME);
 }
 apkg_status apkg_client_source_list_format(const char *root, int json,
                                            char **text, apkg_error **e) {
@@ -576,12 +569,10 @@ apkg_status apkg_client_source_list_format(const char *root, int json,
     if (!code) {
         if (json) {
             ak_buf_add(&b, "{");
-            archives_into(c, json, &b);
+            archives_into(c, &b);
             ak_buf_add(&b, ",");
         }
         list_into(c, rows, count, &local, json, &b);
-        if (!json && ak_archives_enabled(c->root))
-            archives_into(c, json, &b);
         if (json) {
             ak_buf_add(&b, ",\"system\":");
             system_json(&b, &local);

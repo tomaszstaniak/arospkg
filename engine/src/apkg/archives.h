@@ -50,6 +50,11 @@ void ak_archive_url(const ak_archive *, char *out, size_t);
 apkg_status ak_archive_json(const ak_archive *, char **);
 /* To a path that is not there. The index has only a size to compare; the
  * digest is the local one of what came. */
+apkg_status ak_archive_fetch_observed(const ak_archive *, const char *path, const apkg_observer *, apkg_digest *, apkg_error **);
+/* Its version as an installed application has it: without a leading v. */
+void ak_archive_version(const ak_archive *, char out[80]);
+apkg_status ak_archive_install(const char *root, const ak_archive *, apkg_confirm_fn, void *user, const apkg_observer *,
+                               apkg_result **, apkg_error **);
 apkg_status ak_archive_fetch(const ak_archive *, const char *path, apkg_digest *, apkg_error **);
 apkg_status ak_archive_download(const ak_archive *, const char *directory, char path[AK_PATH], apkg_digest *,
                                 apkg_error **);

@@ -309,6 +309,7 @@ static void show_archive(pkg_ctx *c, const ak_archive *a)
     printf("  uploaded:     %s\n", *day ? day : "not known");
     printf("  archive:      %s, %llu bytes\n", a->file, (unsigned long long)a->size);
     printf("  address:      %s\n", url);
+    if (a->compat == AK_COMPAT_YES && a->format != AK_ARCHIVE_OTHER) printf("\nInstall it:  apkg install %s", name);
     printf("\nDownload it: apkg download %s\n", name);
     if (a->format != AK_ARCHIVE_OTHER) printf("Unpack it:   apkg extract %s\n", name);
 }
@@ -337,7 +338,7 @@ static void search_table(const pkg_entries *es, int hidden)
         if (archive) snprintf(note + strlen(note), sizeof note - strlen(note), ", %s", APKG_ARCHIVES_NAME);
         if (*p->version) rev_label(version, sizeof version, p->version, p->revision);
         else strcpy(version, "-");
-        pr_search_row(p->id, version, archive ? "available" : p->installed ? "installed" : "not installed", p->summary, note);
+        pr_search_row(p->id, version, archive && !p->installed ? "available" : p->installed ? "installed" : "not installed", p->summary, note);
     }
     if (hidden) {
         snprintf(text, sizeof text, "%d hidden: other CPU/ABI or unknown compatibility. Use --all-abi to list them.", hidden);
@@ -591,6 +592,33 @@ static int plan_confirmed(void)
         return 0;
     }
     return 1;
+}
+
+/* An archive nobody signed is installed on the user's word only. */
+static int archive_confirmed(void)
+{
+    char ans[16];
+    if (assume_yes) return 1;
+    declined = 1;
+    if (!interactive()) {
+        pr_text("Nothing confirms who made this archive. Run it again with --yes to install it. Nothing was changed.", 0);
+        return 0;
+    }
+    printf("Nothing confirms who made it. Install it? [y/N] ");
+    fflush(stdout);
+    if (!fgets(ans, sizeof ans, stdin) || (ans[0] != 'y' && ans[0] != 'Y')) {
+        pr_text("Nothing was changed.", 0);
+        return 0;
+    }
+    declined = 0;
+    return 1;
+}
+static void archive_start_hint(pkg_ctx *c, const char *id)
+{
+    pkg_app_info a; pkg_err e2;
+    memset(&e2, 0, sizeof e2);
+    if (view_app(c, id, &a, &e2) == PKG_OK && a.state == PKG_RUN_NO_DESCRIPTION)
+        pr_text("Which of its programs to start is not certain. Open its drawer and start the one you want.", 0);
 }
 
 /* What `show` lists under Relations. */
@@ -1686,17 +1714,14 @@ static int sources_command(const char *root, const char *const *w, int n, int js
     }
     if (json) puts(text);
     else {
-        int archives = 0;
         for (const char *p = text; *p; p += strcspn(p, "\n"), p += *p == '\n') {
             /* ORDER NAME CHANNEL ENDPOINT STATE INDEX FETCHED ... */
             const char *f[7]; int k[7];
             const char *q = p;
             for (int i = 0; i < 7; i++) { f[i] = q; k[i] = (int)strcspn(q, "\t\n"); q += k[i]; if (*q == '\t') q++; }
-            archives |= *f[0] == '-';
-            printf("%-20.*s %-4s %-9s %.*s\n", k[1], f[1], *f[4] == 'e' ? "on" : "off",
-                   *f[0] == '-' ? "unsigned" : "signed", k[3], f[3]);
+            printf("%-20.*s %-4s %-9s %.*s\n", k[1], f[1], *f[4] == 'e' ? "on" : "off", "signed", k[3], f[3]);
         }
-        if (!archives) printf("%-20s %-4s %-9s %s\n", APKG_ARCHIVES_NAME, "off", "unsigned", ak_archives_address());
+        printf("%-20s %-4s %-9s %s\n", APKG_ARCHIVES_NAME, ak_archives_enabled(root) ? "on" : "off", "unsigned", ak_archives_address());
     }
     apkg_client_text_free(text);
     return 0;
@@ -2005,7 +2030,7 @@ static int one(int argc, char **argv)
             const ak_archive *a = index ? NULL : view_archive(c, arg);
             if (a) { show_archive(c, a); st = PKG_OK; }
             else st = show_package(c, index, arg, &e);
-            if (st == PKG_OK && !a && !index && view_archive_known(c, arg))
+            if (st == PKG_OK && !a && !index && !view_from_archives(c, arg) && view_archive_known(c, arg))
                 printf("\nAROS Archives has an archive of this name too: apkg show " ARCHIVES_PREFIX "%s\n", arg);
         }
     } else if (!strcmp(cmd, "download") || !strcmp(cmd, "extract")) {
@@ -2177,6 +2202,33 @@ static int one(int argc, char **argv)
         st = pkg_doctor(c, &out, &e);
         if (st == PKG_OK) fputs(out, stdout);
         free(out);
+    } else if (!strcmp(cmd, "install") && !index && (view_archive(c, arg) || !strncmp(arg, ARCHIVES_PREFIX, sizeof ARCHIVES_PREFIX - 1))) {
+        const ak_archive *a = view_archive(c, arg);
+        char name[ARCHIVES_ID + 12], l[600];
+        snprintf(doing, sizeof doing, "install %.60s", arg);
+        snprintf(name, sizeof name, "%s", a ? a->id : arg + sizeof ARCHIVES_PREFIX - 1);
+        doing_id = name;
+        cancel_noun = "Installation";
+        if (a && !json) {
+            /* The decision is the user's, on what is known. */
+            snprintf(l, sizeof l, "From %s: %s, %llu KB. It is not signed.", APKG_ARCHIVES_NAME, a->file,
+                     (unsigned long long)(a->size + 1023) / 1024);
+            heading2("Installing", name, "");
+            pr_text(l, 0);
+        }
+        if (a && !assume_yes && json) { printf("{ \"ok\": false, \"refusal\": \"it is not signed; --yes installs it\" }\n"); pkg_close(c); return 5; }
+        if (a && !archive_confirmed()) { pkg_close(c); return 5; }
+        st = view_archive_install(c, arg, &e);
+        pr_end_line();
+        if (st == PKG_OK && remember) (void)place_ruled("app", name, view_to);
+        if (json) {
+            if (st == PKG_OK) printf("{ \"ok\": true, \"id\": \"%s\", \"source\": \"" APKG_ARCHIVES_NAME "\" }\n", name);
+            else json_error(&e);
+            pkg_close(c);
+            return st == PKG_OK ? 0 : 10;
+        }
+        if (st == PKG_OK) print_installed(c, index, name, "Installed");
+        if (st == PKG_OK) archive_start_hint(c, name);
     } else if (!strcmp(cmd, "install")) {
         char v[80];
         if (!arg) { printf("apkg install: which package?\n"); pkg_close(c); return 5; }

@@ -283,6 +283,8 @@ void ak_resolution_free(ak_resolution *);
 int ak_version_compare(const char *, const char *);
 /* fetch.c: a whole file replaced, and a list renewed from its address. */
 int ak_replace_file(const char *path, const char *data, size_t);
+apkg_status ak_fetch_watched(const char *url, const char *output, const char *sha256, uint64_t maximum, ak_import_progress *,
+                             apkg_digest *, uint64_t *size, apkg_error **);
 apkg_status ak_fetch_list(const char *url, const char *path, uint64_t maximum, int (*good)(const char *), int *changed,
                           apkg_error **);
 /* Root-owned ordered source list (sources.c). A list holds at most
@@ -725,6 +727,13 @@ int ak_authority_reserved(const char *);
 int ak_unsigned_descriptor(const ak_json *);
 int ak_unsigned_entry_valid(const ak_json *, int);
 int ak_package_unsigned(const apkg_package *);
+/* An unsigned entry that came from an archive of AROS Archives (external.c).
+ * Unlike one of arospkg 0.8 the store holds its files, and only another
+ * archive of that source takes its place. */
+int ak_entry_archive(const ak_json *, int);
+int ak_record_archive(const char *record);
+int ak_package_archive(const apkg_package *);
+void ak_archive_fact(const char *record, const char *name, char *out, size_t);
 apkg_status ak_unsigned_package(apkg_ctx *, apkg_bytes, apkg_package **);
 int ak_adoption_protected(const ak_json *, const char *);
 /* The drawer of the archive a package is installed without (drawer.c). */

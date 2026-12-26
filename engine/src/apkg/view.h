@@ -78,6 +78,9 @@ pkg_status view_search(pkg_ctx *, const char *index_path, const char *term, pkg_
 const ak_archive *view_archive(pkg_ctx *, const char *id);
 int view_archive_known(pkg_ctx *, const char *id);
 void view_archive_name(pkg_ctx *, const ak_archive *, char *out, size_t);
+/* 1: `id` is installed from there. Installing takes the later one then. */
+int view_from_archives(pkg_ctx *, const char *id);
+pkg_status view_archive_install(pkg_ctx *, const char *id, pkg_err *);
 /* Downloads it to a drawer ("" is the current one), or unpacks it there into
  * a new drawer of its name. path: what is there now. */
 pkg_status view_archive_get(pkg_ctx *, const char *id, int unpack, const char *directory, char *path, size_t, char sha256[65],

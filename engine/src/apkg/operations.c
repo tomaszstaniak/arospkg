@@ -339,6 +339,8 @@ static apkg_status desired(const char *observed, const ak_json *old,
     if (!k && kind == APKG_PLAN_REMOVE &&
         (!guard_record ||
          ak_equal(&guards, ak_member(&guards, evidence, "source"),
+                  "archive") ||
+         ak_equal(&guards, ak_member(&guards, evidence, "source"),
                   "arospkg-v1")) &&
         ak_member(&live, 0, "amiga") < 0) {
         *out = ak_copy("null", 4);
@@ -729,9 +731,12 @@ apkg_status ak_plan_state(apkg_ctx *c, const apkg_snapshot *s,
                 goto done;
             /* A signed build may replace an unsigned entry; the way back is
              * only the rollback of that very change. */
-            if (nw && strcmp(old->authority, nw->authority) &&
-                !(ak_package_unsigned(nw) && kind == APKG_PLAN_ROLLBACK) &&
-                (!ak_package_unsigned(old) || ak_package_unsigned(nw))) {
+            if (nw && (ak_package_archive(old) != ak_package_archive(nw) ||
+                       (strcmp(old->authority, nw->authority) &&
+                        !(ak_package_unsigned(nw) &&
+                          kind == APKG_PLAN_ROLLBACK) &&
+                        (!ak_package_unsigned(old) ||
+                         ak_package_unsigned(nw))))) {
                 apkg_package_free(old);
                 code = APKG_TRUST;
                 goto done;
@@ -751,7 +756,7 @@ apkg_status ak_plan_state(apkg_ctx *c, const apkg_snapshot *s,
             apkg_package_free(old);
             continue;
         }
-        if (nw && ak_package_unsigned(nw)) {
+        if (nw && ak_package_unsigned(nw) && !ak_package_archive(nw)) {
             /* An unsigned entry holds no bytes. It enters state through
              * adoption only; a rollback of this root's own last change may
              * bring one back, no other plan may add or change one. */
@@ -1022,7 +1027,8 @@ static apkg_status one(apkg_ctx *c, const apkg_snapshot *s, apkg_text name,
                     free(entries.data);
                     return errno == ENOMEM ? APKG_NOMEM : APKG_INVALID;
                 }
-                unsigned_entry = ak_entry_unsigned(&entry, 0);
+                unsigned_entry = ak_entry_unsigned(&entry, 0) &&
+                                 !ak_entry_archive(&entry, 0);
                 ak_json_free(&entry);
                 if (unsigned_entry) {
                     /* Nothing authenticated exists to restore from. */

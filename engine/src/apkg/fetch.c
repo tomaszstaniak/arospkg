@@ -99,6 +99,13 @@ apkg_status apkg_client_fetch(const char *url, const char *output,
                               const char *expected_sha256, uint64_t maximum,
                               apkg_digest *digest, uint64_t *size,
                               apkg_error **e) {
+    return ak_fetch_watched(url, output, expected_sha256, maximum, NULL, digest, size, e);
+}
+/* The same, telling its progress and stopping when that is asked for. */
+apkg_status ak_fetch_watched(const char *url, const char *output,
+                             const char *expected_sha256, uint64_t maximum,
+                             ak_import_progress *progress, apkg_digest *digest,
+                             uint64_t *size, apkg_error **e) {
     char name[256], tmp[AK_PATH + 32];
     unsigned char expected[32];
     apkg_digest got;
@@ -148,7 +155,7 @@ apkg_status apkg_client_fetch(const char *url, const char *output,
         return ak_fail(e, errno == ENAMETOOLONG ? APKG_LIMIT : APKG_IO,
                        "cannot create the temporary file beside the output",
                        output);
-    code = ak_http_get_open(url, maximum, fd, NULL);
+    code = ak_http_get_open(url, maximum, fd, progress);
     if (!code && fsync(fd))
         code = APKG_IO;
     if (close(fd) && !code)

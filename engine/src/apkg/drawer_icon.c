@@ -47,9 +47,10 @@ static int own_icon(apkg_ctx *c, const char *name, const char *record,
     int body = ak_member(&entry, ak_member(&entry, 0, "descriptor"), "body");
     int files = ak_member(&entry, body, "files");
     int placed = ak_member(&entry, ak_member(&entry, 0, "placement"), "drawer");
-    if (files < 0 || ak_entry_unsigned(&entry, 0) ||
+    int archive = ak_entry_archive(&entry, 0);
+    if (files < 0 || (ak_entry_unsigned(&entry, 0) && !archive) ||
         ak_equal(&entry, ak_member(&entry, body, "kind"), "system") ||
-        (placed >= 0 && ak_member(&entry, 0, "adoption") >= 0))
+        (placed >= 0 && !archive && ak_member(&entry, 0, "adoption") >= 0))
         goto done;
     if (placed < 0) {
         ak_json d = {0};

@@ -378,6 +378,9 @@ static apkg_status record(const char *root, const apkg_snapshot *s, size_t i, un
     int body = ak_member(&j, 0, "body");
     int had = !before_import(root, name, version, &old);
     long long revision = stated(x, loose_find(x, name, t.cpu, t.abi), version, v->revision);
+    int archive = ak_record_archive(s->records[i]);
+    if (archive)
+        revision = 0; /* its upload date is no revision of an author's */
     if (had && v->revision == 1 && js_long(old.raw, old.t, js_member(old.raw, old.t, old.n, 0, "revision"), 0) == 0)
         revision = 0;
     ak_buf_add(&b, "{\n  \"schema\": 1");
@@ -417,6 +420,15 @@ static apkg_status record(const char *root, const apkg_snapshot *s, size_t i, un
     ak_buf_add(&b, ", \"signature\": \"%s\", \"signature_scope\": \"descriptor\", \"authortrust\": \"%s\"",
                v->signature == APKG_SIGNATURE_VALID ? "verified" : v->signature == APKG_SIGNATURE_ABSENT ? "none" : "invalid",
                v->author_trust == APKG_TRUST_ACCEPTED ? "accepted" : v->author_trust == APKG_TRUST_UNKNOWN ? "unknown" : "rejected");
+    if (archive) {
+        static const char *const facts[][2] = {{"origin", "url"}, {"archive", "file"}, {"archive_sha256", "sha256"}, {"uploaded", "uploaded"}};
+        ak_buf_add(&b, ",\n  \"source\": \"" APKG_ARCHIVES_NAME "\"");
+        for (size_t k = 0; k < sizeof facts / sizeof facts[0]; k++) {
+            char fact[AK_PATH + 160];
+            ak_archive_fact(s->records[i], facts[k][1], fact, sizeof fact);
+            member(&b, facts[k][0], fact);
+        }
+    }
     if (want & AK_DAY_CONTENTS) {
         int files = ak_member(&j, body, "files"), n = 0;
         ak_buf_add(&b, ",\n  \"contents\": [");

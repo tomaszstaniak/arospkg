@@ -558,7 +558,8 @@ apkg_status ak_changes_format(const apkg_plan *p, char **out) {
                   sizeof target);
         ak_u64(&state, ak_member(&state, body, "revision"), &revision);
         int ad = ak_member(&state, (int)i, "adoption");
-        if (ad >= 0) {
+        int archive = ak_entry_archive(&state, (int)i);
+        if (ad >= 0 && !archive) {
             char *record = ak_slice(&state, ad);
             if (!record) {
                 b.bad = APKG_NOMEM;
@@ -570,7 +571,21 @@ apkg_status ak_changes_format(const apkg_plan *p, char **out) {
                        record);
             free(record);
         }
-        if (unsigned_entry)
+        if (archive) {
+            char *record = ak_slice(&state, (int)i), file[AK_PATH], sha[65];
+            if (!record) {
+                b.bad = APKG_NOMEM;
+                break;
+            }
+            ak_archive_fact(record, "file", file, sizeof file);
+            ak_archive_fact(record, "sha256", sha, sizeof sha);
+            free(record);
+            ak_buf_add(&b,
+                       "\nSelected: %s %s revision %" PRIu64
+                       "\nPublisher: none\nTarget: %s\nSignature: none "
+                       "(%s of AROS Archives, SHA-256 %s computed here)\n",
+                       name, version, revision, target, file, sha);
+        } else if (unsigned_entry)
             ak_buf_add(&b,
                        "\nSelected: %s %s revision %" PRIu64
                        "\nPublisher: none\nTarget: %s\nSignature: none "

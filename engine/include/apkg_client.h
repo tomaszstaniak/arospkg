@@ -72,6 +72,13 @@ typedef struct {
 apkg_status apkg_client_source_proposal(const apkg_plan *, apkg_source_proposal *);
 typedef int (*apkg_confirm_fn)(void *, const apkg_plan *,
                                const char *presentation);
+/* Installs an archive of AROS Archives, or takes a later one in its place,
+ * after the plan was shown to `confirm`: a program for this system in a ZIP or
+ * LHA archive that needs no installer. It is unsigned; what is recorded is
+ * where it came from and the SHA-256 computed here. `main` holds the index,
+ * `into` is the drawer of applications to change. (src/apkg/external.c) */
+apkg_status apkg_client_archive_install(const char *main, const char *name, const char *into, apkg_confirm_fn, void *user,
+                                        const apkg_observer *, apkg_result **, apkg_error **);
 /* The store directory (apkg_open_options.store) of every context the client
  * calls of this process open from now on, unless a request names its own.
  * NULL or "" returns to the stores beside the root. Process-wide: set it

@@ -273,7 +273,10 @@ apkg_status ak_resolve_metadata(apkg_ctx *c, const apkg_snapshot *snapshot,
             code = APKG_INVALID;
             goto done;
         }
-        ak_buf_add(&record, "{\"descriptor\":%s,\"signature\":%s}", p->raw,
+        ak_buf_add(&record, "{");
+        if (ak_package_archive(p))
+            ak_buf_add(&record, "\"adoption\":%s,", p->adoption);
+        ak_buf_add(&record, "\"descriptor\":%s,\"signature\":%s}", p->raw,
                    p->signature);
         code = record.bad ? (apkg_status)record.bad
                           : ak_verified_entry(c, record.data,
@@ -302,6 +305,10 @@ apkg_status ak_resolve_metadata(apkg_ctx *c, const apkg_snapshot *snapshot,
                 if (strcmp(s.pool[k]->raw, s.pool[i]->raw) &&
                     !ak_supersedes(s.pool[k], s.pool[i])) {
                     code = APKG_POLICY;
+                    if (ak_package_archive(s.pool[k]) && !ak_package_archive(s.pool[i]))
+                        code = ak_fail(e, APKG_CONFLICT,
+                                       "it is installed from AROS Archives; to change to this source, remove it first",
+                                       s.pool[i]->name);
                     goto done;
                 }
                 s.selected[k] = 0;

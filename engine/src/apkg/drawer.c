@@ -122,7 +122,7 @@ static int has_drawer(const ak_json *j, const char *name) {
 int ak_drawer_kept(const apkg_package *old, const apkg_package *nw,
                    char out[AK_PATH]) {
     *out = 0;
-    if (!old || ak_package_unsigned(nw) || ak_package_system(nw) ||
+    if (!old || (ak_package_unsigned(nw) && !ak_package_archive(nw)) || ak_package_system(nw) ||
         (!old->drawer && !ak_package_unsigned(old)) ||
         (!ak_drawer_declared(&nw->json, out) && !ak_drawer_only(&nw->json, out)))
         return 0;
@@ -136,8 +136,12 @@ int ak_drawer_kept(const apkg_package *old, const apkg_package *nw,
 int ak_drawer_fresh(const char *root, const apkg_package *nw, char out[AK_PATH]) {
     char dir[AK_PATH], old[AK_PATH], inner[AK_PATH];
     struct stat st;
-    if (ak_package_unsigned(nw) || ak_package_system(nw) ||
-        !ak_drawer_declared(&nw->json, out))
+    /* Nobody declared the drawer of an archive without a manifest: it is the
+     * one that holds everything. */
+    int archive = ak_package_archive(nw);
+    if ((ak_package_unsigned(nw) && !archive) || ak_package_system(nw) ||
+        !(archive ? ak_drawer_only(&nw->json, out)
+                  : ak_drawer_declared(&nw->json, out)))
         return 0;
     if (snprintf(inner, sizeof inner, "%s/%s", out, out) < (int)sizeof inner &&
         !has_drawer(&nw->json, inner) && !ak_path(dir, root, nw->name) &&
@@ -251,9 +255,17 @@ apkg_status ak_entry_files(const char *record, size_t size, ak_json *out) {
 /* Whether `nw` may take the place of the installed `old`: a newer build of
  * the same publisher, or the signed build of a package that came from
  * arospkg 0.8 without a signature. That one has no publisher to compare;
- * the plan names the new one and the user approves it. */
+ * the plan names the new one and the user approves it. An archive of AROS
+ * Archives is followed by a later one of that source only, and follows
+ * nothing else: to change the source the user removes the application first.
+ * Where the versions have no order, the later upload is the later one. */
 int ak_supersedes(const apkg_package *old, const apkg_package *nw) {
     int order = ak_version_compare(old->version, nw->version);
+    int archive = ak_package_archive(old);
+    if (archive != ak_package_archive(nw))
+        return 0;
+    if (archive)
+        return order == -1 || (order != 1 && nw->revision > old->revision);
     if (ak_package_unsigned(old) && !ak_package_unsigned(nw))
         return order == -1 || order == 2 ||
                (order == 0 && nw->revision >= old->revision);

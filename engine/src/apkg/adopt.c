@@ -38,6 +38,7 @@ static int spec_valid(const ak_json *j, const ak_json *desc) {
             4) ||
         (!ak_equal(j, ak_member(j, b, "source"), "manual") &&
          !ak_equal(j, ak_member(j, b, "source"), "arospkg-v1") &&
+         !ak_equal(j, ak_member(j, b, "source"), "archive") &&
          !ak_equal(j, ak_member(j, b, "source"), "pkg-v1")) ||
         (!ak_equal(j, ak_member(j, b, "reason"), "explicit") &&
          !ak_equal(j, ak_member(j, b, "reason"), "dependency") &&
@@ -108,7 +109,8 @@ int ak_adoption_protected(const ak_json *j, const char *path) {
  * registered as it lies there. */
 void ak_entry_write(ak_buf *b, const char *root, const apkg_package *p,
                     const char *reason, const apkg_package *old) {
-    const char *adoption = old ? old->adoption : p->adoption;
+    /* An archive says itself where it came from, a newer one too. */
+    const char *adoption = old && !ak_package_archive(p) ? old->adoption : p->adoption;
     ak_buf_add(b, "%s{", b->size > 1 ? "," : "");
     if (adoption)
         ak_buf_add(b, "\"adoption\":%s,", adoption);

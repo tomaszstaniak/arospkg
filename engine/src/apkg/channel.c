@@ -607,7 +607,8 @@ apkg_status apkg_channel_compare(const apkg_snapshot *s, const apkg_channel *c,
         /* An unsigned package from arospkg 0.8 has no publisher; the same
          * name in the catalogue is the same program (ak_supersedes). */
         int unsigned_old =
-            ak_authority_reserved(old->authority.value.data);
+            ak_authority_reserved(old->authority.value.data) &&
+            !ak_record_archive((const char *)old->record.data);
         if (!unsigned_old &&
             !same_text(old->authority.value, candidate->authority)) {
             out->state = APKG_CANDIDATE_OTHER_AUTHORITY;

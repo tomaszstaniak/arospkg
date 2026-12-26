@@ -743,8 +743,10 @@ static apkg_status payload_check(apkg_ctx *c, const apkg_package *p) {
     int arr = ak_member(&p->json, ak_member(&p->json, 0, "body"), "files");
     /* A system tree holds files for other processors by design: the i386
      * modules of a boot loader, firmware loaders, keymaps in the Amiga hunk
-     * format. Its content is hashed, and no CPU is asked of it. */
-    const char *target = ak_package_system(p) ? NULL : p->target;
+     * format. Its content is hashed, and no CPU is asked of it. An archive
+     * without a manifest may bring builds for other systems beside the one
+     * for this; that there is one for this was seen before (external.c). */
+    const char *target = ak_package_system(p) || ak_package_archive(p) ? NULL : p->target;
     size_t i;
 #ifdef __AROS__
     for (i = (size_t)arr + 1; i < p->json.tokens[arr].next;
