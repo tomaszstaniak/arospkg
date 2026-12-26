@@ -27,7 +27,11 @@ Two signing authorities, in KEYS (tools/make-channel-keys.sh):
 One channel per apkg target (x86_64-aros-v1-native, aarch64-aros-v1-raspi,
 x86_64-aros-v11-native, i386-aros-v0-native), each a directory of OUT:
 
-  OUT/<target>/current, snapshots/<sha256>/channel.json(.signature.json)
+  OUT/<target>/current, current-1.1, snapshots/<sha256>/channel.json(.signature.json)
+                                         current names the list for apkg 1.0,
+                                         stable releases only; current-1.1 the
+                                         full one, which apkg 1.1 and later
+                                         read first ("Two lists" below)
   OUT/<target>/upstream/<sha256>/        how apkg 0.9 rebuilds the signed
                                          PKG/1 archive <sha256> from the
                                          author's own archive (below)
@@ -72,9 +76,21 @@ without downloading anything, and the sequence goes on from there. A build
 found in any retained snapshot is reused too, so reverting a change on main
 brings the earlier entries back without building them again.
 
+Two lists. apkg 1.0 refuses a whole channel with a testing or experimental
+release (maturity in the manifest) in it, so those are only in the snapshot
+current-1.1 names. A program may have one release of each level at once,
+each with its own manifest (mkindex.variant_file()). It is one channel for
+every client: one address, id, key and sequence. A full list that differs
+has a higher sequence than the stable one published with it, so a root moves
+from apkg 1.0 to 1.1 with what it has accepted, while a root that has read
+the full list refuses the shorter one (as an older state) until the next
+publication. A testing or experimental release leaves the full list by
+itself once a more stable one of the same or a newer version is published.
+
 An entry leaves a channel in two ways only: a newer build of the same
-package replaces it, or the catalogue's aros-packages.toml withdraws it
-([[withdrawn]], a reviewed change). Whatever else happens to a package, the
+package (and maturity, or a more stable one) replaces it, or the catalogue's
+aros-packages.toml withdraws it ([[withdrawn]], a reviewed change; with
+maturity = "experimental" that release alone). Whatever else happens to a package, the
 last entry published for it stays, provided its upstream/ parts still
 rebuild exactly the signed archive; a published package that would vanish
 any other way stops the run before anything is published. What happens to
@@ -160,11 +176,15 @@ BUILD_KEYS = ("id", "version", "apkg_version", "revision", "summary", "category"
               "subdir", "icon", "depends", "depends_checked", "conflicts", "replaces", "config",
               "launch", "requires_system", "recommends", "maturity")
 # apkg 1.0 refuses a whole channel that lists a package with a maturity in its
-# signed description, so such releases go into a channel only when it is made
-# for apkg 1.1 and later (--maturity). Those of a channel for everybody are
-# left out, and said so.
-MATURITY = ("stable", "testing", "experimental")
-maturity_most = "stable"
+# signed description. So every channel has two lists, made in one run from the
+# same manifests: `current` names a snapshot with the stable releases only,
+# and CURRENT_FULL, which apkg 1.1 and later ask for first, one with all of
+# them. Both are the same channel to a client: one address, one id, one key and
+# one sequence, where the full list always comes after the stable one. A root
+# that went from apkg 1.0 to 1.1 therefore goes on from the sequence it has
+# accepted, with the source it has. Without such releases both name the same
+# snapshot.
+CURRENT, CURRENT_FULL = "current", "current-1.1"
 # Catalogue fields apkg 0.9 has no place for yet; left out, and said so.
 NOT_CARRIED = ("post_install_notes", "installs_on", "runs_on", "does_not_run_on")
 
@@ -194,8 +214,9 @@ class Mismatch(Exception):
 
 
 def load_rules(index):
-    """({(manifest, sha256): reason}, {(target, id): reason}) from the
-    catalogue's aros-packages.toml. ValueError names every problem."""
+    """({(manifest, sha256): reason}, {(target, id, maturity): reason}) from
+    the catalogue's aros-packages.toml; maturity is None for a withdrawal of
+    every release. ValueError names every problem."""
     unsupported, withdrawn, _ = load_all_rules(index)
     return unsupported, withdrawn
 
@@ -242,8 +263,8 @@ def load_all_rules(index):
             unsupported[(row["manifest"], row["sha256"])] = row["reason"].strip()
     for n, row in enumerate(data.get("withdrawn", []), 1):
         where = f"{RULES}: [[withdrawn]] {n}"
-        if not isinstance(row, dict) or set(row) != {"id", "target", "reason"}:
-            bad.append(f"{where}: needs id, target and reason, nothing else")
+        if not isinstance(row, dict) or set(row) - {"maturity"} != {"id", "target", "reason"}:
+            bad.append(f"{where}: needs id, target and reason, and nothing else but maturity")
             continue
         if row["target"] not in TARGETS:
             bad.append(f"{where}: target is one of {', '.join(TARGETS)}")
@@ -251,10 +272,12 @@ def load_all_rules(index):
             bad.append(f"{where}: id is the package id")
         elif not isinstance(row["reason"], str) or not row["reason"].strip():
             bad.append(f"{where}: reason says why it was withdrawn")
-        elif (row["target"], row["id"]) in withdrawn:
+        elif row.get("maturity", "stable") not in mkindex.MATURITY:
+            bad.append(f"{where}: maturity is one of {', '.join(mkindex.MATURITY)}; without it every release goes")
+        elif (row["target"], row["id"], row.get("maturity")) in withdrawn:
             bad.append(f"{where}: listed twice")
         else:
-            withdrawn[(row["target"], row["id"])] = row["reason"].strip()
+            withdrawn[(row["target"], row["id"], row.get("maturity"))] = row["reason"].strip()
     for n, row in enumerate(data.get("leave_out", []), 1):
         where = f"{RULES}: [[leave_out]] {n}"
         if not isinstance(row, dict) or set(row) != {"manifest", "sha256", "paths", "reason"}:
@@ -282,6 +305,22 @@ def load_all_rules(index):
     if bad:
         raise ValueError("\n".join(bad))
     return unsupported, withdrawn, leave_out
+
+
+def withdrawal(withdrawn, target, name, level):
+    """Why this release was withdrawn, or None."""
+    return withdrawn.get((target, name, level)) or withdrawn.get((target, name, None))
+
+
+def level_of(entry):
+    """How mature a signed entry's release is."""
+    return entry["descriptor"]["body"].get("presentation", {}).get("maturity", "stable")
+
+
+def release_of(entry):
+    """A signed entry as mkindex.release_order() reads a manifest."""
+    body = entry["descriptor"]["body"]
+    return {"version": body["version"], "revision": int(body["revision"]), "maturity": level_of(entry)}
 
 
 def target_of(m):
@@ -322,16 +361,13 @@ def build_digest(m, leave=()):
 
 
 def system_reviews(index):
-    """{(id, arch, abi): sha256} from system-packages.toml: the system
-    packages a maintainer reviewed, each for the archive bytes reviewed."""
+    """{(id, arch, abi, sha256)} from system-packages.toml: the archives of
+    system packages a maintainer reviewed."""
     f = index / "system-packages.toml"
     if not f.is_file():
-        return {}
+        return set()
     data = tomllib.loads(f.read_text(encoding="utf-8"))
-    out = {}
-    for p in data.get("package", []):
-        out[(p.get("id"), p.get("arch"), p.get("abi"))] = p.get("sha256")
-    return out
+    return {tuple(p.get(k) for k in ("id", "arch", "abi", "sha256")) for p in data.get("package", [])}
 
 
 def manifests(index):
@@ -470,14 +506,6 @@ def readable(into):
 
 def author_toml(m):
     """The manifest as tools/apkg-build reads it."""
-    level = m.get("maturity", "stable")
-    if level not in MATURITY:
-        raise Unrebuildable(f"maturity is one of {', '.join(MATURITY)}, not {level!r}")
-    if MATURITY.index(level) > MATURITY.index(maturity_most):
-        raise Unrebuildable(f"{level} release: this channel is made for stable ones that apkg 1.0 reads too "
-                            f"(--maturity {level} makes one for apkg 1.1 and later)"
-                            if maturity_most == "stable" else
-                            f"{level} release: this channel goes as far as {maturity_most}")
     keep = {k: m[k] for k in BUILD_KEYS if k in m}
     if "apkg_version" in keep:
         keep["version"] = keep.pop("apkg_version")
@@ -708,16 +736,19 @@ def validated_entry(tool, engine_source, engine, pkg, channel_id, channel_key, w
     return entry
 
 
-def previous_head(tool, directory, channel_id, engine, channel_public):
-    """(entries, sequence, published_on) of the channel in `directory`."""
-    cur = directory / "current"
+def previous_head(tool, directory, channel_id, engine, channel_public, pointer=CURRENT):
+    """(entries, sequence, published_on) of the list `pointer` names in
+    `directory`; one that has no CURRENT_FULL yet has `current` for both."""
+    cur = directory / pointer
+    if pointer == CURRENT_FULL and not cur.is_file():
+        cur = directory / CURRENT
     if not cur.is_file():
         return [], 0, ""
     digest = cur.read_text().strip()
     snap = directory / "snapshots" / digest
     document = (snap / "channel.json").read_bytes()
     if hashlib.sha256(document).hexdigest() != digest:
-        raise SystemExit(f"{directory}: current names {digest}, which is not its snapshot")
+        raise SystemExit(f"{directory}: {cur.name} names {digest}, which is not its snapshot")
     seen = json.loads(run(engine, "verify-object", "channel", snap / "channel.json",
                           snap / "channel.signature.json"))
     if seen["public_key"] != channel_public:
@@ -794,10 +825,10 @@ def retained(tool, directory, engine, channel_public):
     return out
 
 
-def current_names(directory):
-    """The package names `current` lists in a channel directory, or None
-    when there is no channel there."""
-    cur = directory / "current"
+def current_names(directory, pointer=CURRENT):
+    """The package names a list of a channel directory has, or None when
+    there is no such list there."""
+    cur = directory / pointer
     if not cur.is_file():
         return None
     body = json.loads((directory / "snapshots" / cur.read_text().strip() / "channel.json").read_bytes())["body"]
@@ -805,28 +836,52 @@ def current_names(directory):
 
 
 def verify_channels(tool, out, engine, channel_public):
-    """Problems of the channels in `out` as they would be published: every
-    current names a snapshot with that digest, signed by the channel key,
-    whose entries all have intact upstream/ parts. (The older snapshots
+    """Problems of the channels in `out` as they would be published: both
+    lists of each name a snapshot with that digest, signed by the channel
+    key, whose entries all have intact upstream/ parts; `current` has stable
+    releases only, the full list has every one of them, and comes later in
+    the sequence unless it is the same snapshot. (The older snapshots
     were published before and are only read for a few minutes after a new
     one; apkg 0.9 checks whatever it rebuilds from them.)"""
     problems = []
-    for directory in sorted(d for d in out.iterdir() if (d / "current").is_file()):
+    for directory in sorted(d for d in out.iterdir() if (d / CURRENT).is_file()):
         try:
-            head = (directory / "current").read_text().strip()
-            channel_id = json.loads((directory / "snapshots" / head / "channel.json").read_bytes())["body"]["id"]
-            entries, _, _ = previous_head(tool, directory, channel_id, engine, channel_public)
-            for e in entries:
+            if not (directory / CURRENT_FULL).is_file():
+                problems.append(f"{directory.name}: no {CURRENT_FULL}")
+                continue
+            lists = {}
+            for pointer in (CURRENT, CURRENT_FULL):
+                head = (directory / pointer).read_text().strip()
+                channel_id = json.loads((directory / "snapshots" / head / "channel.json").read_bytes())["body"]["id"]
+                entries, sequence, _ = previous_head(tool, directory, channel_id, engine, channel_public, pointer)
+                lists[pointer] = ({entry_digest(tool, e): e for e in entries}, sequence, head)
+            (few, first, head), (every, second, full) = lists[CURRENT], lists[CURRENT_FULL]
+            for e in every.values():
                 why = upstream_problem(tool, directory, e)
                 if why:
                     problems.append(f"{directory.name}: {e['descriptor']['body']['name']}: {why}")
+            for e in few.values():
+                if level_of(e) != "stable":
+                    problems.append(f"{directory.name}: {CURRENT} lists {e['descriptor']['body']['name']}, "
+                                    f"a {level_of(e)} release, and apkg 1.0 would refuse the channel")
+            if set(few) != {d for d, e in every.items() if level_of(e) == "stable"}:
+                problems.append(f"{directory.name}: {CURRENT} and {CURRENT_FULL} do not have the same stable releases")
+            if full != head and second <= first:
+                problems.append(f"{directory.name}: {CURRENT_FULL} has sequence {second}, not after {first} "
+                                f"of {CURRENT}")
         except (SystemExit, OSError, ValueError, KeyError, RuntimeError) as exc:
             problems.append(f"{directory.name}: {exc}")
     return problems
 
 
-def publish(tool, engine, directory, channel_id, channel_key, entries, sequence, day):
-    """A new signed snapshot of `entries`, and current pointing at it."""
+def point(directory, pointer, digest):
+    tmp = directory / f".{pointer}.part"
+    tmp.write_text(digest + "\n")
+    tmp.replace(directory / pointer)
+
+
+def publish(tool, engine, directory, channel_id, channel_key, entries, sequence, day, pointer):
+    """A new signed snapshot of `entries`, and `pointer` naming it."""
     key = lambda e: hashlib.sha256(tool.encode(e["descriptor"])).digest()   # noqa: E731
     entries = sorted(entries, key=key)
     doc = tool.encode({"body": {"entries": entries, "id": channel_id, "sequence": str(sequence),
@@ -844,9 +899,7 @@ def publish(tool, engine, directory, channel_id, channel_key, entries, sequence,
     snap.mkdir(parents=True, exist_ok=True)
     (snap / "channel.json").write_bytes(doc)
     (snap / "channel.signature.json").write_bytes(envelope)
-    tmp = directory / ".current.part"
-    tmp.write_text(digest + "\n")
-    tmp.replace(directory / "current")
+    point(directory, pointer, digest)
     return digest, len(doc)
 
 
@@ -900,8 +953,6 @@ def main():
                          "too (repeat for more)")
     ap.add_argument("--name", default=NAME,
                     help="the repository's name in channels.json, which users see (default: %(default)s)")
-    ap.add_argument("--maturity", choices=MATURITY, default="stable",
-                    help="how far from stable its releases may be; more than stable needs apkg 1.1 on every client")
     ap.add_argument("--publisher", help="who publishes it, in channels.json (optional)")
     ap.add_argument("--published-on", help="UTC day YYYY-MM-DD (default: today)")
     ap.add_argument("--report", type=Path, help="write what happened here as JSON")
@@ -913,8 +964,6 @@ def main():
     ap.add_argument("--retry-waits", help=argparse.SUPPRESS)        # tests: seconds, comma separated
     ap.add_argument("--rewrite-url", metavar="FROM=TO", help=argparse.SUPPRESS)   # tests: a local server
     a = ap.parse_args()
-    global maturity_most
-    maturity_most = a.maturity
     # The name becomes the source's name in apkg: the same rule as source-add.
     if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9._-]| (?! ))*", a.name) or len(a.name) > 63 \
             or not a.name[-1].isalnum():
@@ -950,10 +999,11 @@ def main():
         issues.append({"class": cls, "target": target, "manifest": manifest, "package": package,
                        "message": message})
 
-    # held: per target, {package id: class} of the packages whose manifest
-    # did not become a new entry; the entry the channel had stays.
+    # held: per target, {(package id, maturity): class} of the releases whose
+    # manifest did not become a new entry; the entry the channel had stays.
     wanted, held, unreadable, listed_seen = {}, {}, set(), set()
     for name, m, problems in manifests(a.index):
+        level = mkindex.maturity(m) if m else None
         target = target_of(m) if m and m.get("arch") in RUNTIME and isinstance(m.get("abi"), str) else None
         pid = m.get("id") if m and isinstance(m.get("id"), str) else None
         if a.only and pid not in a.only:
@@ -963,17 +1013,23 @@ def main():
             listed_seen.add((name, m["sha256"]))
             issue("unsupported", f"{name}: {listed}", target, name, pid)
             if target and pid:
-                held.setdefault(target, {})[pid] = "unsupported"
+                held.setdefault(target, {})[pid, level] = "unsupported"
             continue
         if m is None or problems:
             issue("error", f"{name}: " + "; ".join(problems), target, name, pid)
             if target and pid:
-                held.setdefault(target, {})[pid] = "error"
+                held.setdefault(target, {})[pid, level] = "error"
             else:
                 unreadable.add(name)
             continue
-        if (target, pid) in withdrawn:
-            issue("withdrawn", f"{name}: withdrawn from {target} in {RULES} ({withdrawn[(target, pid)]}); "
+        why = mkindex.file_problem(name, m)
+        if why:
+            issue("error", f"{name}: {why}", target, name, pid)
+            held.setdefault(target, {})[pid, level] = "error"
+            continue
+        why = withdrawal(withdrawn, target, pid, level)
+        if why:
+            issue("withdrawn", f"{name}: withdrawn from {target} in {RULES} ({why}); "
                                "its approved manifest is not built", target, name, pid)
             continue
         # apkg 0.9 orders versions and accepts only those it can order. A
@@ -984,27 +1040,46 @@ def main():
             if not isinstance(m["apkg_version"], str) or not mkindex.ENGINE_VERSION.match(m["apkg_version"]):
                 issue("error", f"{name}: apkg_version {m['apkg_version']!r} is not one apkg 0.9 can order",
                       target, name, pid)
-                held.setdefault(target, {})[pid] = "error"
+                held.setdefault(target, {})[pid, level] = "error"
                 continue
         elif not mkindex.ENGINE_VERSION.match(m["version"]):
             issue("rule", f"{name}: version {m['version']!r} is not one apkg 0.9 can order "
                           "(dotted numbers, optionally -rcN, -testN or -previewN, then -rN); "
                           f"a maintainer can give one in overrides/{name} as apkg_version", target, name, pid)
-            held.setdefault(target, {})[pid] = "rule"
+            held.setdefault(target, {})[pid, level] = "rule"
             continue
         if target not in ids["channels"]:
             issue("error", f"{name}: no channel for {target} in the keys", target, name, pid)
             continue
-        if m.get("kind") == mkindex.SYSTEM_KIND and reviewed.get((m["id"], m["arch"], m["abi"])) != m["sha256"]:
+        if m.get("kind") == mkindex.SYSTEM_KIND and \
+                (m["id"], m["arch"], m["abi"], m["sha256"]) not in reviewed:
             issue("rule", f"{name}: kind = \"system\" without a review of this archive in system-packages.toml; "
                           "a maintainer lists it there after checking every path", target, name, pid)
-            held.setdefault(target, {})[pid] = "rule"
+            held.setdefault(target, {})[pid, level] = "rule"
             continue
         leave, why = leave_out.get((name, m["sha256"]), ((), None))
         if leave:
             issue("notice", f"{name}: {len(leave)} member(s) of the author's archive left out by {RULES} "
                             f"({', '.join(leave)}): {why}", target, name, pid)
         wanted.setdefault(target, []).append((name, m, leave))
+    for target, rows in wanted.items():
+        by_id = {}
+        for name, m, _ in rows:
+            by_id.setdefault(m["id"], []).append((name, m))
+        drop = {}
+        for pid, releases in sorted(by_id.items()):
+            for name, why in mkindex.same_release(releases):
+                issue("error", f"{name}: {why}", target, name, pid)
+                drop[name] = "error"
+            for name, by in mkindex.superseded(releases):
+                if name not in drop:
+                    issue("notice", f"{name}: {by} is as new and more stable; nobody is offered this one, "
+                                    "the file can go", target, name, pid)
+                    drop[name] = "superseded"
+        for name, m, _ in rows:
+            if name in drop:
+                held.setdefault(target, {})[m["id"], mkindex.maturity(m)] = drop[name]
+        rows[:] = [row for row in rows if row[0] not in drop]
     seen = {(name, m["sha256"]) for t in wanted.values() for name, m, _ in t}
     for (name, sha) in sorted(leave_out):
         if (name, sha) not in seen and not a.only:
@@ -1020,7 +1095,10 @@ def main():
     for target, channel_id in sorted(ids["channels"].items()):
         directory = out / target
         directory.mkdir(parents=True, exist_ok=True)
-        entries, sequence, last_day = previous_head(tool, directory, channel_id, engine, channel_public)
+        few, first, few_day = previous_head(tool, directory, channel_id, engine, channel_public)
+        entries, second, last_day = previous_head(tool, directory, channel_id, engine, channel_public,
+                                                  CURRENT_FULL)
+        sequence, last_day = max(first, second), max(few_day, last_day)
         if last_day > day:
             sys.exit(f"{target}: published on {last_day}, after {day}")
         sources_file = directory / "sources.json"
@@ -1101,17 +1179,17 @@ def main():
             except Unavailable as exc:
                 issue("unavailable", f"{name}: the author's archive could not be downloaded: {exc}",
                       target, name, m["id"])
-                held_now[m["id"]] = "unavailable"
+                held_now[m["id"], mkindex.maturity(m)] = "unavailable"
                 continue
             except Mismatch as exc:
                 issue("mismatch", f"{name}: the author's archive changed: {exc}; nothing of it is published",
                       target, name, m["id"])
-                held_now[m["id"]] = "mismatch"
-                mismatches[m["id"]] = exc.sha256
+                held_now[m["id"], mkindex.maturity(m)] = "mismatch"
+                mismatches[m["id"], mkindex.maturity(m)] = exc.sha256
                 continue
             except (Unrebuildable, RuntimeError, OSError, subprocess.CalledProcessError, KeyError, ValueError) as exc:
                 issue("error", f"{name}: {exc}", target, name, m["id"])
-                held_now[m["id"]] = "error"
+                held_now[m["id"], mkindex.maturity(m)] = "error"
                 continue
             old = old_by_name.get(m["id"], [])
             old_pub = min((e.get("publication", {}) for e in old), default={},
@@ -1127,26 +1205,34 @@ def main():
                               **({"left_out": list(leave)} if leave else {})}
             built.append(m["id"])
         # What the channel had and this run did not replace stays, unless it
-        # was withdrawn: a package never leaves a channel by accident.
-        replaced = {e["descriptor"]["body"]["name"] for e in new_entries}
-        new_names = set(replaced)
+        # was withdrawn or a more stable release has caught up with it: a
+        # package never leaves a channel by accident.
+        replaced = {(e["descriptor"]["body"]["name"], level_of(e)) for e in new_entries}
+        new_names = {n for n, _ in replaced}
         why_held = {**held.get(target, {}), **held_now}
-        for d, e in ([] if target in restore else sorted(by_digest.items())):
+        for d, e in ([] if target in restore else sorted(
+                by_digest.items(), key=lambda x: (mkindex.MATURITY.index(level_of(x[1])), x[0]))):
             body = e["descriptor"]["body"]
-            n = body["name"]
-            if n in replaced:
+            n, level = body["name"], level_of(e)
+            if (n, level) in replaced:
                 continue                        # this run's build of the package replaces it
-            if (target, n) in withdrawn:
+            why = withdrawal(withdrawn, target, n, level)
+            if why:
                 removed.append(n)
                 issue("withdrawn", f"{n} {body['version']} revision {body['revision']}: removed from {target} "
-                                   f"({withdrawn[(target, n)]})", target, None, n)
+                                   f"({why})", target, None, n)
+                continue
+            if mkindex.superseded([("", release_of(e))] + [
+                    ("", release_of(o)) for o in new_entries if o["descriptor"]["body"]["name"] == n]):
+                issue("notice", f"{n} {body['version']} revision {body['revision']} ({level}): a more stable "
+                                "release has caught up with it; no longer offered", target, None, n)
                 continue
             why = upstream_problem(tool, directory, e)
             if why:
                 issue("error", f"{n} {body['version']} revision {body['revision']}: the published entry "
                                f"cannot be kept, its parts are damaged: {why}", target, None, n)
                 continue
-            cls = why_held.get(n)
+            cls = why_held.get((n, level))
             if cls is None and sources.get(d, {}).get("manifest") in unreadable:
                 cls = "error"
             if cls is None:
@@ -1157,7 +1243,7 @@ def main():
             if cls == "mismatch":
                 src = json.loads((directory / "upstream" / e["archive"]["sha256"] / "upstream.json")
                                  .read_bytes())["source"]
-                if src["sha256"] == mismatches.get(n):
+                if src["sha256"] == mismatches.get((n, level)):
                     note = "the author's server still delivers the archive it was built from"
                 else:
                     note = ("apkg 0.9 refuses to install it until the author's file is restored, "
@@ -1169,22 +1255,34 @@ def main():
                 new_sources[d] = sources[d]
             print(f"{target}: kept {n} {body['version']} revision {body['revision']} ({cls})", flush=True)
             new_names.add(n)
-        lost = sorted(prev_names - new_names - {n for (t, n) in withdrawn if t == target})
+        lost = sorted(prev_names - new_names - {n for (t, n, _) in withdrawn if t == target})
         if lost and target not in restore:
             regressions.append(f"{target}: {', '.join(lost)} would disappear without a withdrawal")
             summary[target] = {"channel_id": channel_id, "state": "refused", "sequence": sequence,
                                "previous": len(prev_names), "packages": len(new_names), "lost": lost}
             continue
-        same = sorted(by_digest) == sorted(entry_digest(tool, e) for e in new_entries) and \
-            all(by_digest[entry_digest(tool, e)] == e for e in new_entries)
-        if same and sequence:
-            head, size = (directory / "current").read_text().strip(), None
-            state = "unchanged"
-        else:
-            head, size = publish(tool, engine, directory, channel_id, keys / "channel.key", new_entries,
-                                 sequence + 1, max(day, last_day))
+        def other(old, new):
+            return {entry_digest(tool, e): e for e in old} != {entry_digest(tool, e): e for e in new}
+
+        # The stable list first, then the full one, each only when it has
+        # something new: the full list keeps the higher sequence, and when it
+        # is the stable list again, that one comes after what was read last.
+        stable = [e for e in new_entries if level_of(e) == "stable"]
+        levelled = [e for e in new_entries if level_of(e) != "stable"]
+        state, size, anew = "unchanged", None, max(day, last_day)
+        if not first or other(few, stable) or (not levelled and second > first):
             sequence += 1
+            _, size = publish(tool, engine, directory, channel_id, keys / "channel.key", stable, sequence,
+                              anew, CURRENT)
+            first, state = sequence, "published"
+        if not levelled:
+            point(directory, CURRENT_FULL, (directory / CURRENT).read_text().strip())
+        elif other(entries, new_entries) or second <= first:
+            sequence += 1
+            _, size = publish(tool, engine, directory, channel_id, keys / "channel.key", new_entries, sequence,
+                              anew, CURRENT_FULL)
             state = "published"
+        head = (directory / CURRENT).read_text().strip()
         # Every build a kept snapshot names keeps its source record, so an
         # earlier entry can be reused (publish_channel.py prunes both).
         for d in kept_all:
@@ -1194,13 +1292,18 @@ def main():
         summary[target] = {"channel_id": channel_id, "state": state, "sequence": sequence, "snapshot": head,
                            "previous": len(prev_names), "packages": len(new_names), "entries": len(new_entries),
                            "built": built, "kept": len(kept), "removed": removed,
-                           "held": {n: c for n, c in sorted(why_held.items()) if n in new_names},
+                           "held": {n if lv == "stable" else f"{n} ({lv})": c
+                                    for (n, lv), c in sorted(why_held.items()) if n in new_names},
+                           "full": (directory / CURRENT_FULL).read_text().strip(),
+                           "levelled": sorted((release_of(e) | {"name": e["descriptor"]["body"]["name"]}
+                                               for e in levelled), key=lambda x: (x["name"], x["maturity"])),
                            "lost": sorted(prev_names - new_names)}
         parts = sum(f.stat().st_size for f in (directory / "upstream").rglob("*") if f.is_file()) \
             if (directory / "upstream").is_dir() else 0
         print(f"{target}: {state}, sequence {sequence}, {len(new_names)} package(s) (before: {len(prev_names)}), "
               f"{len(built)} built ({', '.join(built) or 'none'}), {len(kept)} kept"
               + (f", withdrawn {', '.join(removed)}" if removed else "")
+              + (f", {len(levelled)} testing or experimental for apkg 1.1" if levelled else "")
               + (f", channel.json {size} bytes" if size else "")
               + f", upstream/ {parts} bytes ({upstream_sizes.get(target, 0)} of them objects "
                 "this run kept beside the channel)", flush=True)

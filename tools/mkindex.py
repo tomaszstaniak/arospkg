@@ -713,10 +713,78 @@ def overrides_for(manifest_file):
     return ov
 
 
+def maturity(m):
+    return m.get("maturity") or "stable"
+
+
 def variant_file(m):
-    """The manifest file name of a variant: <id>.<arch>.<abi>.toml. Files named
-    <id>.<arch>.toml, from before the ABI was part of the name, are still read."""
-    return f"{m['id']}.{m['arch']}.{m['abi']}.toml"
+    """The manifest file name of a variant: <id>.<arch>.<abi>.toml, and
+    <id>.<arch>.<abi>.testing.toml or .experimental.toml for such a release,
+    so that it stands beside the stable one. Files named <id>.<arch>.toml,
+    from before the ABI was part of the name, are still read."""
+    level = "" if maturity(m) == "stable" else f".{maturity(m)}"
+    return f"{m['id']}.{m['arch']}.{m['abi']}{level}.toml"
+
+
+def file_problem(name, m):
+    """Why manifests/<name> cannot hold this release, or None. A release
+    written over the stable one would take it away from everybody, so the
+    levels never share a file name."""
+    level = maturity(m)
+    if level not in MATURITY:
+        return None                     # check() says so
+    want = variant_file(m)
+    if (level != "stable" or name.endswith((".testing.toml", ".experimental.toml"))) and name != want:
+        return (f"a {level} release is described in manifests/{want}; the stable manifest, "
+                "if there is one, stays as it is")
+    return None
+
+
+def release_order(a, b):
+    """-1, 0 or 1 for two manifests of one package, by version and revision
+    as apkg orders them (engine/src/apkg/version.c); None when it does not."""
+    parsed = []
+    for m in (a, b):
+        v = m.get("apkg_version", m["version"])
+        if not isinstance(v, str) or not ENGINE_VERSION.match(v):
+            return None
+        numbers, _, rest = v.partition("-")
+        pre = re.match(r"(test|preview|rc)([0-9]+)", rest)
+        rebuild = re.search(r"r([0-9]+)$", rest[pre.end():] if pre else rest)
+        n = [int(x) for x in numbers.split(".")]
+        parsed.append((n + [0] * (8 - len(n)), pre.group(1) if pre else "",
+                       int(pre.group(2)) if pre else 0, int(rebuild.group(1)) if rebuild else 0,
+                       int(m.get("revision", 0) or 0)))
+    (na, ka, *ra), (nb, kb, *rb) = parsed
+    if na == nb and ka != kb:
+        return None if ka and kb else 1 if not ka else -1
+    return ((na, ra) > (nb, rb)) - ((na, ra) < (nb, rb))
+
+
+def superseded(releases):
+    """[(name, by)] of one package's Testing and Experimental releases that a
+    more stable one has caught up with: nobody is offered them any more.
+    releases: [(name, manifest)], one per level."""
+    out = []
+    for name, m in releases:
+        for other, o in releases:
+            if MATURITY.index(maturity(o)) < MATURITY.index(maturity(m)) and \
+                    release_order(o, m) in (0, 1):
+                out.append((name, other))
+                break
+    return out
+
+
+def same_release(releases):
+    """Problems of one package's releases on different levels that carry one
+    version and revision: apkg could not offer one as the update of the other."""
+    out = []
+    for i, (name, m) in enumerate(releases):
+        for other, o in releases[:i]:
+            if (m["version"], m.get("revision", 0)) == (o["version"], o.get("revision", 0)):
+                out.append((name, f"version {m['version']} revision {m.get('revision', 0)} is also the "
+                                  f"{maturity(o)} release in {other}; the next one needs a new version or revision"))
+    return out
 
 
 def check_members(m, names, where="the archive"):
@@ -999,6 +1067,7 @@ def main():
 
     files = sorted(Path(args.manifests).glob("*.toml"))
     published, rejected, seen = [], [], {}
+    levels = {}                 # (id, arch, abi) -> [(file name, manifest, entry or None)]
     channel_only = []
     # Manifests marked approved that did not make it into the index. Leaving
     # out a skeleton or an exclusion is the normal work of this tool; leaving
@@ -1043,9 +1112,17 @@ def main():
             if approved: failed.add(f.name)
             continue
 
-        key = (m["id"].lower(), m["arch"], m["abi"])
+        # Beside its stable release a variant may have a testing and an
+        # experimental one, each in its own file.
+        variant = (m["id"].lower(), m["arch"], m["abi"])
+        key = (*variant, maturity(m))
+        why = file_problem(f.name, m)
+        if why:
+            rejected.append((f.name, [why]))
+            failed.add(f.name)
+            continue
         if key in seen:
-            rejected.append((f.name, [f"duplicate (id, arch, abi) with {seen[key]}"]))
+            rejected.append((f.name, [f"duplicate (id, arch, abi, maturity) with {seen[key]}"]))
             failed.add(f.name)
             continue
         seen[key] = f.name
@@ -1053,6 +1130,7 @@ def main():
         # tools/mkchannel.py); a 0.8 client would unpack it into a drawer.
         if m.get("kind") == SYSTEM_KIND:
             channel_only.append(f.name)
+            levels.setdefault(variant, []).append((f.name, m, None))
             continue
 
         published.append({
@@ -1097,7 +1175,25 @@ def main():
             # with these very bytes. Clients before 0.6 skip both.
             "review": review_for(args.review_dir, m),
             "runtime_tests": tests,
+            **({"maturity": maturity(m)} if maturity(m) != "stable" else {}),
         })
+        levels.setdefault(variant, []).append((f.name, m, published[-1]))
+
+    # arospkg 0.8 knows one release per package. It gets the stable one, and
+    # an entry for a testing or experimental one only where there is no
+    # stable one: client_features then keeps it from installing it. apkg 1.1
+    # finds them all in the signed channel (tools/mkchannel.py).
+    beside = []
+    for variant, rows in sorted(levels.items()):
+        for name, why in same_release([(n, m) for n, m, _ in rows]):
+            rejected.append((name, [why]))
+            failed.add(name)
+        for name, by in superseded([(n, m) for n, m, _ in rows]):
+            print(f"  note: {name}: {by} is as new and more stable; nobody is offered this one, the file can go")
+        rows = sorted((r for r in rows if r[2] is not None), key=lambda r: MATURITY.index(maturity(r[1])))
+        for _, _, entry in rows[1:]:
+            published.remove(entry)
+            beside.append(entry)
 
     # Closure. An approved manifest may name a dependency that does not exist;
     # publishing it would move the failure from us to a user at install time.
@@ -1108,15 +1204,24 @@ def main():
     while True:
       changed_any = False
       while True:
-          have = {(p["id"].lower(), p["arch"], p["abi"]): p["version"] for p in published}
+          # A package needs nothing less stable than itself: apkg never
+          # installs that on its own.
+          have = {}
+          for p in published + beside:
+              for level in MATURITY[MATURITY.index(maturity(p)):]:
+                  k = (p["id"].lower(), p["arch"], p["abi"], level)
+                  if k not in have or (numeric_version(p["version"]) or ()) > (numeric_version(have[k]) or ()):
+                      have[k] = p["version"]
           broken = []
-          for p in published:
+          for p in published + beside:
               missing = []
               for d in p["depends"]:
                   did, dmin = parse_depend(d)
-                  v = have.get((did, p["arch"], p["abi"]))
+                  v = have.get((did, p["arch"], p["abi"], maturity(p)))
                   if v is None:
-                      missing.append(f"{did} (not in the index for {p['arch']}/{p['abi']})")
+                      only = next((x for x in MATURITY if (did, p["arch"], p["abi"], x) in have), None)
+                      missing.append(f"{did} (only a less stable, {only} release is listed)" if only else
+                                     f"{did} (not in the index for {p['arch']}/{p['abi']})")
                   elif dmin and (numeric_version(v) is None or numeric_version(v) < numeric_version(dmin)):
                       missing.append(f"{did} >= {dmin} (the index has {v})")
               if missing:
@@ -1124,7 +1229,7 @@ def main():
           if not broken:
               break
           for p, missing in broken:
-              published.remove(p)
+              (published if p in published else beside).remove(p)
               failed.add(f'{p["id"]}.{p["arch"]}.toml')
               rejected.append((f'{p["id"]}.{p["arch"]}.toml', [f"depends on {', '.join(missing)}"]))
       # A cycle has no order to install in; the client refuses one, so it is
@@ -1223,6 +1328,10 @@ def main():
     if channel_only:
         print(f"system packages        {len(channel_only)}, in the AROS Packages channel only: "
               f"{', '.join(channel_only)}")
+    levelled = [p for p in published if maturity(p) != "stable"] + beside
+    if levelled:
+        print(f"testing, experimental  {len(levelled)}, for apkg 1.1 and later: " + ", ".join(
+            f"{p['id']} {p['version']} ({maturity(p)}, {p['arch']}/{p['abi']})" for p in levelled))
     print(f"rejected               {len(rejected)}")
     if rejected:
         by_reason = {}

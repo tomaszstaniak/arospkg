@@ -7,7 +7,8 @@ catalogue was published (the publish workflow's second step).
 
 INDEX_DIR is the catalogue as just published. The channels are made by
 mkchannel.py from its manifests, continuing from the metadata on the branch
-`channel`, and published there: <target>/current, <target>/snapshots/,
+`channel`, and published there: <target>/current and current-1.1 (the
+stable releases, and all of them for apkg 1.1), <target>/snapshots/,
 <target>/upstream/, <target>/sources.json, policy.json, policy-apps.json,
 channels.json and a README.
 
@@ -102,6 +103,7 @@ def readme(out, repo, branch):
     base = f"https://raw.githubusercontent.com/{repo}/{branch}/"
     chans = json.loads((out / "channels.json").read_text())
     rows = "\n".join(f"| {t} | `{base}{t}/` | `{cid}` |" for t, cid in chans["channels"].items())
+    levels = releases_table(out)
     return f"""# {chans['name']}
 
 The signed apkg 0.9 channels of the catalogue in this repository, one per
@@ -112,6 +114,17 @@ this branch.
 | Target | Endpoint | Channel id |
 |---|---|---|
 {rows}
+
+## Testing and Experimental releases
+
+{levels}
+
+`<target>/current` names the list of stable releases, for apkg 1.0.
+`<target>/current-1.1` names the full list and is what apkg 1.1 and later
+read, at the same address and under the same channel id. The two are the same
+snapshot while there is no testing or experimental release.
+
+## What else is here
 
 `policy.json` is the trust policy a root starts with: the applications
 authority `{chans['authorities']['apps']}`, the system authority
@@ -126,20 +139,47 @@ checks it against the signed channel entry before installing anything.
 """
 
 
+def releases_table(out):
+    """The testing and experimental releases on offer, for the README."""
+    found = {}
+    for d in sorted(p for p in out.iterdir() if (p / mkchannel.CURRENT_FULL).is_file()):
+        head = (d / mkchannel.CURRENT_FULL).read_text().strip()
+        entries = json.loads((d / "snapshots" / head / "channel.json").read_bytes())["body"]["entries"]
+        stable = {e["descriptor"]["body"]["name"]: mkchannel.release_of(e) for e in entries
+                  if mkchannel.level_of(e) == "stable"}
+        for e in entries:
+            r, name = mkchannel.release_of(e), e["descriptor"]["body"]["name"]
+            if r["maturity"] != "stable":
+                now = stable.get(name)
+                key = (name, r["maturity"], f"{r['version']} revision {r['revision']}",
+                       f"{now['version']} revision {now['revision']}" if now else "none")
+                found.setdefault(key, []).append(d.name)
+    if not found:
+        return "None at the moment: every package here is a stable release."
+    return ("They are installed only by those who ask for one: `apkg install --testing NAME`, "
+            "`apkg install --experimental NAME`, or a confirmation in PkgManager (apkg 1.1).\n\n"
+            "| Package | Status | Version | Stable release | Targets |\n|---|---|---|---|---|\n" +
+            "\n".join(f"| {n} | {lv.capitalize()} | {v} | {st} | {', '.join(t)} |"
+                      for (n, lv, v, st), t in sorted(found.items())))
+
+
 def prune(target_dir, keep):
-    """Keep the newest `keep` snapshots (by sequence) and the current one,
-    and the upstream/ parts and source records of the archives they name."""
-    snaps = []
+    """Keep the newest `keep` snapshots (by sequence) of each list and the
+    ones published now, and the upstream/ parts and source records of the
+    archives they name."""
+    snaps = {True: [], False: []}
     for s in (target_dir / "snapshots").iterdir():
         try:
-            seq = int(json.loads((s / "channel.json").read_bytes())["body"]["sequence"])
+            body = json.loads((s / "channel.json").read_bytes())["body"]
+            seq, full = int(body["sequence"]), any(mkchannel.level_of(e) != "stable" for e in body["entries"])
         except (OSError, ValueError, KeyError):
-            seq = -1
-        snaps.append((seq, s))
-    current = (target_dir / "current").read_text().strip()
-    for _, s in sorted(snaps, reverse=True)[keep:]:
-        if s.name != current:
-            shutil.rmtree(s)
+            seq, full = -1, False
+        snaps[full].append((seq, s))
+    current = {(target_dir / p).read_text().strip() for p in (mkchannel.CURRENT, mkchannel.CURRENT_FULL)}
+    for rows in snaps.values():
+        for _, s in sorted(rows, reverse=True)[keep:]:
+            if s.name not in current:
+                shutil.rmtree(s)
     named, entries = set(), []
     for s in (target_dir / "snapshots").iterdir():
         for e in json.loads((s / "channel.json").read_bytes())["body"]["entries"]:
@@ -160,23 +200,27 @@ def prune_sources(target_dir, tool, entries):
         f.write_text(json.dumps({d: s for d, s in sources.items() if d in keep}, indent=1, sort_keys=True) + "\n")
 
 
-def withdrawn_pairs(index_dir):
+def withdrawn_releases(index_dir):
     try:
-        return set(mkchannel.load_rules(index_dir)[1])
+        return mkchannel.load_rules(index_dir)[1]
     except ValueError as exc:
         raise SystemExit(str(exc))
 
 
 def lost_packages(before_dir, out, withdrawn, restored):
-    """Per target, the packages `current` listed on the branch before and
-    does not list now, without a withdrawal."""
+    """Per target, the packages a list on the branch had before and does not
+    have now, without a withdrawal."""
     lost = {}
     for d in sorted(p for p in before_dir.iterdir() if (p / "current").is_file()):
         if d.name in restored:
             continue
-        before = set(mkchannel.current_names(d) or [])
-        now = set(mkchannel.current_names(out / d.name) or [])
-        gone = sorted(n for n in before - now if (d.name, n) not in withdrawn)
+        gone = set()
+        for pointer, levels in ((mkchannel.CURRENT, ("stable",)), (mkchannel.CURRENT_FULL, mkchannel.mkindex.MATURITY)):
+            before = set(mkchannel.current_names(d, pointer) or [])
+            now = set(mkchannel.current_names(out / d.name, pointer) or [])
+            gone |= {n for n in before - now
+                     if not any(mkchannel.withdrawal(withdrawn, d.name, n, lv) for lv in levels)}
+        gone = sorted(gone)
         if gone:
             lost[d.name] = gone
     return lost
@@ -197,6 +241,10 @@ def step_summary(report, lost, problems, pushed):
         lines.append(f"| {t} | {s['state']} | {s.get('previous', '-')} | {s.get('packages', '-')} | "
                      f"{len(s.get('built', []))} | {s.get('kept', '-')} | {held} | "
                      f"{', '.join(s.get('removed', [])) or '-'} |")
+    levelled = [(t, x) for t, s in sorted(report.get("targets", {}).items()) for x in s.get("levelled", [])]
+    if levelled:
+        lines += ["", "### Testing and Experimental releases, for apkg 1.1 and later", ""] + \
+                 [f"- {t}: {x['name']} {x['version']} revision {x['revision']} ({x['maturity']})" for t, x in levelled]
     groups = [("Errors (the run fails; the previous entries stay)", mkchannel.ERROR_CLASSES),
               ("Warnings", mkchannel.WARNING_CLASSES), ("Notes", ("withdrawn", "restored", "notice"))]
     for title, classes in groups:
@@ -241,7 +289,7 @@ def main():
         if not keys_from_env(keys):
             print("APKG_PACKAGES_KEYS is not set: the AROS Packages channels are not published", flush=True)
             return
-        withdrawn = withdrawn_pairs(a.index_dir)
+        withdrawn = withdrawn_releases(a.index_dir)
         engine_source = a.engine_source.resolve()
         engine = engine_source / "build/apkg"
         tool = mkchannel.load_channel_tool(engine_source)

@@ -655,7 +655,8 @@ def index_manifest(url, data, index_dir, external=None):
     # A file from before the ABI was in the name stays where it is, if it is
     # this variant.
     legacy = mdir / f"{m['id']}.{m['arch']}.toml"
-    target = legacy if legacy.is_file() and tomllib.loads(legacy.read_text(encoding="utf-8")).get("abi") == m["abi"] \
+    target = legacy if mkindex.maturity(m) == "stable" and legacy.is_file() \
+        and tomllib.loads(legacy.read_text(encoding="utf-8")).get("abi") == m["abi"] \
         else mdir / mkindex.variant_file(m)
     ov = mkindex.overrides_for(target)
     if isinstance(ov, str):
@@ -667,14 +668,17 @@ def index_manifest(url, data, index_dir, external=None):
 
 
 def published_release(index_dir, m):
-    """version, revision and sha256 of this variant in any manifest, or None."""
+    """(sha256, maturity) of this very version and revision when another
+    file or another maturity is published under it, or None."""
     for f in (index_dir / "manifests").glob("*.toml"):
         try:
             p = tomllib.loads(f.read_text(encoding="utf-8"))
         except tomllib.TOMLDecodeError:
             continue
-        if (p.get("id"), p.get("arch"), p.get("abi")) == (m["id"], m["arch"], m["abi"]) and p.get("sha256"):
-            return p.get("version"), p.get("revision", 0), p["sha256"]
+        if all(p.get(k) == m[k] for k in ("id", "arch", "abi", "version")) and p.get("sha256") \
+                and p.get("revision", 0) == m.get("revision", 0) \
+                and (p["sha256"], mkindex.maturity(p)) != (m["sha256"], mkindex.maturity(m)):
+            return p["sha256"], mkindex.maturity(p)
     return None
 
 
@@ -760,9 +764,13 @@ def cmd_submit(a):
         print(f"{name}: already up to date. Nothing to submit.")
         return
     was = published_release(index_dir, m)
-    if was and was[0] == m["version"] and was[1] == m.get("revision", 0) and was[2] != m["sha256"]:
+    if was and was[0] == m["sha256"]:
+        fail(f"{name}: version {m['version']} revision {m.get('revision', 0)} is already published as a "
+             f"{was[1]} release. As a {mkindex.maturity(m)} one it needs a new revision (or version), so "
+             "that apkg can offer it as an update.")
+    if was:
         fail(f"{name}: version {m['version']} revision {m.get('revision', 0)} is already "
-             f"published with sha256 {was[2]}, and this file has {m['sha256']}. "
+             f"published with sha256 {was[0]}, and this file has {m['sha256']}. "
              "Different bytes need a new revision (or version) and, normally, a new URL. "
              "apkg-pack does not renumber a release for you.")
     if old is not None and not old.startswith(GENERATED.splitlines()[0]):
@@ -774,6 +782,9 @@ def cmd_submit(a):
     if m.get("kind") == mkindex.SYSTEM_KIND:
         print(f"note: kind = \"system\": a maintainer reviews every path before it is listed. Only "
               "apkg 1.0 and later (the AROS Packages channel) install it; apkg 0.8 does not list it")
+    if mkindex.maturity(m) != "stable":
+        print(f"note: a {mkindex.maturity(m)} release: apkg 1.1 and later offers it to those who ask for "
+              "it. apkg 1.0 and arospkg 0.8 do not install it; a stable release stays listed beside it")
     diff = difflib.unified_diff((old or "").splitlines(True), new.splitlines(True),
                                 f"a/manifests/{name}", f"b/manifests/{name}")
     sys.stdout.writelines(diff)

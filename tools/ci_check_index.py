@@ -69,7 +69,7 @@ TIMEOUT = 300
 
 
 def released(index_dir, base):
-    """(id, arch, abi) -> (version, revision, sha256) of every approved manifest at base."""
+    """(id, arch, abi) -> [(version, revision, sha256, maturity)] of the approved manifests at base."""
     out = {}
     ls = subprocess.run(["git", "ls-tree", "--name-only", base, "manifests/"], cwd=index_dir,
                         capture_output=True, text=True, check=True).stdout.split()
@@ -83,7 +83,8 @@ def released(index_dir, base):
         except Exception:
             continue
         if m.get("status") == "approved" and m.get("sha256"):
-            out[(m.get("id"), m.get("arch"), m.get("abi"))] = (m.get("version"), m.get("revision", 0), m["sha256"])
+            out.setdefault((m.get("id"), m.get("arch"), m.get("abi")), []).append(
+                (m.get("version"), m.get("revision", 0), m["sha256"], mkindex.maturity(m)))
     return out
 
 
@@ -157,15 +158,15 @@ def gallery_problems(index_dir):
 
 
 def system_reviews(index_dir):
-    """{(id, arch, abi): sha256} of system-packages.toml: the system
-    packages a maintainer has reviewed, each for the archive reviewed."""
+    """{(id, arch, abi, sha256)} of system-packages.toml: the archives of
+    system packages a maintainer has reviewed."""
     f = index_dir / "system-packages.toml"
     try:
         rows = tomllib.loads(f.read_text(encoding="utf-8")).get("package", []) if f.is_file() else []
     except tomllib.TOMLDecodeError as exc:
         print(f"system-packages.toml: not valid TOML: {exc}")
-        return {}
-    return {(r.get("id"), r.get("arch"), r.get("abi")): r.get("sha256") for r in rows if isinstance(r, dict)}
+        return set()
+    return {tuple(r.get(k) for k in ("id", "arch", "abi", "sha256")) for r in rows if isinstance(r, dict)}
 
 
 def record_at(index_dir, ref, name):
@@ -301,8 +302,15 @@ def main():
         # The rule submit applies, enforced here too: a pull request can be
         # written by hand, so the tool that prepares one is no boundary.
         key = (m.get("id"), m.get("arch"), m.get("abi"))
-        was = base_entries.get(key)
-        if was and was[0] == m.get("version") and was[1] == m.get("revision", 0) and was[2] != m.get("sha256"):
+        was = next((w for w in base_entries.get(key, []) if w[:2] == (m.get("version"), m.get("revision", 0))
+                    and w[2:] != (m.get("sha256"), mkindex.maturity(m))), None)
+        if was and was[2] == m.get("sha256"):
+            print(f"{f.name}: version {was[0]} revision {was[1]} is published as a {was[3]} release; "
+                  f"as a {mkindex.maturity(m)} one it needs a new revision or version, or apkg cannot "
+                  "offer it as an update")
+            problems += 1
+            continue
+        if was:
             print(f"{f.name}: version {was[0]} revision {was[1]} is published with sha256 {was[2]}; "
                   f"different bytes need a new revision or version")
             problems += 1
@@ -358,8 +366,7 @@ def main():
             else: problems += 1
             continue
         if m.get("kind") == mkindex.SYSTEM_KIND:
-            reviewed = system_reviews(index_dir).get((m.get("id"), m.get("arch"), m.get("abi")))
-            if reviewed != m.get("sha256"):
+            if tuple(m.get(k) for k in ("id", "arch", "abi", "sha256")) not in system_reviews(index_dir):
                 print(f"{f.name}: kind = \"system\": its files go into the system itself, and the AROS "
                       f"Packages channel signs it with the system authority only after a maintainer has "
                       f"checked every path and listed this archive in system-packages.toml:\n"
