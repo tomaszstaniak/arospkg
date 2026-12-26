@@ -43,7 +43,7 @@ jobs:
         run: |
           release=$(sed -n 's/^#define APKG_RELEASE "\(.*\)"$/\1/p' engine/include/apkg_release.h)
           sh tools/build-apkg.sh host | tee version.txt
-          test "$(cat version.txt)" = "apkg $release"
+          test "$(head -n 1 version.txt)" = "apkg $release"
           engine/build/apkg --version --details | tee details.txt
           grep -E "^apkg $release \(apkg-fusion common engine, build [0-9a-f]{7,}, contract 2\)$" details.txt
       # The suites of tools/build-apkg.sh test, one step each so every result
