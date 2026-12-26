@@ -382,7 +382,7 @@ static int passes_filters(const pm_app *a, const char *term);
 static void columns_measure(const char *term, const char *button)
 {
     struct RastPort rp;
-    int i, w, namew, verw, srcw = 0, icons = 0, other;
+    int i, w, namew, verw, srcw = 0, icons = 0, marked = 0, other;
     row_room = name_room = version_room = 0;
     row_list_width = list_rows_width();
     if (!_font(lst_list) || row_list_width <= 0) return;
@@ -403,12 +403,28 @@ static void columns_measure(const char *term, const char *button)
         if ((w = text_width(&rp, ver)) > verw) verw = w;
         if (row_sources && (w = text_width(&rp, source_words_of(&apps.v[i]))) > srcw) srcw = w;
         if (row_img && row_img[i]) icons = 1;
+        if (pm_maturity_level(apps.v[i].maturity)) marked = 1;
     }
     if (namew > name_room) namew = name_room;
     if (verw > version_room) verw = version_room;
     /* The button's frame, and the gap and the bar between columns. */
     other = (icons ? PM_ICON_SMALL_W : 0) + namew + verw + srcw + text_width(&rp, button) + 10 + (row_sources ? 74 : 62);
     row_room = row_list_width - other;
+    /* With a source in every row a small window leaves a summary of a few
+       letters. The name gives way first, then a version that carries no
+       Testing or Experimental after it. */
+    if (row_room < row_list_width * 3 / 10) {
+        int want = row_list_width * 3 / 10 - row_room, least = row_list_width * 22 / 100, give;
+        if ((give = namew - least) > 0) {
+            if (give > want) give = want;
+            namew -= give; name_room = namew; row_room += give; want -= give;
+        }
+        least = row_list_width * 13 / 100;
+        if (want > 0 && !marked && (give = verw - least) > 0) {
+            if (give > want) give = want;
+            verw -= give; version_room = verw; row_room += give;
+        }
+    }
     logline("list columns: rows %d wide, icons %d, name %d, version %d, source %d, summary %d", row_list_width, icons,
             namew, verw, srcw, row_room);
     if (row_room >= 40 && (row_headobj = pic_heading("Summary", row_room)) != NULL) {
@@ -1164,7 +1180,7 @@ static void refill(const char *term, const char *keep, const char *why)
             apps.n, shown, inst, keep ? keep : "-");
     if (view_state == ST_LAST) pm_last_line(&last, shown, msg, sizeof msg);
     else if (!apps.n) snprintf(msg, sizeof msg, "nothing to list");
-    else if (shown == 0 && view_state == ST_UPDATES) snprintf(msg, sizeof msg, "%s", inst ? "no updates" : "nothing is installed");
+    else if (shown == 0 && view_state == ST_UPDATES) snprintf(msg, sizeof msg, "%s", inst ? "" : "nothing is installed");
     else if (shown == 0 && view_state == ST_RECENT)
         snprintf(msg, sizeof msg, "%s", pres.n ? "nothing new with a known date" :
                  "no dates yet; choose Refresh");

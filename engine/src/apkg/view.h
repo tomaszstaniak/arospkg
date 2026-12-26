@@ -79,6 +79,7 @@ void view_only_maturity(const char *word);
 void view_keep_maturity(pkg_entries *);
 pkg_status view_search(pkg_ctx *, const char *index_path, const char *term, pkg_entries *, int *hidden, pkg_err *);
 const ak_archive *view_archive(pkg_ctx *, const char *id);
+int view_archives_on(pkg_ctx *);
 int view_archive_known(pkg_ctx *, const char *id);
 void view_archive_name(pkg_ctx *, const ak_archive *, char *out, size_t);
 /* 1: `id` is installed from there. Installing takes the later one then. */

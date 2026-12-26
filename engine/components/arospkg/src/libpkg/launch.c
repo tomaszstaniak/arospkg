@@ -364,7 +364,7 @@ pkg_status pkg_run(pkg_ctx *c, const char *what, const char *const *args, int na
     case PKG_RUN_INCOMPATIBLE:
         return pkg_fail(e, PKG_E_CONFLICT, "built for another system", a.why, a.drawer);
     case PKG_RUN_NO_DESCRIPTION:
-        return pkg_fail(e, PKG_E_LAUNCH, "it does not say how to start it", a.why, a.drawer);
+        return pkg_fail(e, PKG_E_LAUNCH, "the package does not name a program to start", a.why, a.drawer);
     default:
         return pkg_fail(e, PKG_E_LAUNCH, "it cannot be started as described", a.why, a.drawer);
     }

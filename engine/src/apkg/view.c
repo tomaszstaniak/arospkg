@@ -531,6 +531,7 @@ const ak_archive *view_archive(pkg_ctx *c, const char *id) {
         return NULL;
     return ak_archives_find(archives(c), id);
 }
+int view_archives_on(pkg_ctx *c) { return ak_archives_enabled(c->root); }
 int view_archive_known(pkg_ctx *c, const char *id) {
     return ak_archives_find(archives(c), id) != NULL;
 }

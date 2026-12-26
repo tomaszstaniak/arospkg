@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 import zipfile
@@ -223,6 +224,10 @@ class Archives(unittest.TestCase):
         shown = self.run_('show', 'archives/client')
         self.assertIn('signature:    none', shown)
         self.assertIn('release:      not stated', shown)
+        # As apkg prints it, without --root: a name, not a drawer.
+        said = subprocess.run([str(ROOT / "build/apkg"), '--plain', 'show', 'archives/client'], capture_output=True, text=True,
+                              env=dict(os.environ, APKG_TEST_ROOT=str(self.root)))
+        self.assertIn('signature:    none', said.stdout, said.stderr)
         # Updates do not come from here.
         self.assertEqual(json.loads(self.run_('outdated', '--json'))['newer'], 0)
 

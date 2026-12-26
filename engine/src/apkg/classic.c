@@ -106,6 +106,23 @@ static const char *maturity_name(const char *word)
 {
     return !strcmp(word, "testing") ? "Testing" : !strcmp(word, "experimental") ? "Experimental" : "Stable";
 }
+/* What AROS Archives has now of a program installed from it; "" for the
+   others. The signed catalogue never lists such a program. */
+static const char *archive_now(pkg_ctx *c, const char *id, char *out, size_t n)
+{
+    char name[ARCHIVES_ID + 12], day[11];
+    const ak_archive *a;
+    *out = 0;
+    if (!view_from_archives(c, id)) return out;
+    snprintf(name, sizeof name, ARCHIVES_PREFIX "%s", id);
+    if ((a = view_archive(c, name)) != NULL) {
+        ak_archive_date(a, day);
+        snprintf(out, n, "%s: %s%s%s", APKG_ARCHIVES_NAME, *a->version ? a->version : "no version stated",
+                 *day ? ", uploaded " : "", day);
+    } else snprintf(out, n, "not listed: %s", view_archives_on(c) ? APKG_ARCHIVES_NAME " no longer has it"
+                                                                 : APKG_ARCHIVES_NAME " is disabled");
+    return out;
+}
 static void show_rich(pkg_ctx *c, const char *index, const char *id, const pkg_details *d)
 {
     char version[80], text[1200], why[240];
@@ -132,7 +149,8 @@ static void show_rich(pkg_ctx *c, const char *index, const char *id, const pkg_d
         view_signature(c, id, text, sizeof text);
         pr_field("Installed copy's signature", text, -1);
     }
-    if (d->index_missing) pr_field("Catalogue", "missing; run apkg update", PR_YELLOW);
+    if (*archive_now(c, id, text, sizeof text)) pr_field("Catalogue", text, -1);
+    else if (d->index_missing) pr_field("Catalogue", "missing; run apkg update", PR_YELLOW);
     else if (!d->in_index) pr_field("Catalogue", "no longer lists this package", PR_YELLOW);
     if (d->ambiguous) pr_field("Selection", "multiple matching builds; installation refused", PR_RED);
     if (*d->e.category) pr_field("Category", d->e.category, -1);
@@ -212,14 +230,15 @@ static void show_rich(pkg_ctx *c, const char *index, const char *id, const pkg_d
 
 static pkg_status show_package(pkg_ctx *c, const char *index, const char *id, pkg_err *e)
 {
-    pkg_details d; pkg_status st; char a[80], b[80], why[240];
+    pkg_details d; pkg_status st; char a[80], b[80], why[240], now[200];
     st = pkg_details_get(c, index, id, &d, e);
     if (st != PKG_OK) return st;
     if (pr_rich()) { show_rich(c, index, id, &d); return PKG_OK; }
     rev_label(a, sizeof a, d.e.version, d.e.revision);
     printf("%s%s %s%s\n", pr_bold(), d.e.id, a, pr_off());
     if (d.e.summary[0]) printf("  %s\n", d.e.summary);
-    if (d.index_missing) printf("  index:        not downloaded yet; run apkg update\n");
+    if (*archive_now(c, id, now, sizeof now)) printf("  index:        %s\n", now);
+    else if (d.index_missing) printf("  index:        not downloaded yet; run apkg update\n");
     else if (!d.in_index) printf("  index:        no longer lists it\n");
     if (d.ambiguous) printf("  ambiguous:    %d builds match this system, so it cannot be installed\n", d.ambiguous);
     if (d.e.category[0]) printf("  category:     %s\n", d.e.category);
@@ -1365,6 +1384,8 @@ int apkg_classic_wanted(int argc, char **argv)
         char path[AK_PATH];
         return words == 1 || (!ak_path(path, first, PKG_APP_FILE) && ak_exists(path) == 1);
     }
+    /* archives/NAME is an archive where a signed source has the same name. */
+    if (!strncmp(first, ARCHIVES_PREFIX, sizeof ARCHIVES_PREFIX - 1)) first += sizeof ARCHIVES_PREFIX - 1;
     return !strpbrk(first, ":/");
 }
 

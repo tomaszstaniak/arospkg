@@ -270,7 +270,9 @@ class Life(Install):
     def test_the_record_stays_when_the_source_is_turned_off(self):
         self.offer()
         self.install()
+        self.assertIn('AROS Archives: 1.0, uploaded 2026-01-02', self.run_('--plain', 'show', 'viewer'))
         self.run_('sources', 'disable', NAME)
+        self.assertIn('AROS Archives is disabled', self.run_('--plain', 'show', 'viewer'))
         self.run_('verify', 'viewer')
         self.assertIn('not enabled', self.run_('upgrade', 'viewer', code=10))
         self.run_('remove', 'viewer')
