@@ -27,7 +27,8 @@ typedef enum {
     RXC_NONE = 0, RXC_VERSION, RXC_HELP, RXC_LIST, RXC_INFO, RXC_REQUIREMENTS,
     RXC_SHOW, RXC_UPDATE, RXC_INSTALL, RXC_REMOVE, RXC_UPGRADE, RXC_ROLLBACK,
     RXC_JOB, RXC_WAIT, RXC_CANCEL, RXC_QUIT, RXC_LASTERROR, RXC_OUTDATED,
-    RXC_RUN, RXC_VERIFY, RXC_UPGRADEALL
+    RXC_RUN, RXC_VERIFY, RXC_UPGRADEALL,
+    RXC_DOWNLOAD, RXC_EXTRACT, RXC_SOURCES, RXC_SOURCE
 } rx_cmd;
 
 typedef struct {
@@ -35,7 +36,9 @@ typedef struct {
     char   package[RX_PACKAGE_MAX];
     char   field[24];           /* INFO, JOB, WAIT: one field instead of all */
     char   match[128];          /* LIST MATCH */
-    char   to[256];             /* INSTALL TO: the drawer for this installation */
+    char   to[256];             /* INSTALL TO: the drawer for this installation; DOWNLOAD, EXTRACT TO */
+    char   source[64];          /* LIST SOURCE: the rows of one source */
+    int    on, off;             /* SOURCE name ON or OFF */
     int    installed;           /* LIST INSTALLED */
     int    show;                /* OUTDATED SHOW */
     long   job;                 /* JOB, WAIT, CANCEL; 0 = the latest job */

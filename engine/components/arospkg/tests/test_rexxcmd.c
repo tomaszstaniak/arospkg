@@ -139,7 +139,20 @@ int main(void)
     bad("JOB 3x", "BADARGS ID must be a job number");
     bad("CANCEL 1 2", "BADARGS CANCEL: unexpected argument");
 
-    CHECK(!strcmp(rx_help(), "VERSION HELP LIST INFO REQUIREMENTS SHOW UPDATE INSTALL REMOVE UPGRADE ROLLBACK JOB WAIT CANCEL QUIT LASTERROR OUTDATED RUN VERIFY UPGRADEALL"));
+    CHECK(!strcmp(rx_help(), "VERSION HELP LIST INFO REQUIREMENTS SHOW UPDATE INSTALL REMOVE UPGRADE ROLLBACK JOB WAIT CANCEL QUIT LASTERROR OUTDATED RUN VERIFY UPGRADEALL DOWNLOAD EXTRACT SOURCES SOURCE"));
+    /* AROS Archives: the sources and an archive as it is. */
+    {
+        rx_req q; char why[300];
+        CHECK(!rx_parse("LIST SOURCE=\"AROS Archives\" MATCH tree", &q, why, sizeof why) && !strcmp(q.source, "AROS Archives") && !strcmp(q.match, "tree"));
+        CHECK(!rx_parse("DOWNLOAD dirtree TO RAM:", &q, why, sizeof why) && q.cmd == RXC_DOWNLOAD && !strcmp(q.to, "RAM:"));
+        CHECK(!rx_parse("EXTRACT archives/dirtree TO \"Work:My files\"", &q, why, sizeof why) && q.cmd == RXC_EXTRACT && !strcmp(q.to, "Work:My files"));
+        CHECK(rx_parse("DOWNLOAD dirtree", &q, why, sizeof why) == RX_RC_FAIL && strstr(why, "needs TO"));
+        CHECK(!rx_parse("SOURCES", &q, why, sizeof why) && q.cmd == RXC_SOURCES);
+        CHECK(!rx_parse("SOURCE \"AROS Archives\" ON", &q, why, sizeof why) && q.on && !q.off && !strcmp(q.package, "AROS Archives"));
+        CHECK(rx_parse("SOURCE main", &q, why, sizeof why) == RX_RC_FAIL && strstr(why, "ON or OFF"));
+        CHECK(rx_parse("SOURCE main ON OFF", &q, why, sizeof why) == RX_RC_FAIL);
+        CHECK(rx_parse("SOURCE ON", &q, why, sizeof why) == RX_RC_FAIL && strstr(why, "name of a source"));
+    }
 
     /* replies: every field as "name value" lines, or one bare value */
     {

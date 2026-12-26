@@ -1562,6 +1562,85 @@ static void archives_say(pkg_ctx *top, pkg_ctx *c, pkg_update_row *r) {
         snprintf(r->available_version, sizeof r->available_version, "%s", version);
     }
 }
+/* The archives as rows of the one catalogue (PkgManager), and what is installed
+ * from there and no longer listed. `state`: archive (to be installed),
+ * archive-other (the name belongs to an application of another source),
+ * archive-current, archive-update, archive-later (a later upload without an
+ * order), archive-newer, archive-gone, archive-unavailable (another system),
+ * archive-format (only to be downloaded). */
+static void archive_row(ak_buf *b, pkg_ctx *top, const char *id, const ak_archive *a, size_t *shown) {
+    pkg_ctx *c = at(top, id);
+    const char *txt = recorded(c, id, NULL), *state;
+    int ours = txt && from_archives(c, id);
+    char name[ARCHIVES_ID + 16], have[80] = "", version[80] = "", url[400] = "", day[11] = "", why[240] = "";
+    if (a) {
+        if (ours)
+            snprintf(name, sizeof name, "%s", id);
+        else
+            view_archive_name(top, a, name, sizeof name);
+        if (txt && !ours && strncmp(name, ARCHIVES_PREFIX, sizeof ARCHIVES_PREFIX - 1))
+            snprintf(name, sizeof name, ARCHIVES_PREFIX "%s", id);
+        ak_archive_version(a, version);
+        ak_archive_url(a, url, sizeof url);
+        ak_archive_date(a, day);
+    } else
+        snprintf(name, sizeof name, "%s", id);
+    if (ours) {
+        record_text(txt, "version", have, sizeof have);
+        pkg_upd_state s = archive_state(c, txt, a, why, sizeof why);
+        state = s == PKG_UPD_BLOCKED ? "archive-update" : s == PKG_UPD_INCOMPARABLE ? "archive-later"
+              : s == PKG_UPD_NEWER_INSTALLED ? "archive-newer" : s == PKG_UPD_NOT_IN_INDEX ? "archive-gone" : "archive-current";
+    } else
+        state = a->compat != AK_COMPAT_YES ? "archive-unavailable" : txt ? "archive-other"
+              : a->format == AK_ARCHIVE_OTHER ? "archive-format" : "archive";
+    char number[24];
+    snprintf(number, sizeof number, "%llu", a ? (unsigned long long)a->size : 0ull);
+    const char *pairs[][2] = {
+        {"name", name}, {"id", id}, {"state", state}, {"version", version}, {"installed_version", have},
+        {"summary", a ? a->summary : ""}, {"category", a ? a->category : ""}, {"file", a ? a->file : ""},
+        {"format", a ? ak_archive_format_word(a) : ""}, {"target_cpu", a ? a->cpu : ""}, {"target_abi", a ? a->abi : ""},
+        {"uploaded", day}, {"url", url}, {"bytes", number}};
+    ak_buf_add(b, (*shown)++ ? ",{" : "{");
+    for (size_t i = 0; i < sizeof pairs / sizeof *pairs; i++) {
+        ak_buf_add(b, "%s\"%s\":", i ? "," : "", pairs[i][0]);
+        ak_put_text(b, pairs[i][1], strlen(pairs[i][1]));
+    }
+    ak_buf_add(b, "}");
+}
+char *view_archive_rows(pkg_ctx *c, int all) {
+    ak_archives *l = archives(c);
+    ak_buf b = {0};
+    size_t shown = 0, hidden = 0;
+    b.max = 8u << 20;
+    ak_buf_add(&b, "{\"results\":[");
+    for (size_t i = 0, next; i < l->n; i = next) {
+        /* One row per name: the build for this system, if there is one. */
+        const ak_archive *a = &l->v[i];
+        for (next = i + 1; next < l->n && !strcasecmp(l->v[next].id, l->v[i].id); next++)
+            if (l->v[next].compat > a->compat)
+                a = &l->v[next];
+        if (!all && a->compat != AK_COMPAT_YES && !from_archives(at(c, a->id), a->id)) {
+            hidden++;
+            continue;
+        }
+        archive_row(&b, c, a->id, a, &shown);
+    }
+    for (size_t k = 0; k <= V(c)->nothers; k++) {
+        pkg_ctx *o = k ? V(c)->others[k - 1] : c;
+        for (size_t i = 0; i < V(o)->day.nrecords; i++) {
+            char id[256] = "";
+            record_text(V(o)->day.records[i].text, "name", id, sizeof id);
+            if (*id && from_archives(o, id) && !ak_archives_find(l, id))
+                archive_row(&b, c, id, NULL, &shown);
+        }
+    }
+    ak_buf_add(&b, "],\"hidden\":\"%zu\"}", hidden);
+    if (b.bad) {
+        free(b.data);
+        return NULL;
+    }
+    return b.data;
+}
 /* Installs it, or takes the later one when it is installed from there. */
 pkg_status view_archive_install(pkg_ctx *c, const char *id, pkg_err *e) {
     pkg_ctx *top = c;

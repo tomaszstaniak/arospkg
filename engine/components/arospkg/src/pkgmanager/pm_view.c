@@ -361,3 +361,30 @@ int pm_view_legacy_refresh(const char *root, char *why, size_t n)
     apkg_error_free(err);
     return code ? -1 : 0;
 }
+
+char *pm_view_archive_rows(const char *root, int all)
+{
+    char why[200], *rows;
+    int rc = 0;
+    pkg_ctx *c = opened(root, why, sizeof why, &rc);
+    if (!c) return NULL;
+    rows = view_archive_rows(c, all);
+    done_with(c);
+    return rows;
+}
+
+/* On the worker's task: a reading of its own, not the window's. */
+int pm_view_archive_get(const char *root, const char *id, int unpack, const char *drawer, char *how, size_t size, char *why, size_t n)
+{
+    pkg_ctx *c = NULL;
+    pkg_err e;
+    char path[PKG_MAXPATH], sha[65];
+    pkg_status st;
+    memset(&e, 0, sizeof e);
+    st = pkg_open(root, PKG_OPEN_READ, &c, &e);
+    if (st == PKG_OK) st = view_archive_get(c, id, unpack, drawer, path, sizeof path, sha, &e);
+    if (st == PKG_OK) snprintf(how, size, "%s %s. SHA-256 computed here: %s", unpack ? "Unpacked to" : "Downloaded to", path, sha);
+    else snprintf(why, n, "%s%s%s", e.summary, e.detail[0] ? ": " : "", e.detail);
+    if (c) pkg_close(c);
+    return st == PKG_OK ? 0 : -1;
+}

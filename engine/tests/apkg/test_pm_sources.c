@@ -394,8 +394,53 @@ static void test_last_refresh(void)
     assert(!out[0]);
 }
 
+static void test_archives(void)
+{
+    /* What a signed source and AROS Archives offer, in one list. */
+    static const char json[] = "{\"results\":["
+        "{\"name\":\"tool\",\"version\":\"9.0\",\"revision\":\"1\",\"source\":\"main\",\"authority\":\"k\",\"state\":\"other-authority\",\"summary\":\"Signed\",\"category\":\"utility\"},"
+        "{\"name\":\"both\",\"version\":\"2.0\",\"revision\":\"1\",\"source\":\"main\",\"state\":\"upgrade\",\"category\":\"game\"}]}";
+    static const char rows[] = "{\"results\":["
+        "{\"name\":\"archives/both\",\"id\":\"both\",\"state\":\"archive-other\",\"version\":\"3\",\"file\":\"both.zip\",\"format\":\"zip\",\"bytes\":\"5\"},"
+        "{\"name\":\"fresh\",\"id\":\"fresh\",\"state\":\"archive\",\"version\":\"1.5\",\"summary\":\"New \\u00e9\",\"category\":\"game/puzzle\",\"file\":\"fresh.lha\",\"format\":\"lha\",\"uploaded\":\"2026-01-02\",\"url\":\"https://x/f\",\"bytes\":\"2048\"},"
+        "{\"name\":\"tool\",\"id\":\"tool\",\"state\":\"archive-update\",\"version\":\"1.1\",\"file\":\"tool.zip\",\"bytes\":\"7\"},"
+        "{\"name\":\"rar\",\"id\":\"rar\",\"state\":\"archive-format\",\"version\":\"0\",\"file\":\"rar.rar\"}],\"hidden\":\"3\"}";
+    pm_apps a;
+    pm_source s;
+    int i;
+    const pm_app *tool = NULL, *both = NULL, *other = NULL, *fresh = NULL, *rar = NULL;
+    assert(!pm_apps_build(json, "tool\t1.0\tMine\tutility\nboth\t1.0\n", &a) && a.updates == 1);
+    assert(!pm_apps_archives(&a, rows) && a.n == 5);
+    for (i = 0; i < a.n; i++) {
+        const pm_app *v = &a.v[i];
+        if (!strcmp(v->name, "tool")) tool = v;
+        if (!strcmp(v->name, "both")) both = v;
+        if (!strcmp(v->name, "archives/both")) other = v;
+        if (!strcmp(v->name, "fresh")) fresh = v;
+        if (!strcmp(v->name, "rar")) rar = v;
+    }
+    /* Installed from there: its own update, the signed one only named. */
+    assert(tool && tool->archive && tool->action == PM_ACT_UPDATE && !strcmp(tool->source, PM_ARCHIVES_NAME));
+    assert(!strcmp(tool->version, "1.1") && !strcmp(tool->installed_version, "1.0") && !strcmp(tool->also, "main=9.0"));
+    /* Update all counts the signed one alone. */
+    assert(both && !both->archive && both->action == PM_ACT_UPDATE && a.updates == 1 && a.archive_updates == 1);
+    assert(other && !strcmp(pm_app_title(other), "both") && other->action == PM_ACT_NONE && pm_row_does(other) == PM_ROW_NONE && pm_app_can_get(other));
+    assert(fresh && fresh->action == PM_ACT_INSTALL && fresh->archive_bytes == 2048 && !strcmp(fresh->uploaded, "2026-01-02"));
+    assert(pm_app_matches(fresh, "puzzle") && pm_state_text(fresh->state)[0]);
+    assert(rar && rar->action == PM_ACT_NONE && !rar->version[0] && pm_app_can_get(rar));
+    assert(pm_apps_archives(&a, "{}") == -1 && a.n == 5 && !pm_apps_archives(&a, NULL));
+    pm_apps_free(&a);
+    /* With the source off and nothing of it installed there is no row. */
+    assert(!pm_apps_build(NULL, "", &a) && !pm_apps_archives(&a, "{\"results\":[],\"hidden\":\"0\"}") && !a.n);
+    pm_apps_free(&a);
+    assert(!pm_archives_source("{\"archives\":{\"age_seconds\":null,\"enabled\":true,\"endpoint\":\"https://x/\",\"fetched\":null,\"index\":\"none\",\"name\":\"AROS Archives\"}}", &s));
+    assert(s.enabled && !s.has_index && !s.fetched[0] && !s.channel[0] && !strcmp(s.name, PM_ARCHIVES_NAME));
+    assert(pm_archives_source("{}", &s) == -1 && !s.enabled);
+}
+
 int main(void)
 {
+    test_archives();
     test_parse();
     test_time_and_freshness();
     test_check_add();

@@ -5,6 +5,7 @@
  * With no arguments, checks the parts that need no root. */
 #include "../../components/arospkg/src/pkgmanager/pm_view.h"
 #include "apkg_client.h"
+int ak_unpack_author_archive(const char *, const char *, char[160]);
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -50,6 +51,19 @@ int main(int argc, char **argv)
         if (rc == 0 && !text) rc = 20;
         if (text) snprintf(out, sizeof out, "%s", text);
         free(text);
+    }
+    else if (!strcmp(argv[2], "archives")) {
+        char *text = pm_view_archive_rows(argv[1], argc > 3);
+        if (text) puts(text);
+        rc = text ? 0 : 20;
+        free(text);
+        return rc;
+    }
+    else if (!strcmp(argv[2], "get")) {
+        char how[600], why[300] = "";
+        apkg_client_unpacker(ak_unpack_author_archive);     /* as the window does */
+        rc = pm_view_archive_get(argv[1], argv[3], argc > 5, argv[4], how, sizeof how, why, sizeof why) ? 10 : 0;
+        snprintf(out, sizeof out, "%s", rc ? why : how);
     }
     else rc = pm_view_outdated(argv[1], out, sizeof out);
     puts(out);

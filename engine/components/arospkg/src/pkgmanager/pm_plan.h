@@ -25,6 +25,7 @@ typedef struct {
     int  changed;                   /* the plan has files of it to change */
     int  verified;                  /* "Signature: verified" */
     int  unsigned_;                 /* migrated from the classic client */
+    char archive[128], sha256[65];  /* from AROS Archives: the file, its digest computed here */
     int  create, replace, remove, preserve;   /* files and drawers */
     unsigned long long write_bytes, remove_bytes;
     int  system;                    /* placed as a system package */

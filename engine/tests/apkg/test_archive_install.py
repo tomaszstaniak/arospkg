@@ -2,9 +2,14 @@
 # Copyright (c) 2026 Tomasz Staniak
 """Installing an archive of AROS Archives: the whole life of the application."""
 import json
+import subprocess
 import unittest
+from pathlib import Path
 from test_archives import Archives as Base, NAME, packed
 from test_sources import cli
+
+
+VIEW = Path(__file__).resolve().parents[2] / 'build/test_pm_view'
 
 
 def program(cpu=62, body=b''):
@@ -201,6 +206,43 @@ class Life(Install):
         self.assertIn('not turned on', self.run_('upgrade', 'viewer', code=10))
         self.run_('remove', 'viewer')
         self.assertEqual(self.there(), [])
+
+    def rows(self, *args):
+        r = subprocess.run([VIEW, self.root, 'archives', *args], capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return {x['name']: x for x in json.loads(r.stdout)['results']}
+
+    def test_the_rows_of_the_window(self):
+        self.assertEqual(self.rows(), {})
+        self.offer()
+        self.offer(name='tool', data=drawer('Tool'), version='9.0')
+        self.share.add('utility', 'packed.x86_64-aros-v11.rar', '1', b'x')
+        self.share.add('utility', 'lone.i386-aros.zip', '1', b'x')
+        self.on()
+        rows = self.rows()
+        self.assertEqual({k: v['state'] for k, v in rows.items() if k in ('viewer', 'archives/tool', 'packed', 'lone')},
+                         {'viewer': 'archive', 'archives/tool': 'archive', 'packed': 'archive-format'})
+        self.assertEqual(self.rows('all')['lone']['state'], 'archive-unavailable')
+        self.run_('install', 'tool')
+        self.assertEqual(self.rows()['archives/tool']['state'], 'archive-other')
+        self.install()
+        self.assertEqual(self.rows()['viewer']['state'], 'archive-current')
+        self.offer('1.1', b'2', '20260202-03.04')
+        self.assertEqual(self.rows()['viewer']['state'], 'archive-update')
+        self.assertEqual(self.rows()['viewer']['installed_version'], '1.0')
+        self.run_('sources', 'disable', NAME)
+        self.assertEqual({k: v['state'] for k, v in self.rows().items()}, {'viewer': 'archive-gone'})
+
+    def test_the_window_downloads_and_unpacks(self):
+        self.offer()
+        to = self.d / 'to'; to.mkdir()
+        get = lambda *a: subprocess.run([VIEW, self.root, 'get', *a], capture_output=True, text=True, timeout=60)
+        r = get('viewer', to)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertRegex(r.stdout, r'Downloaded to .*viewer\.x86_64-aros-v11\.zip\. SHA-256 computed here: [0-9a-f]{64}')
+        self.assertEqual(get('viewer', to, 'unpack').returncode, 0)
+        self.assertTrue((to / 'viewer/Viewer/Viewer').is_file())
+        self.assertEqual(get('nothing', to).returncode, 10)
 
     def test_json_needs_the_decision_too(self):
         self.offer()

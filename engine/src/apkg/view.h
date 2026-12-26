@@ -80,6 +80,8 @@ int view_archive_known(pkg_ctx *, const char *id);
 void view_archive_name(pkg_ctx *, const ak_archive *, char *out, size_t);
 /* 1: `id` is installed from there. Installing takes the later one then. */
 int view_from_archives(pkg_ctx *, const char *id);
+/* {"results":[...],"hidden":N}, malloc'd: see archive_row in view.c. */
+char *view_archive_rows(pkg_ctx *, int all);
 pkg_status view_archive_install(pkg_ctx *, const char *id, pkg_err *);
 /* Downloads it to a drawer ("" is the current one), or unpacks it there into
  * a new drawer of its name. path: what is there now. */

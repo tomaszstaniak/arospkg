@@ -117,6 +117,10 @@ typedef struct {
     /* From the last refresh's record (pm_news.h): PM_LAST_* or 0, its place
        in "Last refresh", and 1 for an application back after a removal. */
     int  last_kind, last_rank, last_back;
+    /* An archive of AROS Archives, or what is installed from one: never
+       signed. The upload's file, day, format and address. */
+    int  archive;
+    char file[128], uploaded[11], format[8], url[260];
 } pm_app;
 enum { PM_LAST_NEW = 1, PM_LAST_BUILD, PM_LAST_UPDATED, PM_LAST_ADDED };
 
@@ -125,6 +129,7 @@ typedef struct {
     pm_app *v;                      /* malloc'd; pm_apps_free */
     int     updates;                /* rows with PM_ACT_UPDATE */
     int     restarts;               /* rows with PM_ACT_RESTART */
+    int     archive_updates;        /* rows of AROS Archives with PM_ACT_UPDATE: not among updates */
 } pm_apps;
 
 /* One row per name from the search answer (JSON, apkg_client_source_search
@@ -152,6 +157,17 @@ const char *pm_places_path(const pm_places *, int place, const char *main);
    keeps its row there, unless only the one in the place has an update.
    0, or -1 as there; the rows are then as they were. */
 int  pm_apps_place(pm_apps *, int place, const char *search_json, const char *installed_lines);
+/* The archives of AROS Archives (view_archive_rows) beside the rows there
+   are: a row of its own for each offered one, and what is installed from
+   there is said on the row it has. Call it last: it orders the rows. 0, or
+   -1 as above; the rows are then as they were. */
+#define PM_ARCHIVES_NAME "AROS Archives"
+int  pm_apps_archives(pm_apps *, const char *json);
+/* An archive can only be downloaded or unpacked, not installed. */
+int  pm_app_can_get(const pm_app *);
+/* The built-in source, from the "archives" object of
+   apkg_client_source_list_format(json 1), with an empty channel. */
+int  pm_archives_source(const char *json, pm_source *out);
 /* A place that is not there: its applications get the state "away", so that
    none is offered as if it were not installed. */
 int  pm_apps_away(pm_apps *, int place, const char *names);

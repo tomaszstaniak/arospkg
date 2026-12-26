@@ -13,7 +13,7 @@
 #include <string.h>
 
 /* One argument of a template: name and kind, as ReadArgs spells them. */
-typedef enum { A_POS_PKG, A_POS_ID, A_KEY_FIELD, A_KEY_MATCH, A_KEY_TO, A_SWITCH_INSTALLED, A_SWITCH_SHOW } argkind;
+typedef enum { A_POS_PKG, A_POS_ID, A_KEY_FIELD, A_KEY_MATCH, A_KEY_TO, A_KEY_SOURCE, A_SWITCH_INSTALLED, A_SWITCH_SHOW, A_SWITCH_ON, A_SWITCH_OFF } argkind;
 
 typedef struct {
     rx_cmd      cmd;
@@ -26,7 +26,7 @@ typedef struct {
 static const cmddef cmds[] = {
     { RXC_VERSION,      "VERSION",      0, { 0 }, 0 },
     { RXC_HELP,         "HELP",         0, { 0 }, 0 },
-    { RXC_LIST,         "LIST",         2, { A_SWITCH_INSTALLED, A_KEY_MATCH }, 0 },
+    { RXC_LIST,         "LIST",         3, { A_SWITCH_INSTALLED, A_KEY_MATCH, A_KEY_SOURCE }, 0 },
     { RXC_INFO,         "INFO",         2, { A_POS_PKG, A_KEY_FIELD }, 1 },
     { RXC_REQUIREMENTS, "REQUIREMENTS", 1, { A_POS_PKG }, 1 },
     { RXC_SHOW,         "SHOW",         1, { A_POS_PKG }, 1 },
@@ -48,6 +48,10 @@ static const cmddef cmds[] = {
     { RXC_RUN,          "RUN",          1, { A_POS_PKG }, 1 },
     { RXC_VERIFY,       "VERIFY",       1, { A_POS_PKG }, 1 },
     { RXC_UPGRADEALL,   "UPGRADEALL",   0, { 0 }, 0 },
+    { RXC_DOWNLOAD,     "DOWNLOAD",     2, { A_POS_PKG, A_KEY_TO }, 1 },
+    { RXC_EXTRACT,      "EXTRACT",      2, { A_POS_PKG, A_KEY_TO }, 1 },
+    { RXC_SOURCES,      "SOURCES",      0, { 0 }, 0 },
+    { RXC_SOURCE,       "SOURCE",       3, { A_POS_PKG, A_SWITCH_ON, A_SWITCH_OFF }, 1 },
 };
 #define NCMDS (int)(sizeof cmds / sizeof cmds[0])
 
@@ -61,6 +65,9 @@ static const char *argname(argkind k)
     case A_KEY_TO: return "TO";
     case A_SWITCH_INSTALLED: return "INSTALLED";
     case A_SWITCH_SHOW: return "SHOW";
+    case A_KEY_SOURCE: return "SOURCE";
+    case A_SWITCH_ON: return "ON";
+    case A_SWITCH_OFF: return "OFF";
     }
     return "?";
 }
@@ -187,7 +194,8 @@ static int set_arg(rx_req *r, argkind k, const char *v, char *err, size_t errn)
         if (*end || id <= 0) { snprintf(err, errn, "BADARGS ID must be a job number"); return -1; }
         r->job = id; return 0;
     }
-    case A_SWITCH_INSTALLED: case A_SWITCH_SHOW: return 0;
+    case A_KEY_SOURCE: return put(r->source, sizeof r->source, "SOURCE", v, err, errn);
+    case A_SWITCH_INSTALLED: case A_SWITCH_SHOW: case A_SWITCH_ON: case A_SWITCH_OFF: return 0;
     }
     return -1;
 }
@@ -227,9 +235,9 @@ int rx_parse(const char *line, rx_req *r, char *err, size_t errn)
         if (slot >= 0) {
             argkind a = d->args[slot];
             if (given[slot]) { snprintf(err, errn, "BADARGS %s given twice", argname(a)); return RX_RC_FAIL; }
-            if (a == A_SWITCH_INSTALLED || a == A_SWITCH_SHOW) {
+            if (a == A_SWITCH_INSTALLED || a == A_SWITCH_SHOW || a == A_SWITCH_ON || a == A_SWITCH_OFF) {
                 if (t[i].key[0]) { snprintf(err, errn, "BADARGS %s takes no value", argname(a)); return RX_RC_FAIL; }
-                if (a == A_SWITCH_SHOW) r->show = 1; else r->installed = 1;
+                *(a == A_SWITCH_SHOW ? &r->show : a == A_SWITCH_ON ? &r->on : a == A_SWITCH_OFF ? &r->off : &r->installed) = 1;
                 given[slot] = 1; continue;
             }
             if (t[i].key[0]) {
@@ -260,9 +268,17 @@ int rx_parse(const char *line, rx_req *r, char *err, size_t errn)
     }
     for (j = 0; j < d->nargs; j++)
         if (d->required && d->args[j] == A_POS_PKG && !given[j]) {
-            snprintf(err, errn, "BADARGS %s needs PACKAGE", d->name);
+            snprintf(err, errn, "BADARGS %s needs %s", d->name, d->cmd == RXC_SOURCE ? "the name of a source" : "PACKAGE");
             return RX_RC_FAIL;
         }
+    if ((d->cmd == RXC_DOWNLOAD || d->cmd == RXC_EXTRACT) && !r->to[0]) {
+        snprintf(err, errn, "BADARGS %s needs TO and a drawer", d->name);
+        return RX_RC_FAIL;
+    }
+    if (d->cmd == RXC_SOURCE && r->on == r->off) {
+        snprintf(err, errn, "BADARGS SOURCE needs ON or OFF");
+        return RX_RC_FAIL;
+    }
     return RX_RC_OK;
 }
 

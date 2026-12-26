@@ -32,7 +32,10 @@ typedef enum { JOB_NONE, JOB_INSTALL, JOB_REMOVE, JOB_UPDATE,
                JOB_TAKEOVER,
                /* Similar projects from a project index (pm_similar.c): the
                   engine's request, no root */
-               JOB_SIMILAR } job_kind;
+               JOB_SIMILAR,
+               /* An archive of AROS Archives, downloaded or unpacked into a
+                  drawer the user names: no root changes */
+               JOB_ARCHIVE_DOWNLOAD, JOB_ARCHIVE_EXTRACT } job_kind;
 #ifdef APKG_FUSION
 /* ARexx mutations still use the window's common-plan approval flow. */
 static inline job_kind job_for_common_rexx(rx_cmd command) {
@@ -95,6 +98,7 @@ typedef struct {
        "Places"); common_place: root may have to be made one first. */
     char            common_main[PKG_MAXPATH];
     int             common_place;
+    int             common_archive; /* JOB_COMMON_SOURCE_INSTALL: id is one of AROS Archives */
 #endif
     char            index[PKG_MAXPATH];
     char            index_url[512];

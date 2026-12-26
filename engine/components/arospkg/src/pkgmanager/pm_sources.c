@@ -212,6 +212,8 @@ pm_action pm_action_for(const char *state, int installed)
     if (!strcmp(state, "system")) return installed ? PM_ACT_INSTALLED : PM_ACT_NONE;
     if (!strcmp(state, "install")) return installed ? PM_ACT_INSTALLED : PM_ACT_INSTALL;
     if (!strcmp(state, "upgrade")) return PM_ACT_UPDATE;
+    if (!strcmp(state, "archive")) return PM_ACT_INSTALL;
+    if (!strcmp(state, "archive-update") || !strcmp(state, "archive-later")) return PM_ACT_UPDATE;
     if (!strcmp(state, "current") || !strcmp(state, "older")) return PM_ACT_INSTALLED;
     return installed ? PM_ACT_INSTALLED : PM_ACT_NONE;
 }
@@ -280,6 +282,20 @@ const char *pm_state_text(const char *state)
     if (!strcmp(state, "system"))
         return "System package. To update it, boot from a newer AROS ISO "
                "and run S:apkg-update-system.";
+    if (!strcmp(state, "archive")) return "Not signed: nothing confirms who made the archive.";
+    if (!strcmp(state, "archive-current")) return "Up to date with AROS Archives. It is not signed.";
+    if (!strcmp(state, "archive-update"))
+        return "A newer version is in AROS Archives. It is not signed, so Update all leaves it out.";
+    if (!strcmp(state, "archive-later"))
+        return "AROS Archives has a later upload. Its version cannot be compared with the installed one.";
+    if (!strcmp(state, "archive-newer")) return "The installed version is newer than the one in AROS Archives.";
+    if (!strcmp(state, "archive-gone"))
+        return "Installed from AROS Archives, which does not list it now or is turned off.";
+    if (!strcmp(state, "archive-other"))
+        return "An application of this name from another source is installed. To change to this one, remove that one first.";
+    if (!strcmp(state, "archive-format"))
+        return "PkgManager installs ZIP and LHA archives. This one can be downloaded.";
+    if (!strcmp(state, "archive-unavailable")) return "The archive is for another system, or does not say for which.";
     if (!strcmp(state, "away")) return "Installed on a volume that is not available now.";
     if (!strcmp(state, "unavailable")) return "No source offers a build for this system.";
     return "";
@@ -461,6 +477,108 @@ int pm_apps_build(const char *json, const char *installed, pm_apps *out)
     }
     pm_apps_sort(out);
     return 0;
+}
+
+static void counts(pm_apps *out)
+{
+    int i;
+    out->updates = out->restarts = out->archive_updates = 0;
+    for (i = 0; i < out->n; i++) {
+        if (out->v[i].action == PM_ACT_UPDATE) { if (out->v[i].archive) out->archive_updates++; else out->updates++; }
+        if (out->v[i].action == PM_ACT_RESTART) out->restarts++;
+    }
+}
+
+int pm_apps_archives(pm_apps *out, const char *json)
+{
+    js_tok *t = NULL;
+    int nt, results, i, was = out->n;
+    pm_app *more;
+    if (!json || !json[0]) return 0;
+    nt = js_parse_alloc(json, strlen(json), &t, 200000);
+    if (nt <= 0 || t[0].type != JS_OBJ || (results = js_member(json, t, nt, 0, "results")) < 0 || t[results].type != JS_ARR) {
+        free(t);
+        return -1;
+    }
+    if (!t[results].size) { free(t); return 0; }
+    more = realloc(out->v, (size_t)(was + t[results].size) * sizeof *more);
+    if (!more) { free(t); return -1; }
+    out->v = more;
+    /* The elements follow each other: js_elem would count from the first
+       again for every one of two thousand. */
+    int e = js_elem(t, nt, results, 0);
+    for (i = 0; i < t[results].size && e > 0 && e < nt; i++) {
+        char id[256], name[256], state[24], number[24], version[96];
+        int end = t[e].end, at = -1, k;
+        pm_app *a;
+        jcopy(json, t, nt, e, "id", id, sizeof id);
+        jcopy(json, t, nt, e, "name", name, sizeof name);
+        jcopy(json, t, nt, e, "state", state, sizeof state);
+        jcopy(json, t, nt, e, "version", version, sizeof version);
+        for (k = 0; k < was; k++) if (!strcmp(out->v[k].name, name)) { at = k; break; }
+        if (at >= 0 || !id[0]) {
+            /* Installed from there. What a signed source offers under the
+               name is another application's: said, never taken. */
+            if (at < 0) goto next;
+            a = &out->v[at];
+            if (a->source[0] && a->version[0]) {
+                size_t used = strlen(a->also);
+                if (used + strlen(a->source) + strlen(a->version) + 3 < sizeof a->also)
+                    snprintf(a->also + used, sizeof a->also - used, "%s%s=%s", used ? "," : "", a->source, a->version);
+            }
+            a->authority[0] = a->requires[0] = 0;
+            a->requires_long = 0;
+            a->archive_bytes = 0;
+            a->revision = 0;
+        } else {
+            a = &out->v[out->n++];
+            memset(a, 0, sizeof *a);
+            snprintf(a->name, sizeof a->name, "%s", name);
+            if (strcmp(name, id)) snprintf(a->title, sizeof a->title, "%s", id);
+        }
+        a->archive = 1;
+        snprintf(a->source, sizeof a->source, "%s", PM_ARCHIVES_NAME);
+        if (strcmp(a->state, "away")) snprintf(a->state, sizeof a->state, "%s", state);
+        if (version[0]) snprintf(a->version, sizeof a->version, "%s", strcmp(version, "0") || a->installed ? version : "");
+        else if (a->installed) snprintf(a->version, sizeof a->version, "%s", a->installed_version);
+        if (!a->summary[0]) jcopy(json, t, nt, e, "summary", a->summary, sizeof a->summary);
+        if (!a->category[0]) jcopy(json, t, nt, e, "category", a->category, sizeof a->category);
+        jcopy(json, t, nt, e, "file", a->file, sizeof a->file);
+        jcopy(json, t, nt, e, "uploaded", a->uploaded, sizeof a->uploaded);
+        jcopy(json, t, nt, e, "format", a->format, sizeof a->format);
+        jcopy(json, t, nt, e, "url", a->url, sizeof a->url);
+        jcopy(json, t, nt, e, "bytes", number, sizeof number);
+        a->archive_bytes = strtoull(number, NULL, 10);
+        a->action = pm_action_for(a->state, a->installed);
+    next:
+        for (e++; e < nt && t[e].start < end; e++) ;
+    }
+    free(t);
+    counts(out);
+    pm_apps_sort(out);
+    return 0;
+}
+
+int pm_app_can_get(const pm_app *a) { return a->archive && a->file[0]; }
+
+int pm_archives_source(const char *json, pm_source *out)
+{
+    js_tok *t = NULL;
+    int nt, o;
+    char word[24];
+    memset(out, 0, sizeof *out);
+    nt = json ? js_parse_alloc(json, strlen(json), &t, PKG_JSON_MAXTOK) : 0;
+    if (nt <= 0 || t[0].type != JS_OBJ || (o = js_member(json, t, nt, 0, "archives")) < 0) { free(t); return -1; }
+    jcopy(json, t, nt, o, "name", out->name, sizeof out->name);
+    jcopy(json, t, nt, o, "endpoint", out->endpoint, sizeof out->endpoint);
+    jcopy(json, t, nt, o, "fetched", out->fetched, sizeof out->fetched);
+    if (!strcmp(out->fetched, "null")) out->fetched[0] = 0;
+    jcopy(json, t, nt, o, "index", word, sizeof word);
+    out->has_index = !strcmp(word, "kept");
+    o = js_member(json, t, nt, o, "enabled");
+    out->enabled = o >= 0 && json[t[o].start] == 't';
+    free(t);
+    return out->name[0] ? 0 : -1;
 }
 
 void pm_apps_free(pm_apps *a)

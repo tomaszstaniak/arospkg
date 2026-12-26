@@ -110,6 +110,17 @@ int pm_plan_parse(const char *text, pm_plan *out)
         if (sel && starts(s, len, "Signature: ")) {
             sel->verified = starts(s, len, "Signature: verified");
             sel->unsigned_ = starts(s, len, "Signature: none");
+            {
+                /* "none (FILE of AROS Archives, SHA-256 X computed here)" */
+                static const char mid[] = " of AROS Archives, SHA-256 ";
+                const char *q;
+                for (q = s + 17; sel->unsigned_ && q + sizeof mid + 64 < s + len; q++)
+                    if (!memcmp(q, mid, sizeof mid - 1)) {
+                        copy_field(sel->archive, sizeof sel->archive, s + 17, (size_t)(q - s - 17));
+                        copy_field(sel->sha256, sizeof sel->sha256, q + sizeof mid - 1, 64);
+                        break;
+                    }
+            }
             continue;
         }
         if (starts(s, len, "Package folder: ")) {
@@ -400,8 +411,12 @@ size_t pm_plan_format(const pm_plan *p, const pm_plan_ctx *c, char *out, size_t 
             }
             put(&b, "\n");
         }
+        for (i = 0; i < p->n; i++)
+            if (p->v[i].selected && p->v[i].changed && p->v[i].archive[0])
+                put(&b, "\33bFrom:\33n AROS Archives, %s\n\33bSignature:\33n none. Nothing confirms who made it.\n"
+                        "\33bSHA-256:\33n %s, computed here from the download.\n", p->v[i].archive, p->v[i].sha256);
         if (publishers[0]) put(&b, "\33bPublisher:\33n %s\n", publishers);
-        put(&b, "\33bSignatures:\33n %s\n", unverified ? "NOT all verified (see Technical details)"
+        if (!(only && only->archive[0])) put(&b, "\33bSignatures:\33n %s\n", unverified ? "NOT all verified (see Technical details)"
                                         : unsigned_ ? "some packages are unsigned (imported from arospkg 0.8)"
                                                     : "verified for every package");
         if (!only) {
