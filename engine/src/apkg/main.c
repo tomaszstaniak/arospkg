@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 John Knipper */
+#define _POSIX_C_SOURCE 200809L
 #include "apkg_release.h"
 #ifdef APKG_RELEASE_UPDATE
 #include "selfupdate.h"
