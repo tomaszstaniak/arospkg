@@ -809,8 +809,8 @@ apkg_status ak_import_tick(ak_import_progress *p, uint64_t added) {
     event.total.state = p->unknown_total ? APKG_UNKNOWN : APKG_KNOWN;
     event.total.value = p->unknown_total ? 0 : p->total;
     event.cancellable = 1;
-    event.subject.data = p->subject;
-    event.subject.size = strlen(p->subject);
+    event.subject.data = p->subject ? p->subject : "";
+    event.subject.size = strlen(event.subject.data);
     if (p->message) {
         event.message.data = p->message;
         event.message.size = strlen(p->message);

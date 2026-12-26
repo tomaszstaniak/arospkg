@@ -517,12 +517,23 @@ done:
     return APKG_UNSUPPORTED;
 #endif
 }
+/* The address is the subject of the events only while it is being read: it is
+ * the caller's text, and the progress may outlive it. */
+static apkg_status http_get_named(const char *url, uint64_t maximum, int output,
+                                  unsigned char **bytes, size_t *size,
+                                  ak_import_progress *progress, int typed) {
+    const char *subject = progress ? progress->subject : NULL;
+    apkg_status code = http_get(url, maximum, output, bytes, size, progress, typed);
+    if (progress)
+        progress->subject = subject;
+    return code;
+}
 apkg_status ak_http_get(const char *url, uint64_t maximum, int output,
                         unsigned char **bytes, size_t *size,
                         ak_import_progress *progress) {
-    return http_get(url, maximum, output, bytes, size, progress, 0);
+    return http_get_named(url, maximum, output, bytes, size, progress, 0);
 }
 apkg_status ak_http_get_open(const char *url, uint64_t maximum, int output,
                              ak_import_progress *progress) {
-    return http_get(url, maximum, output, NULL, NULL, progress, 1);
+    return http_get_named(url, maximum, output, NULL, NULL, progress, 1);
 }
