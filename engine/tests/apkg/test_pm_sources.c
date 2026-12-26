@@ -274,7 +274,7 @@ static void test_maturity(void)
     pm_apps a;
     assert(pm_apps_build("{\"results\":["
         "{\"name\":\"calm\",\"version\":\"1\",\"source\":\"m\",\"state\":\"current\",\"maturity\":\"stable\","
-        "\"preview\":\"2\",\"preview_maturity\":\"testing\"},"
+        "\"preview\":{\"maturity\":\"testing\",\"version\":\"2\"}},"
         "{\"name\":\"owb\",\"version\":\"13\",\"source\":\"m\",\"state\":\"install\",\"maturity\":\"experimental\"}]}",
         "calm\t1\t\t\nold\t1\t\t\n", &a) == 0 && a.n == 3);
     assert(!strcmp(pm_maturity_word(a.v[0].maturity), "Stable") && !strcmp(a.v[0].preview, "2"));

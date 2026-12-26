@@ -365,6 +365,16 @@ static void row_images_free(void)
     row_mark = NULL; row_markobj = NULL; row_img = NULL; row_imgobj = NULL; row_n = 0;
 }
 
+/* The window's width the first time: what the columns with a source and a
+   release need, on a screen that has it. */
+static int first_width(void)
+{
+    struct Screen *scr = LockPubScreen(NULL);
+    int w = 760;
+    if (scr) { if (scr->Width >= 1000) w = 920; UnlockPubScreen(NULL, scr); }
+    return w;
+}
+
 static int passes_filters(const pm_app *a, const char *term);
 
 /* What the columns take, from the rows the list will show: the summary has
@@ -1495,6 +1505,7 @@ static void show_detail(void)
         snprintf(ver, sizeof ver, "%s, %s available from a newer AROS ISO", a->installed_version, a->version);
     else snprintf(ver, sizeof ver, "%s", a->installed && a->installed_version[0] ? a->installed_version : a->version);
     /* The source is said where the list has a column for it. */
+    if (pm_maturity_level(a->maturity)) snprintf(ver + strlen(ver), sizeof ver - strlen(ver), " (%s)", pm_maturity_word(a->maturity));
     snprintf(head, sizeof head, "%s \267 %s%s%s%s%s%s", ver, a->installed ? "installed" : "not installed",
              size[0] ? *unpacked ? " \267 " : " \267 download " : "", size, unpacked, row_sources && a->source[0] ? " \267 from " : "", row_sources ? a->source : "");
     if (a->installed && a->place) {
@@ -4348,7 +4359,7 @@ static int real_main(int argc, char **argv)
             MUIA_Window_ID,    MAKE_ID('P','K','G','M'),
             MUIA_Window_Menustrip, (IPTR)menus,
             MUIA_Window_LeftEdge, 100, MUIA_Window_TopEdge, 40,
-            MUIA_Window_Width, 760,   MUIA_Window_Height, 560,
+            MUIA_Window_Width, first_width(), MUIA_Window_Height, 560,
             WindowContents, (VGroup,
                 Child, (pg_main = PageGroup,
                     /* The list and the selected application under it. */

@@ -75,6 +75,7 @@ class Maturity(unittest.TestCase):
         self.start()
         row = self.rows('search')['owb']
         self.assertEqual((row['version'], row['maturity']), ('12.0', 'stable'))
+        self.assertIn('[Experimental: 13.0]', self.run_('--plain', 'search', '--maturity', 'experimental'))
         self.assertIn('also offered: 13.0, Experimental', self.run_('--plain', 'show', 'owb'))
         self.run_('install', 'owb')
         self.assertEqual(self.program(), b'12.0')

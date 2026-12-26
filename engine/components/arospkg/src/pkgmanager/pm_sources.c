@@ -415,8 +415,10 @@ int pm_apps_build(const char *json, const char *installed, pm_apps *out)
         jcopy(json, t, nt, e, "category", a->category, sizeof a->category);
         jcopy(json, t, nt, e, "target", a->target, sizeof a->target);
         jcopy(json, t, nt, e, "maturity", a->maturity, sizeof a->maturity);
-        jcopy(json, t, nt, e, "preview", a->preview, sizeof a->preview);
-        jcopy(json, t, nt, e, "preview_maturity", a->preview_maturity, sizeof a->preview_maturity);
+        if ((also = js_member(json, t, nt, e, "preview")) >= 0 && t[also].type == JS_OBJ) {
+            jcopy(json, t, nt, also, "version", a->preview, sizeof a->preview);
+            jcopy(json, t, nt, also, "maturity", a->preview_maturity, sizeof a->preview_maturity);
+        }
         jcopy(json, t, nt, e, "archive_bytes", rev, sizeof rev);
         a->archive_bytes = strtoull(rev, NULL, 10);
         also = js_member(json, t, nt, e, "requires_system");

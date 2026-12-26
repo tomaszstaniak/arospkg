@@ -359,6 +359,8 @@ static void search_table(const pkg_entries *es, int hidden)
         if (archive) snprintf(note + strlen(note), sizeof note - strlen(note), ", %s", APKG_ARCHIVES_NAME);
         else if (*p->maturity && strcmp(p->maturity, "stable"))
             snprintf(note + strlen(note), sizeof note - strlen(note), ", %s", maturity_name(p->maturity));
+        if (*p->preview)
+            snprintf(note + strlen(note), sizeof note - strlen(note), ", %s: %.40s", maturity_name(p->preview_maturity), p->preview);
         if (*p->version) rev_label(version, sizeof version, p->version, p->revision);
         else strcpy(version, "-");
         pr_search_row(p->id, version, archive && !p->installed ? "available" : p->installed ? "installed" : "not installed", p->summary, note);

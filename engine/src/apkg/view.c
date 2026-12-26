@@ -565,7 +565,8 @@ void view_only_maturity(const char *word) { only_maturity = word; }
 void view_keep_maturity(pkg_entries *es) {
     int n = 0;
     for (int i = 0; only_maturity && i < es->n; i++)
-        if (!strcmp(es->v[i].maturity, strcmp(only_maturity, "unknown") ? only_maturity : ""))
+        if (!strcmp(es->v[i].maturity, strcmp(only_maturity, "unknown") ? only_maturity : "")
+            || !strcmp(es->v[i].preview_maturity, only_maturity))
             es->v[n++] = es->v[i];
     if (only_maturity)
         es->n = n;
@@ -573,8 +574,12 @@ void view_keep_maturity(pkg_entries *es) {
 static pkg_status search_all(pkg_ctx *c, const char *index_path, const char *term, pkg_entries *out, int *hidden, pkg_err *e);
 pkg_status view_search(pkg_ctx *c, const char *index_path, const char *term, pkg_entries *out, int *hidden, pkg_err *e) {
     pkg_status st = search_all(c, index_path, term, out, hidden, e);
-    if (st == PKG_OK)
+    if (st == PKG_OK) {
         view_keep_maturity(out);
+        /* What is for other systems was not looked at for its level. */
+        if (only_maturity && hidden)
+            *hidden = 0;
+    }
     return st;
 }
 static pkg_status search_all(pkg_ctx *c, const char *index_path, const char *term, pkg_entries *out, int *hidden, pkg_err *e) {
@@ -787,10 +792,13 @@ pkg_status pkg_search(pkg_ctx *c, const char *index_path, const char *term,
         const char *tag = p->ours ? ""
             : (*pkg_arch() && p->arch[0] && strcmp(p->arch, pkg_arch())) ? "[other CPU] "
             : !pkg_abi_known(p->abi) ? "[unknown ABI] " : "[other ABI] ";
+        char also[90] = "";
+        if (*p->preview)
+            snprintf(also, sizeof also, "[%s: %s] ", *p->preview_maturity == 't' ? "Testing" : "Experimental", p->preview);
         const char *far = !strcmp(p->maturity, "testing") ? "[Testing] " : !strcmp(p->maturity, "experimental") ? "[Experimental] " : "";
-        olen += (size_t)sprintf(buf + olen, "%-20s %-10s %-9s %s%s%s%s\n",
+        olen += (size_t)sprintf(buf + olen, "%-20s %-10s %-9s %s%s%s%s%s\n",
                                 p->id, *p->version ? p->version : "-", *p->arch ? p->arch : "-",
-                                strcmp(p->kind, VIEW_ARCHIVE) ? "" : "[" APKG_ARCHIVES_NAME "] ", far, tag, p->summary);
+                                strcmp(p->kind, VIEW_ARCHIVE) ? "" : "[" APKG_ARCHIVES_NAME "] ", far, also, tag, p->summary);
     }
     if (!es.n) olen += (size_t)sprintf(buf + olen, "nothing matches\n");
     if (hidden)
