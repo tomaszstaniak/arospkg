@@ -177,6 +177,8 @@ const char *ak_http_why(void);
  * ago, with nothing downloaded since, is not asked for again. */
 apkg_status ak_channel_open_http(apkg_ctx *, apkg_text endpoint, const apkg_id *, uint64_t floor,
                                  const apkg_observer *, apkg_channel **, apkg_error **);
+apkg_status ak_channel_still(const char *endpoint, const char *digest, const apkg_observer *,
+                             int *same, apkg_error **);
 /* How many transfers this process began. */
 unsigned ak_http_transfers(void);
 /* One snapshot document (channel.json or its signature) of an HTTP channel.

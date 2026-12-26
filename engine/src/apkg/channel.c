@@ -826,6 +826,37 @@ apkg_status ak_channel_source(const apkg_channel *channel,
     *remote = channel->remote;
     return APKG_OK;
 }
+/* *same is 1 when the channel at endpoint now names this snapshot (64 hex
+ * digits). Whoever holds that snapshot, read and verified, has what
+ * ak_channel_open_http would read again. A failure is reported as that call
+ * reports it. */
+apkg_status ak_channel_still(const char *endpoint, const char *digest,
+                             const apkg_observer *observer, int *same,
+                             apkg_error **error) {
+    unsigned char *reference = NULL, hash[32];
+    size_t size = 0;
+    ak_import_progress progress = {0};
+    *same = 0;
+    progress.observer = observer;
+    progress.unknown_total = 1;
+    progress.total = 130;
+    if (observer && pkg_fs_random(progress.operation_id.bytes, 16))
+        return APKG_IO;
+    apkg_status code = current_get(endpoint, &reference, &size, &progress);
+    if (!code && (size != 65 || reference[64] != '\n'))
+        code = APKG_INVALID;
+    if (!code) {
+        reference[64] = 0;
+        if (ak_hex((char *)reference, hash, 32))
+            code = APKG_INVALID;
+        else
+            *same = !strcmp((char *)reference, digest);
+    }
+    free(reference);
+    if (code && error && !*error)
+        ak_fail(error, code, "HTTP channel refused", endpoint);
+    return code;
+}
 /* A caller of the library that opens a channel asks what it has now. */
 apkg_status apkg_channel_open_http(apkg_ctx *ctx, apkg_text endpoint,
                                    const apkg_id *identity, uint64_t floor,

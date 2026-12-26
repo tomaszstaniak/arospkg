@@ -6,6 +6,7 @@ drawer is not named, a plain change needs no digest, and exit codes are
 import hashlib
 import json
 import os
+import re
 import unittest
 from unittest.mock import patch
 import test_takeover
@@ -164,6 +165,30 @@ class Classic(test_takeover.Takeover):
         self.assertIn('main: nothing new', again)
         self.assertEqual(tail(again), tail(first))
         self.assertEqual(news(), [])
+        self.assertIn('fresh', self.run_('search', 'fresh'))
+
+    def test_an_unchanged_catalogue_is_checked_but_not_written_again(self):
+        with test_takeover.serve(self.repo) as (url, _):
+            self.ok(cli('source-add', self.root, 'main', f'{url}/{TARGET_V11}', CHANNEL, '--yes'))
+            self.run_('update')
+            index, = [p for p in self.d.rglob('*.idx') if p.parent.name == 'sources']
+            facts = index.with_suffix('.at')
+            os.utime(index, (1000, 1000))
+            facts.write_text(re.sub(r'fetched=\d+', 'fetched=1', facts.read_text()))
+            self.assertIn('main: nothing new', self.run_('update'))
+            self.assertEqual(index.stat().st_mtime, 1000)
+            self.assertGreater(int(facts.read_text().split('\n')[0].split('=')[1]), 1000)
+            # The kept file is trusted only after it was read and verified.
+            whole = index.read_bytes()
+            index.write_bytes(whole[:-200] + b'X' + whole[-199:])
+            self.assertIn('main: updated', self.run_('update'))
+            self.assertEqual(index.read_bytes(), whole)
+            # Something new is fetched as before.
+            self.s.offer(self.s.main, 'fresh', '1.0', b'fresh')
+            self.assertIn('main: updated', self.run_('update'))
+            self.assertIn('fresh', self.run_('search', 'fresh'))
+        # No server: the kept catalogue stays in use and says why.
+        self.assertIn('main: ', self.run_('update'))
         self.assertIn('fresh', self.run_('search', 'fresh'))
 
     def kept(self, kind):

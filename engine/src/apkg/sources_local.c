@@ -248,20 +248,12 @@ void ak_source_kept_facts(const char *root, const ak_source *r,
     } else
         info->snapshot[0] = 0;
 }
-apkg_status ak_source_keep(const char *root, const ak_source *r,
-                           const apkg_channel *channel) {
-    char path[AK_PATH], meta[AK_PATH], text[256], snapshot[65], published[16];
-    const apkg_channel_view *v = apkg_channel_get(channel);
-    apkg_id id;
-    apkg_status code;
-    if (ak_hex(r->id, id.bytes, 16) || memcmp(id.bytes, v->id.bytes, 16))
-        return APKG_CONFLICT;
-    if (make_dir(root) || source_file(root, r->name, ".idx", path) ||
-        source_file(root, r->name, ".at", meta))
+/* When the source was last read, and what it had. */
+static apkg_status keep_facts(const char *root, const ak_source *r,
+                              const apkg_channel_view *v) {
+    char meta[AK_PATH], text[256], snapshot[65], published[16];
+    if (source_file(root, r->name, ".at", meta))
         return APKG_IO;
-    code = apkg_source_config_save(path, r->endpoint, &id, channel, NULL);
-    if (code)
-        return code;
     published_of(v, published);
     ak_tohex(v->snapshot_digest.bytes, 32, snapshot);
     int n = snprintf(text, sizeof text,
@@ -272,6 +264,19 @@ apkg_status ak_source_keep(const char *root, const ak_source *r,
         pkg_fs_write_private(meta, text, (size_t)n))
         return APKG_IO;
     return APKG_OK;
+}
+apkg_status ak_source_keep(const char *root, const ak_source *r,
+                           const apkg_channel *channel) {
+    char path[AK_PATH];
+    const apkg_channel_view *v = apkg_channel_get(channel);
+    apkg_id id;
+    apkg_status code;
+    if (ak_hex(r->id, id.bytes, 16) || memcmp(id.bytes, v->id.bytes, 16))
+        return APKG_CONFLICT;
+    if (make_dir(root) || source_file(root, r->name, ".idx", path))
+        return APKG_IO;
+    code = apkg_source_config_save(path, r->endpoint, &id, channel, NULL);
+    return code ? code : keep_facts(root, r, v);
 }
 apkg_status ak_source_kept(apkg_ctx *c, const ak_source *r,
                            apkg_channel **out, ak_source_kept_info *info) {
@@ -576,10 +581,28 @@ static refresh_result refresh_one(apkg_ctx *c, const ak_source *r,
     apkg_error *error = NULL;
     ak_source_kept_info info;
     refresh_result result;
-    int have = ak_source_kept(c, r, &kept, &info) == APKG_OK;
-    apkg_status code = ak_source_open(c, r, have ? info.sequence : 0, observer,
-                                      &live, &error);
+    int have = ak_source_kept(c, r, &kept, &info) == APKG_OK, same = 0;
+    apkg_status code = APKG_OK;
     *detail = 0;
+    /* The kept snapshot was read from its file and verified just now. When the
+     * source still names it, reading and writing the same bytes again adds
+     * nothing: only the time of this check is recorded. */
+    if (have && ak_http_url(r->endpoint))
+        code = ak_channel_still(r->endpoint, info.snapshot, observer, &same, &error);
+    if (!code && same) {
+        code = keep_facts(c->root, r, apkg_channel_get(kept));
+        if (!code) {
+            result = R_UNCHANGED;
+            ak_source_kept_facts(c->root, r, facts);
+            *status = APKG_OK;
+            goto done;
+        }
+        snprintf(detail, 160, "the index cannot be kept locally");
+        goto failed;
+    }
+    if (!code)
+        code = ak_source_open(c, r, have ? info.sequence : 0, observer,
+                              &live, &error);
     if (!code) {
         const apkg_channel_view *v = apkg_channel_get(live);
         if (have && v->sequence == info.sequence &&
@@ -606,6 +629,7 @@ static refresh_result refresh_one(apkg_ctx *c, const ak_source *r,
         else
             snprintf(detail, 160, "status %d", (int)code);
     }
+failed:
     *status = have ? APKG_OK : code;
     if (code == APKG_CANCELLED || code == APKG_NOMEM)
         *status = code;
