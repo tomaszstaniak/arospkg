@@ -266,7 +266,8 @@ static int text_width(struct RastPort *rp, const char *text)
     return TextLength(rp, (CONST_STRPTR)text, strlen(text));
 }
 
-/* `text` cut to `room` pixels, ending in "..." when it was. */
+/* `text` cut to `room` pixels, ending in "..." when it was. Its buffer has
+   room for three characters more than the text. */
 static void text_fit(char *text, int room)
 {
     struct RastPort rp;
@@ -279,7 +280,7 @@ static void text_fit(char *text, int room)
     room -= TextLength(&rp, (CONST_STRPTR)"...", 3);
     fit = (int)TextFit(&rp, (CONST_STRPTR)text, len, &te, NULL, 1, room > 0 ? room : 1, 32767);
     if (fit < 0) fit = 0;
-    if (fit + 4 < len) snprintf(text + fit, 4, "...");
+    if (fit < len) strcpy(text + fit, "...");
 }
 
 /* 1 once the list's width is known: a summary without room is then left out. */
