@@ -190,8 +190,9 @@ After an update from arospkg 0.8 the applications have to be imported once befor
 
 ## Limits
 
-- Tested on AROS x86_64 ABIv11 (AROS One 1.3). Not
-  tested on mainline (ABIv1) or aarch64.
+- Mainline AROS (ABIv1) has no Rexx interpreter of its own. The port and its
+  commands work there, for programs that send them. The example scripts were
+  tested on AROS x86_64 ABIv11.
 - PkgManager has to be running already. A script that needs it can start it
   with `Run >NIL: <drawer>/PkgManager`. Nothing starts it on demand.
 - There is no unattended upgrade or rollback, and no way to skip a
