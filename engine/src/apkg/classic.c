@@ -300,7 +300,11 @@ static void show_archive(pkg_ctx *c, const ak_archive *a)
     if (*a->summary) printf("  %s\n", a->summary);
     printf("  source:       %s\n", APKG_ARCHIVES_NAME);
     printf("  category:     %s\n", a->category);
-    if (*a->cpu) printf("  built for:    %s%s%s\n", a->cpu, *a->abi ? "/" : "", a->abi);
+    if (*a->cpu) {
+        printf("  built for:    %s%s%s", a->cpu, *a->abi ? "/" : "", a->abi);
+        if (a->system) printf(", the system of %u-%02u", a->system / 100, a->system % 100);
+        putchar('\n');
+    }
     printf("  runs here:    %s\n", a->compat == AK_COMPAT_YES ? "yes, by the platform in its file name"
                                   : a->compat == AK_COMPAT_NO ? "no, it is built for another system"
                                                               : "not known: its file name does not state a platform");
@@ -414,7 +418,7 @@ static void print_rows(pkg_ctx *c, const pkg_entries *es, int hidden)
         printf(", \"abi\": ");                        jstr(p->abi);
         printf(", \"kind\": ");                       jstr(p->kind);
         printf(", \"source\": ");
-        jstr(!strcmp(p->kind, VIEW_ARCHIVE) ? APKG_ARCHIVES_NAME : view_source(c, p->id));
+        jstr(!strcmp(p->kind, VIEW_ARCHIVE) || (p->installed && view_from_archives(c, p->id)) ? APKG_ARCHIVES_NAME : view_source(c, p->id));
         printf(", \"size\": %ld, \"ours\": %s, \"installed\": %s }",
                p->size, p->ours ? "true" : "false", p->installed ? "true" : "false");
     }
@@ -1369,7 +1373,7 @@ static int before_change(const char *root, const char *command)
 {
     char *state = NULL, cmd[PKG_MAXPATH + 40], due[AK_PATH], ans[16];
     apkg_error *err = NULL;
-    int fetches = !strcmp(command, "update") || !strcmp(command, "install");
+    int fetches = !strcmp(command, "update") || !strcmp(command, "install") || !strcmp(command, "sources");
     apkg_status code = apkg_client_root_status(root, 0, &state, &err);
     if (code) return import_failed(code, err, root);
     int absent = !strncmp(state, "absent", 6);
@@ -1701,6 +1705,20 @@ static int sources_command(const char *root, const char *const *w, int n, int js
         return 5;
     }
     snprintf(doing, sizeof doing, n ? "change the software sources" : "list the software sources");
+    if (on) {
+        /* The first thing said to a new drawer may well be this. */
+        int rc = before_change(root, "sources");
+        if (rc) return rc;
+    } else if (!json) {
+        char *state = NULL, cmd[PKG_MAXPATH + 40];
+        int absent = !apkg_client_root_status(root, 0, &state, NULL) && !strncmp(state, "absent", 6);
+        apkg_client_text_free(state);
+        if (absent) {
+            cmd_hint(cmd, sizeof cmd, root, "update");
+            printf("%s has no software sources yet. AROS Packages is added with: %s\n", root, cmd);
+            return 0;
+        }
+    }
     apkg_status code = n ? apkg_client_source_enable(root, w[1], on, &err)
                          : apkg_client_source_list_format(root, json, &text, &err);
     if (code) {

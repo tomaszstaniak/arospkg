@@ -117,6 +117,23 @@ static char *tag_in(char *name, const char *tag) {
             return at;
     return NULL;
 }
+/* What may follow the tag: "x86_64-aros-202612" is for the mainline of that
+ * month. The characters it takes, 0 when there is none. */
+static size_t month_after(const char *s, unsigned *month) {
+    unsigned v = 0;
+    if (*s != '-')
+        return 0;
+    for (int i = 1; i <= 6; i++) {
+        if (!isdigit((unsigned char)s[i]))
+            return 0;
+        v = v * 10 + (unsigned)(s[i] - '0');
+    }
+    if ((s[7] && !separator(s[7])) || v < 200001 || v % 100 < 1 || v % 100 > 12)
+        return 0;
+    if (month)
+        *month = v;
+    return 7;
+}
 static int version_said(const char *v) { return *v && strcmp(v, "0"); }
 /* "folio-0.7.x86_64-aros-v11.zip" of version 0.7 is folio: the version is
  * taken off only where the index states the same one. */
@@ -133,7 +150,9 @@ static void name_of(const char *file, const char *version, char out[ARCHIVES_ID]
         }
     for (size_t i = 0; i < TAGS; i++)
         if ((at = tag_in(stem, tags[i].tag))) {
-            memmove(at - 1, at + strlen(tags[i].tag), strlen(at + strlen(tags[i].tag)) + 1);
+            char *rest = at + strlen(tags[i].tag);
+            rest += month_after(rest, NULL);
+            memmove(at - 1, rest, strlen(rest) + 1);
             break;
         }
     snprintf(v, sizeof v, "%s", version + (*version == 'v' || *version == 'V'));
@@ -250,8 +269,10 @@ static int line_read(const char *s, const char *end, ak_archive *a) {
     char low[sizeof a->file];
     for (k = 0; k <= n[1]; k++)
         low[k] = (char)tolower((unsigned char)a->file[k]);
+    char *tag;
     for (size_t i = 0; i < TAGS; i++)
-        if (tag_in(low, tags[i].tag)) {
+        if ((tag = tag_in(low, tags[i].tag)) != NULL) {
+            month_after(tag + strlen(tags[i].tag), &a->system);
             strcpy(a->cpu, tags[i].cpu);
             strcpy(a->abi, tags[i].abi);
             break;
@@ -263,13 +284,15 @@ static int line_read(const char *s, const char *end, ak_archive *a) {
     return ak_valid_name(a->id) ? 0 : -1;
 }
 /* 1 when a is newer than b. Versions decide where they have an order; else
- * the day of the upload does. */
+ * the later system, then the day of the upload. */
 int ak_archive_newer(const ak_archive *a, const ak_archive *b) {
     const char *x = a->version + (*a->version == 'v' || *a->version == 'V'),
                *y = b->version + (*b->version == 'v' || *b->version == 'V');
     int order = version_said(x) && version_said(y) ? ak_version_compare(x, y) : 2;
     if (order == 1 || order == -1)
         return order == 1;
+    if (a->system != b->system)
+        return a->system > b->system;
     return a->date > b->date;
 }
 static int by_id(const void *x, const void *y) {
@@ -488,6 +511,10 @@ static void row_json(ak_buf *b, const ak_archive *a) {
     text_or_null(b, "name", a->id);
     ak_buf_add(b, ",\"signature\":\"none\",\"source\":\"%s\"", APKG_ARCHIVES_NAME);
     text_or_null(b, "summary", a->summary);
+    if (a->system)
+        ak_buf_add(b, ",\"system\":\"%u\"", a->system);
+    else
+        ak_buf_add(b, ",\"system\":null");
     text_or_null(b, "uploaded", day);
     text_or_null(b, "url", url);
     text_or_null(b, "version", version_said(a->version) ? a->version : "");

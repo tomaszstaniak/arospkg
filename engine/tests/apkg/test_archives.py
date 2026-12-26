@@ -80,6 +80,26 @@ class Archives(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         return json.loads(r.stdout.splitlines()[0])
 
+    def test_the_month_of_a_system_is_not_part_of_the_name(self):
+        def add(name, date='20261222-14.20'):
+            self.share.add('network/chat', name, '1.0', date=date)
+        add('chat.x86_64-aros-v11-202608.zip', '20261223-14.20')
+        add('chat.x86_64-aros-v11-202612.zip')
+        add('chat.aarch64-aros-202612.zip')
+        add('disk-202613.x86_64-aros-v11.zip')
+        self.on()
+        out = self.run_('show', 'chat')
+        self.assertIn('built for:    x86_64/v11, the system of 2026-12', out)
+        self.assertIn('chat.x86_64-aros-v11-202612.zip', out)
+        self.assertIn('disk-202613', self.run_('search', 'disk'))
+
+    def test_a_drawer_without_sources_says_how_to_get_them(self):
+        new = self.d / 'New'
+        r = cli('--root', new, 'sources')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('has no software sources yet', r.stdout)
+        self.assertFalse(new.exists())
+
     def test_it_is_off_until_it_is_turned_on_and_the_signed_state_never_changes(self):
         before = (self.root / '.apkg/state').read_bytes()
         self.run_('update')

@@ -878,6 +878,17 @@ static char *facts_now(void)
         free(inst);
     }
     apkg_client_text_free(list);
+    /* AROS Archives is only in the JSON form. Its age comes first there and
+       changes by itself; the switch and the time of its index follow. */
+    if (out && apkg_client_source_list_format(root, 1, &list, NULL) == APKG_OK) {
+        const char *k = strstr(list, "\"archives\":{");
+        if (k && (k = strstr(k, "\"enabled\":")) != NULL) {
+            size_t n = strlen(out) + strlen(k) + 2;
+            char *more = (char *)malloc(n);
+            if (more) { snprintf(more, n, "%s\n%.*s", out, (int)strcspn(k, "}"), k); free(out); out = more; }
+        }
+        apkg_client_text_free(list);
+    }
     /* And each place: whether it is there, and what is in it. */
     if (out && apkg_client_places(root, &at, NULL) == APKG_OK && pm_places_parse(at, &now) == 0) {
         for (i = 0; out && i < now.n; i++) {
@@ -1028,8 +1039,8 @@ static void catalogue_read(void)
         char age[96] = "";
         size_t k;
         if (newest_at >= 0) pm_source_freshness(&srcs.v[newest_at], now_utc(), age, sizeof age);
-        k = (size_t)snprintf(cat_line, sizeof cat_line, "%d of %d source%s enabled%s%s. ", enabled, srcs.n,
-                             srcs.n == 1 ? "" : "s", age[0] ? ", " : "", age);
+        k = (size_t)snprintf(cat_line, sizeof cat_line, "%d of %d sources enabled%s%s. ", enabled + !!arch_src.enabled,
+                             srcs.n + 1, age[0] ? ", " : "", age);
         {
             /* A source that failed stays named until it answers again. */
             char bad[500];
@@ -1508,7 +1519,7 @@ static void show_detail(void)
     if (r && exact && (r->runs_on[0] || r->not_on[0]))
         tb_add(&b, "\33bTested on:\33n %s%s%s\n", r->runs_on[0] ? r->runs_on : "-", r->not_on[0] ? "; does not run on " : "", r->not_on);
     if (r && exact && r->tested[0]) tb_add(&b, "\33bRuntime test:\33n %s\n", r->tested);
-    tb_add(&b, "\33bRepository:\33n %s", a->source[0] ? a->source : "not offered by any enabled source");
+    tb_add(&b, "\33bSource:\33n %s", a->source[0] ? a->source : "not offered by any enabled source");
     if (s) tb_add(&b, ", %s", s->endpoint);
     tb_add(&b, "\n");
     if (a->archive) {

@@ -121,6 +121,8 @@ class Life(Install):
         self.run_('remove', 'tool')
         self.install('archives/tool')
         self.assertTrue((self.root / 'tool/Tool').is_file())
+        listed = {x['id']: x['source'] for x in json.loads(self.run_('list', '--json'))['rows']}
+        self.assertEqual(listed['tool'], 'AROS Archives')
         state = self.state()
         self.s.offer(self.s.extra, 'tool', '99.0', b'newer')
         self.on()

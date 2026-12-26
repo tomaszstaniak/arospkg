@@ -18,6 +18,7 @@ typedef struct {
     char category[64], file[128], version[64], summary[320];
     char cpu[10], abi[4]; /* empty: the file name does not say */
     uint64_t size, date;  /* date: YYYYMMDDhhmm of the upload, 0 unknown */
+    unsigned system;      /* YYYYMM: the month of the system it is for, 0 not said */
     int format, compat;
 } ak_archive;
 /* Sorted by name and platform, the newest of each first. */

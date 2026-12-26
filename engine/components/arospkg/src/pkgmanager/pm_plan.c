@@ -295,6 +295,14 @@ static const char *iv_of(const pm_plan_ctx *c, const char *name)
 }
 
 /* One package's change, as a line under "What changes". */
+/* The revision of an archive is when it was uploaded: YYYYMMDDhhmm. */
+static void put_revision(buf *b, const pm_plan_pkg *k)
+{
+    unsigned long long day = k->revision / 10000;
+    if (!k->revision) return;
+    if (k->archive[0]) put(b, " (uploaded %04llu-%02llu-%02llu)", day / 10000, day / 100 % 100, day % 100);
+    else put(b, " (revision %llu)", k->revision);
+}
 static void pkg_line(buf *b, const pm_plan_pkg *k, const pm_plan_ctx *c)
 {
     char w[32], r[32];
@@ -320,7 +328,7 @@ static void pkg_line(buf *b, const pm_plan_pkg *k, const pm_plan_ctx *c)
         put(b, "  \33bReinstall\33n %s %s", k->name, k->version);
     else
         put(b, "  \33bInstall\33n %s %s", k->name, k->version);
-    if (k->revision) put(b, " (revision %llu)", k->revision);
+    put_revision(b, k);
     put(b, ": ");
     if (c && c->requested && !requested && !iv) put(b, "needed by %s; ", c->requested);
     if (iv) {
@@ -348,7 +356,7 @@ static void only_line(buf *b, const pm_plan_pkg *k, const pm_plan_ctx *c)
     put(b, "\33bVersion:\33n ");
     if (iv && strcmp(iv, k->version)) put(b, "%s -> ", iv);
     put(b, "%s", k->version);
-    if (k->revision) put(b, " (revision %llu)", k->revision);
+    put_revision(b, k);
     put(b, "\n\33bFiles:\33n ");
     if (iv) {
         put(b, "%d new or changed", k->create + k->replace);
