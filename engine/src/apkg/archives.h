@@ -57,9 +57,10 @@ apkg_status ak_archive_fetch_observed(const ak_archive *, const char *path, cons
 void ak_archive_version(const ak_archive *, char out[80]);
 apkg_status ak_archive_install(const char *root, const ak_archive *, apkg_confirm_fn, void *user, const apkg_observer *,
                                apkg_result **, apkg_error **);
-apkg_status ak_archive_fetch(const ak_archive *, const char *path, apkg_digest *, apkg_error **);
-apkg_status ak_archive_download(const ak_archive *, const char *directory, char path[AK_PATH], apkg_digest *,
+/* The observer, which may be NULL, gets the progress of the download and can
+ * cancel it. */
+apkg_status ak_archive_download(const ak_archive *, const char *directory, char path[AK_PATH], const apkg_observer *, apkg_digest *,
                                 apkg_error **);
-apkg_status ak_archive_extract(const ak_archive *, const char *directory, char path[AK_PATH], apkg_digest *,
+apkg_status ak_archive_extract(const ak_archive *, const char *directory, char path[AK_PATH], const apkg_observer *, apkg_digest *,
                                apkg_error **);
 #endif

@@ -536,7 +536,7 @@ int view_archive_known(pkg_ctx *c, const char *id) {
     return ak_archives_find(archives(c), id) != NULL;
 }
 pkg_status view_archive_get(pkg_ctx *c, const char *id, int unpack, const char *directory, char *path, size_t size,
-                            char sha256[65], pkg_err *e) {
+                            char sha256[65], const apkg_observer *observer, pkg_err *e) {
     apkg_error *err = NULL;
     apkg_digest digest;
     char where[AK_PATH];
@@ -546,8 +546,8 @@ pkg_status view_archive_get(pkg_ctx *c, const char *id, int unpack, const char *
                                                                        : "AROS Archives is not enabled",
                         ak_archives_enabled(c->root) ? "Look for it with: apkg search"
                                                      : "Enable it with: apkg sources enable \"" APKG_ARCHIVES_NAME "\"", id);
-    apkg_status code = unpack ? ak_archive_extract(a, directory, where, &digest, &err)
-                              : ak_archive_download(a, directory, where, &digest, &err);
+    apkg_status code = unpack ? ak_archive_extract(a, directory, where, observer, &digest, &err)
+                              : ak_archive_download(a, directory, where, observer, &digest, &err);
     if (code) {
         /* No root is touched here, so there is nothing to recover. */
         char what[300] = "it failed", about[AK_PATH] = "";

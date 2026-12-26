@@ -41,7 +41,9 @@ int pm_view_legacy_refresh(const char *root, char *why, size_t n);
 char *pm_view_archive_rows(const char *root, int all);
 /* Download an archive of AROS Archives into `drawer`, or unpack it into a new
    drawer there. `how` says where it is, with its SHA-256. 0, or -1. */
-int pm_view_archive_get(const char *root, const char *id, int unpack, const char *drawer, char *how, size_t size, char *why, size_t n);
+struct apkg_observer;
+int pm_view_archive_get(const char *root, const char *id, int unpack, const char *drawer, const struct apkg_observer *,
+                        char *how, size_t size, char *why, size_t n);
 /* Start an installed application, in either kind of drawer. A Shell program
    gets a console window of its own and nobody waits for its end. `how` says
    what was started. */

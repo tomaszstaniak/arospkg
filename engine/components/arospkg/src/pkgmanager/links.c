@@ -194,7 +194,7 @@ static void answered(lk_msg *m, int report)
         Object *w = areas[m->area].owner;
         IPTR open = 0;
         if (w) GetAttr(MUIA_Window_Open, w, &open);
-        MUI_Request(_app(areas[LK_STATUS].view), open ? w : NULL, 0, (STRPTR)"PkgManager", (STRPTR)"OK",
+        MUI_Request(_app(areas[LK_STATUS].view), open ? w : NULL, 0, (STRPTR)"PkgManager", (STRPTR)"*_OK",
                     m->result == LK_R_NOLIB
                     ? (STRPTR)"This address could not be opened:\nopenurl.library is not installed.\n\n%s\n\n"
                               "To copy the address, use the link's context menu\n(right mouse button)."

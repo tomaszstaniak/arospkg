@@ -638,9 +638,6 @@ apkg_status ak_archive_fetch_observed(const ak_archive *a, const char *path, con
     }
     return code;
 }
-apkg_status ak_archive_fetch(const ak_archive *a, const char *path, apkg_digest *digest, apkg_error **e) {
-    return ak_archive_fetch_observed(a, path, NULL, digest, e);
-}
 static int beside(const char *directory, const char *leaf, char out[AK_PATH]) {
     if (!*directory) {
         if (strlen(leaf) >= AK_PATH)
@@ -650,18 +647,18 @@ static int beside(const char *directory, const char *leaf, char out[AK_PATH]) {
     }
     return ak_path(out, directory, leaf);
 }
-apkg_status ak_archive_download(const ak_archive *a, const char *directory, char path[AK_PATH], apkg_digest *digest,
-                                apkg_error **e) {
+apkg_status ak_archive_download(const ak_archive *a, const char *directory, char path[AK_PATH], const apkg_observer *observer,
+                                apkg_digest *digest, apkg_error **e) {
     if (*directory && !pkg_fs_is_dir(directory))
         return ak_fail(e, APKG_NOT_FOUND, "there is no such drawer", directory);
     if (beside(directory, a->file, path))
         return ak_fail(e, APKG_LIMIT, "the path is too long", directory);
     if (ak_exists(path) != 0)
         return ak_fail(e, APKG_CONFLICT, "a file of this name already exists; nothing was downloaded", path);
-    return ak_archive_fetch(a, path, digest, e);
+    return ak_archive_fetch_observed(a, path, observer, digest, e);
 }
-apkg_status ak_archive_extract(const ak_archive *a, const char *directory, char path[AK_PATH], apkg_digest *digest,
-                               apkg_error **e) {
+apkg_status ak_archive_extract(const ak_archive *a, const char *directory, char path[AK_PATH], const apkg_observer *observer,
+                               apkg_digest *digest, apkg_error **e) {
     int (*unpack)(const char *, const char *, char[160]) = ak_client_unpacker();
     char packed[AK_PATH], leaf[ARCHIVES_ID + 8], why[160] = "";
     if (a->format == AK_ARCHIVE_OTHER || !unpack)
@@ -676,7 +673,7 @@ apkg_status ak_archive_extract(const ak_archive *a, const char *directory, char 
     if (ak_exists(path) != 0 || ak_exists(packed) != 0)
         return ak_fail(e, APKG_CONFLICT, "a file or drawer of this name already exists; nothing was extracted",
                        ak_exists(path) ? path : packed);
-    apkg_status code = ak_archive_fetch(a, packed, digest, e);
+    apkg_status code = ak_archive_fetch_observed(a, packed, observer, digest, e);
     if (code)
         return code;
     /* Into a new drawer, so what fails can be taken away again. */

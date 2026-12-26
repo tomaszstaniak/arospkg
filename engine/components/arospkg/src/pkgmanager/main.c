@@ -1787,10 +1787,11 @@ static pkg_status run_job(void *arg, pkg_err *e)
 static pkg_status archive_job(void *arg, pkg_err *e)
 {
     job *j = arg;
-    int rc = pm_view_archive_get(j->root, j->id, j->kind == JOB_ARCHIVE_EXTRACT, j->common_package, j->done->run.how,
+    apkg_observer observer = {pm_job_progress, j, j->common_cancel};
+    int rc = pm_view_archive_get(j->root, j->id, j->kind == JOB_ARCHIVE_EXTRACT, j->common_package, &observer, j->done->run.how,
                                  sizeof j->done->run.how, e->summary, sizeof e->summary);
-    j->done->common_status = rc == 0 ? APKG_OK : APKG_IO;
-    return rc == 0 ? PKG_OK : (e->status = PKG_E_IO);
+    j->done->common_status = rc == 0 ? APKG_OK : rc > 0 ? APKG_CANCELLED : APKG_IO;
+    return rc == 0 ? PKG_OK : (e->status = rc > 0 ? PKG_E_CANCELLED : PKG_E_IO);
 }
 
 static int start(job_kind kind, const job_args *ja)
@@ -2122,7 +2123,7 @@ static int upgrade_all_gate(rx_job *j)
         finish(j, RXJ_DONE, "", why);
         status(why);
         if (apps.restarts && !apps.archive_updates && !auto_yes && strcmp(j->origin, "arexx"))
-            MUI_Request(app, win, 0, (STRPTR)"Update all", (STRPTR)"OK",
+            MUI_Request(app, win, 0, (STRPTR)"Update all", (STRPTR)"*_OK",
                         (STRPTR)"All applications are up to date.\n\n%s",
                         (IPTR)system_update_words());
         return 1;
@@ -2315,7 +2316,7 @@ static void queue_step(void)
     if (text[0] && !auto_yes) {
         static char broken[1300];
         wrap_text(text, 72, broken, sizeof broken);
-        MUI_Request(app, win, 0, (STRPTR)"PkgManager", (STRPTR)"OK", (STRPTR)"\33bSome queued operations were not completed\33n\n\n%s", (IPTR)broken);
+        MUI_Request(app, win, 0, (STRPTR)"PkgManager", (STRPTR)"*_OK", (STRPTR)"\33bSome queued operations were not completed\33n\n\n%s", (IPTR)broken);
     }
 }
 
@@ -2503,7 +2504,7 @@ static void su_show_failure(const char *why)
     snprintf(text, sizeof text, "The update was not installed.\n%s", why);
     su_say("The update was not installed.", text);
     if (!auto_yes)
-        MUI_Request(app, win, 0, (STRPTR)"Update PkgManager and apkg", (STRPTR)"OK", (STRPTR)"%s", (IPTR)text);
+        MUI_Request(app, win, 0, (STRPTR)"Update PkgManager and apkg", (STRPTR)"*_OK", (STRPTR)"%s", (IPTR)text);
 }
 
 static void su_leave(const su_stage *st)
@@ -2659,7 +2660,7 @@ static void su_at_start(void)
         about_text(start_note);
         /* With applications to take over, one message says both. */
         if (!auto_yes && !(r.ok && pm_takeover_due(root, apps_state))) {
-            MUI_Request(app, win, 0, (STRPTR)"PkgManager", (STRPTR)"OK", (STRPTR)"%s", (IPTR)start_note);
+            MUI_Request(app, win, 0, (STRPTR)"PkgManager", (STRPTR)"*_OK", (STRPTR)"%s", (IPTR)start_note);
             start_note[0] = 0;
         }
     }
@@ -2695,7 +2696,7 @@ static void su_at_start(void)
         hits = su_system_copies(1, said, sizeof said, &doubt);
         logline("system copies put back: %d, %d in doubt: %s", hits, doubt, said);
         wrap_text(said[0] ? said : "No file needed restoring.", 72, wide, sizeof wide);
-        MUI_Request(app, win, 0, (STRPTR)"Repair the system's apkg", (STRPTR)"OK", (STRPTR)"%s", (IPTR)wide);
+        MUI_Request(app, win, 0, (STRPTR)"Repair the system's apkg", (STRPTR)"*_OK", (STRPTR)"%s", (IPTR)wide);
     }
 }
 
@@ -2891,7 +2892,7 @@ static void dl_change(int clear)
         char why[300];
         snprintf(why, sizeof why, "%.*s", v && v->message.size ? (int)v->message.size : 18,
                  v && v->message.size ? v->message.data : "It was not changed");
-        MUI_Request(app, win_prefs, 0, (STRPTR)"PkgManager: Downloads", (STRPTR)"OK", (STRPTR)"%s", (IPTR)why);
+        MUI_Request(app, win_prefs, 0, (STRPTR)"PkgManager: Downloads", (STRPTR)"*_OK", (STRPTR)"%s", (IPTR)why);
     }
     apkg_error_free(err);
     dl_show();
@@ -2907,7 +2908,7 @@ static void sys_details(void)
              sys_src.set ? sys_src.channel : "-", sys_src.package[0] ? sys_src.package : "aros-base",
              rel.read ? "Distribution: " : "", rel.read ? rel.distribution : "", rel.read ? "\nAROS commit: " : "",
              rel.read ? rel.commit : "", rel.read ? "\nBase snapshot: " : "", rel.read ? rel.snapshot : "", system_update_words(), sys_root);
-    MUI_Request(app, win_prefs, 0, (STRPTR)"System Updates: details", (STRPTR)"OK", (STRPTR)"%s", (IPTR)text);
+    MUI_Request(app, win_prefs, 0, (STRPTR)"System Updates: details", (STRPTR)"*_OK", (STRPTR)"%s", (IPTR)text);
 }
 
 static void sys_check_start(void)
@@ -3061,7 +3062,7 @@ static void add_ok(void)
     if (add_by_address) {
         if (!u || (strncmp((const char *)u, "https://", 8) && strncmp((const char *)u, "http://", 7)) ||
             strlen((const char *)u) >= sizeof url) {
-            MUI_Request(app, win_add, 0, (STRPTR)"Add Software Source", (STRPTR)"OK", (STRPTR)"%s",
+            MUI_Request(app, win_add, 0, (STRPTR)"Add Software Source", (STRPTR)"*_OK", (STRPTR)"%s",
                         (IPTR)"Enter the repository's address (https://...).");
             return;
         }
@@ -3071,7 +3072,7 @@ static void add_ok(void)
         return;
     }
     if (pm_source_check_add(&srcs, (const char *)n, (const char *)u, (const char *)c, id, why, sizeof why) != 0) {
-        MUI_Request(app, win_add, 0, (STRPTR)"Add Software Source", (STRPTR)"OK", (STRPTR)"%s", (IPTR)why);
+        MUI_Request(app, win_add, 0, (STRPTR)"Add Software Source", (STRPTR)"*_OK", (STRPTR)"%s", (IPTR)why);
         return;
     }
     snprintf(name, sizeof name, "%s", (const char *)n);
@@ -3107,7 +3108,7 @@ static void add_discovered(const char *json, int code, const char *why)
     char name[64], pub[128], target[64], endpoint[PM_SOURCE_URL], channel[40], listed[64], text[1400];
     job_args ja;
     if (code != APKG_OK || !json) {
-        MUI_Request(app, win, 0, (STRPTR)"Add Software Source", (STRPTR)"OK",
+        MUI_Request(app, win, 0, (STRPTR)"Add Software Source", (STRPTR)"*_OK",
                     (STRPTR)"\33bThis address cannot be added.\33n\n\n%s", (IPTR)why);
         return;
     }
@@ -3118,7 +3119,7 @@ static void add_discovered(const char *json, int code, const char *why)
     json_member(json, "channel", channel, sizeof channel);
     json_member(json, "listed", listed, sizeof listed);
     if (listed[0]) {
-        MUI_Request(app, win, 0, (STRPTR)"Add Software Source", (STRPTR)"OK",
+        MUI_Request(app, win, 0, (STRPTR)"Add Software Source", (STRPTR)"*_OK",
                     (STRPTR)"%s is already a software source (listed as %s).", (IPTR)name, (IPTR)listed);
         return;
     }
@@ -3197,7 +3198,7 @@ static int drawer_fits(const char *drawer, char *path, size_t n)
     apkg_status code = apkg_client_place_check(root, drawer, path, n, &there, &e);
     if (code) {
         err_line("Applications cannot be installed there", e, code, line, sizeof line);
-        MUI_Request(app, win, 0, (STRPTR)"Install location", (STRPTR)"OK", (STRPTR)"%s", (IPTR)line);
+        MUI_Request(app, win, 0, (STRPTR)"Install location", (STRPTR)"*_OK", (STRPTR)"%s", (IPTR)line);
     }
     apkg_error_free(e);
     return code == APKG_OK;
@@ -3210,7 +3211,7 @@ static int rule_set(const char *kind, const char *name, const char *place)
     apkg_status code = apkg_client_place_rule(kind, name, place, &e);
     if (code) {
         err_line("The choice could not be saved", e, code, line, sizeof line);
-        MUI_Request(app, win, 0, (STRPTR)"Install location", (STRPTR)"OK", (STRPTR)"%s", (IPTR)line);
+        MUI_Request(app, win, 0, (STRPTR)"Install location", (STRPTR)"*_OK", (STRPTR)"%s", (IPTR)line);
     }
     logline("place rule %s %s -> %s: %d", kind, name ? name : "-", place ? place : "(taken back)", (int)code);
     apkg_error_free(e);
@@ -3550,7 +3551,7 @@ static int on_message(pm_msg *m)
             /* Said once: in the requester, or here when there is none. */
             status(ok && !auto_yes ? "" : line);
             if (!auto_yes)
-                MUI_Request(app, win, 0, (STRPTR)(ok ? "PkgManager" : "Import applications"), (STRPTR)"OK",
+                MUI_Request(app, win, 0, (STRPTR)(ok ? "PkgManager" : "Import applications"), (STRPTR)"*_OK",
                             (STRPTR)"%s", (IPTR)text);
             if (ok && !no_auto && srcs.n) begin(JOB_COMMON_SOURCES_REFRESH, NULL, "start");
             return 0;
@@ -3571,7 +3572,8 @@ static int on_message(pm_msg *m)
             else snprintf(line, sizeof line, "Could not start %s: %s", shown, why);
         } else if (kind == JOB_ARCHIVE_DOWNLOAD || kind == JOB_ARCHIVE_EXTRACT) {
             if (ok) snprintf(line, sizeof line, "%s", m->run.how);
-            else snprintf(line, sizeof line, "Could not %s %s: %s", kind == JOB_ARCHIVE_EXTRACT ? "unpack" : "download", shown, why);
+            else if (code == APKG_CANCELLED) snprintf(line, sizeof line, "Download cancelled. Nothing was saved.");
+            else snprintf(line, sizeof line, "Could not %s %s: %s", kind == JOB_ARCHIVE_EXTRACT ? "extract" : "download", shown, why);
         } else if (kind == JOB_PRESENT_FETCH || kind == JOB_PRESENT_GALLERY) {
             /* Pictures and dates are optional: a failure is said, not shown
                as an error of the catalogue. */
@@ -3773,7 +3775,7 @@ static int on_message(pm_msg *m)
                               : restart == PM_RESTART_RECOVER ? "Recovery required"
                               : restart == PM_RESTART_CLOSE ? "A file is in use" : "PkgManager";
             if (restart == PM_RESTART_PROGRAM)
-                MUI_Request(app, win, 0, (STRPTR)title, (STRPTR)"OK",
+                MUI_Request(app, win, 0, (STRPTR)title, (STRPTR)"*_OK",
                             (STRPTR)"apkg and PkgManager were changed.\n"
                                     "Quit PkgManager and start it again to use the installed version.", NULL);
             else
@@ -3781,7 +3783,7 @@ static int on_message(pm_msg *m)
                     /* An address in it is longer than the screen is wide. */
                     static char broken[1000];
                     wrap_text(line, 72, broken, sizeof broken);
-                    MUI_Request(app, win, 0, (STRPTR)title, (STRPTR)"OK", (STRPTR)"\33b%s\33n\n\n%s", (IPTR)broken, (IPTR)todo);
+                    MUI_Request(app, win, 0, (STRPTR)title, (STRPTR)"*_OK", (STRPTR)"\33b%s\33n\n\n%s", (IPTR)broken, (IPTR)todo);
                 }
         }
         return 0;

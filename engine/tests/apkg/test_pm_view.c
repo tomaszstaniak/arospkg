@@ -13,6 +13,14 @@ int ak_unpack_author_archive(const char *, const char *, char[160]);
 
 static char out[65536];
 
+/* The window's Cancel, at the first progress event. */
+static apkg_event_action stop(void *user, const apkg_event *event)
+{
+    (void)event;
+    ++*(int *)user;
+    return APKG_REQUEST_CANCEL;
+}
+
 static int parts(void)
 {
     char line[200];
@@ -62,7 +70,12 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[2], "get")) {
         char how[600], why[300] = "";
         apkg_client_unpacker(ak_unpack_author_archive);     /* as the window does */
-        rc = pm_view_archive_get(argv[1], argv[3], argc > 5, argv[4], how, sizeof how, why, sizeof why) ? 10 : 0;
+        int seen = 0, cancel = argc > 6;
+        apkg_observer observer = {stop, &seen, NULL};
+        rc = pm_view_archive_get(argv[1], argv[3], argc > 5 && *argv[5], argv[4], cancel ? &observer : NULL, how, sizeof how,
+                                 why, sizeof why);
+        if (cancel) return rc == 1 && seen == 1 ? 0 : 20;
+        rc = rc ? 10 : 0;
         snprintf(out, sizeof out, "%s", rc ? why : how);
     }
     else rc = pm_view_outdated(argv[1], out, sizeof out);

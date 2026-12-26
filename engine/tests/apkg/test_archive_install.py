@@ -315,6 +315,10 @@ class Life(Install):
         self.assertEqual(get('viewer', to, 'unpack').returncode, 0)
         self.assertTrue((to / 'viewer/Viewer/Viewer').is_file())
         self.assertEqual(get('nothing', to).returncode, 10)
+        for unpack in ('', 'unpack'):    # cancelled: nothing of it stays
+            new = self.d / f'new{unpack}'; new.mkdir()
+            self.assertEqual(get('viewer', new, unpack, 'cancel').returncode, 0)
+            self.assertEqual(list(new.iterdir()), [])
 
     def test_json_needs_the_decision_too(self):
         self.offer()

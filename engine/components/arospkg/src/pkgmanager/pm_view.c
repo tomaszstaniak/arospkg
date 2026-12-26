@@ -374,7 +374,8 @@ char *pm_view_archive_rows(const char *root, int all)
 }
 
 /* On the worker's task: a reading of its own, not the window's. */
-int pm_view_archive_get(const char *root, const char *id, int unpack, const char *drawer, char *how, size_t size, char *why, size_t n)
+int pm_view_archive_get(const char *root, const char *id, int unpack, const char *drawer, const struct apkg_observer *observer,
+                        char *how, size_t size, char *why, size_t n)
 {
     pkg_ctx *c = NULL;
     pkg_err e;
@@ -382,9 +383,9 @@ int pm_view_archive_get(const char *root, const char *id, int unpack, const char
     pkg_status st;
     memset(&e, 0, sizeof e);
     st = pkg_open(root, PKG_OPEN_READ, &c, &e);
-    if (st == PKG_OK) st = view_archive_get(c, id, unpack, drawer, path, sizeof path, sha, &e);
+    if (st == PKG_OK) st = view_archive_get(c, id, unpack, drawer, path, sizeof path, sha, observer, &e);
     if (st == PKG_OK) snprintf(how, size, "%s %s. SHA-256: %s", unpack ? "Extracted to" : "Downloaded to", path, sha);
     else snprintf(why, n, "%s%s%s", e.summary, e.detail[0] ? ": " : "", e.detail);
     if (c) pkg_close(c);
-    return st == PKG_OK ? 0 : -1;
+    return st == PKG_OK ? 0 : st == PKG_E_CANCELLED ? 1 : -1;
 }

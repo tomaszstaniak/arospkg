@@ -2161,7 +2161,7 @@ static int one(int argc, char **argv)
         int unpack = *cmd == 'e';
         snprintf(doing, sizeof doing, "%s %.60s", cmd, arg);
         doing_id = arg;
-        st = view_archive_get(c, arg, unpack, view_to ? view_to : "", path, sizeof path, sha, &e);
+        st = view_archive_get(c, arg, unpack, view_to ? view_to : "", path, sizeof path, sha, NULL, &e);
         if (st == PKG_OK) {
             printf("%s %s\n", unpack ? "Extracted to" : "Downloaded", path);
             printf("SHA-256 %s (calculated from the download). The archive is not signed and its author cannot be "

@@ -90,7 +90,7 @@ pkg_status view_archive_install(pkg_ctx *, const char *id, pkg_err *);
 /* Downloads it to a drawer ("" is the current one), or unpacks it there into
  * a new drawer of its name. path: what is there now. */
 pkg_status view_archive_get(pkg_ctx *, const char *id, int unpack, const char *directory, char *path, size_t, char sha256[65],
-                            pkg_err *);
+                            const apkg_observer *, pkg_err *);
 /* An engine status as pkg_err, with what to do about it in the Shell. */
 pkg_status view_error(pkg_err *, apkg_status, apkg_error *, const char *subject, const char *root);
 /* Set before pkg_open for a command that asks only about what is installed.
