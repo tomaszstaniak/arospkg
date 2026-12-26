@@ -178,7 +178,7 @@ If the new archive cannot be downloaded, its bytes differ from the manifest, or 
 
 ## Testing and Experimental releases
 
-A release people should not get by accident says so in its manifest. The browser OWB, whose port still crashes on some pages, would be described like this:
+A release people should not get by accident says so in its manifest. The browser OWB, as long as its author does not consider the port ready for everyday use, would be described like this:
 
 ```toml
 id = "owb"
