@@ -85,10 +85,10 @@ pkg_status pkg_verify(pkg_ctx *c, const char *id, pkg_verify_result *out, char *
 
 static void preface(pkg_ctx *c, rep *r, const char *op, const char *id)
 {
-    rep_add(r, "dry run: %s %s -- nothing will be changed\n", op, id);
+    rep_add(r, "dry run: %s %s; nothing will be changed\n", op, id);
     if (pkg_pending_txns(c))
-        rep_add(r, "note: %d uncommitted transaction(s) exist and are NOT recovered by a dry run;\n"
-                   "      run apkg doctor --retry first, and read this plan as provisional\n",
+        rep_add(r, "note: %d interrupted operation(s), not recovered by a dry run; this plan may change.\n"
+                   "      To recover first: apkg doctor --retry\n",
                 pkg_pending_txns(c));
 }
 
@@ -109,7 +109,7 @@ static pkg_status dry_install(pkg_ctx *c, const char *index_path, const char *id
     rev_label(lbl, sizeof lbl, to.version, to.revision);
     rep_add(r, "would install %s %s from %s (%ld bytes)\n", id, lbl, to.url, to.size);
     st = target_check(id, to.arch, to.abi, pkg_abi_override(), e);
-    if (st != PKG_OK) { rep_add(r, "would be refused: %s -- %s\n", e->summary, e->detail); return PKG_OK; }
+    if (st != PKG_OK) { rep_add(r, "would be refused: %s: %s\n", e->summary, e->detail); return PKG_OK; }
     req_probe_all(reqs, nreq);
     for (i = 0; i < nreq; i++)
         rep_add(r, "  requires %s: %s (%s)\n", reqs[i].id, req_statename(reqs[i].state), reqs[i].why);
@@ -189,7 +189,7 @@ static void plan_lines(rep *r, const char *op, const char *id, const pkg_plan *p
     char a[80], b[80];
     rev_label(a, sizeof a, p->from_version, p->from_revision);
     rev_label(b, sizeof b, p->to_version, p->to_revision);
-    if (!p->allowed) { rep_add(r, "%s %s: not possible -- %s\n", op, id, p->why); return; }
+    if (!p->allowed) { rep_add(r, "%s %s: not possible: %s\n", op, id, p->why); return; }
     rep_add(r, "would %s %s: %s -> %s\n", op, id, a, b);
     if (p->incomplete) { rep_add(r, "plan incomplete: %s\n", p->why); return; }
     rep_add(r, "  %d add, %d replace, %d remove, %d kept as changed locally or not the package's, %d unchanged\n",

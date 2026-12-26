@@ -216,10 +216,9 @@ static apkg_status all_packages(const char *root, int verify, int strict,
 void apkg_classic_drawer_help(FILE *out) {
     fputs(
             "\nCommands that name the drawer: apkg COMMAND ROOT ARGUMENTS...\n"
-            "ROOT is a drawer that apkg manages, such as SYS:Packages. A command that\n"
-            "changes something shows its plan first; it makes the changes when repeated\n"
-            "with --confirm DIGEST (the digest the plan names), or at once with --yes\n"
-            "where shown.\n"
+            "ROOT is a drawer managed by apkg, such as SYS:Packages. Commands that change\n"
+            "something print a plan first. Repeat the command with --confirm DIGEST, using\n"
+            "the digest from the plan, or use --yes where listed.\n"
             "\n"
             "Installed packages:\n"
             "  list|show ROOT [MATCH]\n"
@@ -316,13 +315,13 @@ void apkg_classic_drawer_help(FILE *out) {
             "  migrate --help\n"
             "\n"
             "Options:\n"
-            "  --takeover    a system package may replace files that no package owns;\n"
-            "                the plan lists each one\n"
-            "  --store DIR   keep the drawer's objects and archives in DIR (any command)\n"
-            "  --memory MIB  the working-memory budget in MiB, default 128 (any command)\n"
-            "  --progress    last of all: show what channel-update, verify, repair or\n"
-            "                system-boot is doing\n"
-            "  --system      first of all: run this apkg even when a newer one is\n"
+            "  --takeover    let a system package replace files that no package owns;\n"
+            "                the plan lists them\n"
+            "  --store DIR   store objects and archives in DIR (any command)\n"
+            "  --memory MIB  working memory limit in MiB, default 128 (any command)\n"
+            "  --progress    last argument: show progress of channel-update, verify,\n"
+            "                repair or system-boot\n"
+            "  --system      first argument: run this apkg even if a newer one is\n"
             "                installed as the package apkg\n"
             "  --version [--details]\n", out);
 }
@@ -458,9 +457,8 @@ static int apkg_main(int argc, char **argv) {
         argc = 3, argv = here;
     } else if (argc == 3 && !strcmp(argv[1], "prune") && !strcmp(argv[2], "--help")) {
         printf("Usage: apkg prune [ROOT] [--all]\n\n"
-               "Remove downloaded archives and history nothing needs any more, in ROOT or\n"
-               "SYS:Packages. The previous version of every application stays, so apkg rollback\n"
-               "still works. With --all (then ROOT must be given) those go too.\n");
+               "Remove unused downloads and history from ROOT (default: SYS:Packages).\n"
+               "Previous versions needed by apkg rollback are kept; --all removes them too\nand requires ROOT.\n");
         return 0;
     }
     if (argc > 3 && !strcmp(argv[1], "migrate") && !strcmp(argv[2], "register")) {

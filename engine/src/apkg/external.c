@@ -139,7 +139,7 @@ static apkg_status look(const char *directory, const ak_json *tree, const char *
     memset(out, 0, sizeof *out);
     for (size_t i = (size_t)list + 1; i < tree->tokens[list].next; i = tree->tokens[i].next) {
         if (ak_path_string(tree, ak_member(tree, (int)i, "path"), path, sizeof path) || !ak_valid_path(path))
-            return ak_fail(e, APKG_INVALID, "a file of the archive has a name apkg does not use", id);
+            return ak_fail(e, APKG_INVALID, "the archive contains a file name that is not allowed", id);
         if (!ak_equal(tree, ak_member(tree, (int)i, "type"), "file"))
             continue;
         const char *leaf = leaf_of(path);
@@ -147,7 +147,8 @@ static apkg_status look(const char *directory, const ak_json *tree, const char *
             ((!strcasecmp(leaf, "Install") && file_there(tree, path, ".info")) || !strcasecmp(leaf, "Install.script") ||
              !strcasecmp(leaf, "Install.rexx") || !strcasecmp(leaf, "Install.rx") || !strcasecmp(leaf, "Install.sh")))
             return ak_fail(e, APKG_UNSUPPORTED,
-                           "the archive has an installer of its own, which apkg does not run; download or unpack it and follow its instructions",
+                           "the archive has its own installer, which apkg does not run; extract it and follow its "
+                           "instructions",
                            path);
         if (!strcmp(leaf, "application.json"))
             described = 1;
@@ -162,7 +163,8 @@ static apkg_status look(const char *directory, const ak_json *tree, const char *
         const char *built = pkg_application_binary_arch(head, n);
         if (*built && system_part(leaf) && !ends(leaf, ".library"))
             return ak_fail(e, APKG_UNSUPPORTED,
-                           "the archive has files for the system's own drawers, which apkg does not install from an unsigned archive; download or unpack it instead",
+                           "the archive contains files for system drawers, which apkg does not install from unsigned "
+                           "archives; extract it instead",
                            path);
         if (!*built || not_a_program(leaf))
             continue;
@@ -191,7 +193,7 @@ static apkg_status look(const char *directory, const ak_json *tree, const char *
         return ak_fail(e, APKG_TARGET, "the programs in the archive are built for another processor", id);
     if (!programs)
         return ak_fail(e, APKG_UNSUPPORTED,
-                       "apkg finds no program in the archive, so it cannot tell how to install it; download or unpack it instead", id);
+                       "no program was found in the archive; extract it instead", id);
     /* One program, or one that has the archive's name among helpers. Several
      * of the same standing: the user opens the drawer and chooses. */
     if (!described) {
@@ -316,7 +318,7 @@ static apkg_status describe(apkg_ctx *c, const apkg_snapshot *s, const ak_archiv
         return APKG_TARGET;
     apkg_status code = ak_tree_source_read(directory, ak_object_limit(c), &tree, &identity);
     if (code)
-        return ak_tree_fail(e, code, "the unpacked archive cannot be read", directory);
+        return ak_tree_fail(e, code, "the extracted archive cannot be read", directory);
     if (ak_json_parse(tree, strlen(tree), &j)) {
         code = errno == ENOMEM ? APKG_NOMEM : APKG_INVALID;
         goto done;
@@ -347,7 +349,7 @@ static apkg_status describe(apkg_ctx *c, const apkg_snapshot *s, const ak_archiv
         total += ak_equal(&j, ak_member(&j, (int)i, "type"), "file") ? size : 0;
     }
     if (!pkg_fs_free_bytes(c->root, &left, &unit) && left < 2 * total + 1048576u) {
-        code = ak_fail(e, APKG_LIMIT, "there is not enough room on the volume for this archive", c->root);
+        code = ak_fail(e, APKG_LIMIT, "not enough free space on the volume for this archive", c->root);
         goto done;
     }
     progress.total = total + (launch ? strlen(launch) : 0);
@@ -431,18 +433,21 @@ static apkg_status refused(const ak_archive *a, const apkg_snapshot *s, const ch
     *old = NULL;
     if (a->compat == AK_COMPAT_NO)
         return !strcmp(a->cpu, "source")
-                   ? ak_fail(e, APKG_UNSUPPORTED, "the archive has source code; download or unpack it instead", a->file)
+                   ? ak_fail(e, APKG_UNSUPPORTED, "the archive contains source code; extract it instead", a->file)
                    : ak_fail(e, APKG_TARGET, "the archive is built for another system", a->file);
     if (a->compat == AK_COMPAT_DATA)
-        return ak_fail(e, APKG_UNSUPPORTED, "the archive has no program to install; download or unpack it instead", a->file);
+        return ak_fail(e, APKG_UNSUPPORTED, "the archive contains no program to install; extract it instead", a->file);
     if (a->compat != AK_COMPAT_YES)
         return ak_fail(e, APKG_UNSUPPORTED,
-                       *a->cpu ? "the archive's name does not say which ABI it is built for; download or unpack it instead"
-                               : "the archive's name does not say which system it is built for; download or unpack it instead", a->file);
+                       *a->cpu ? "unknown ABI: the archive name does not state it; the archive can only be "
+                                 "downloaded or extracted"
+                               : "unknown platform: the archive name does not state it; the archive can only be "
+                                 "downloaded or extracted", a->file);
     if (a->format == AK_ARCHIVE_OTHER)
-        return ak_fail(e, APKG_UNSUPPORTED, "apkg installs ZIP and LHA archives; download this one instead", a->file);
+        return ak_fail(e, APKG_UNSUPPORTED, "only ZIP and LHA archives can be installed; download this one instead", a->file);
     if (!ak_valid_name(a->id))
-        return ak_fail(e, APKG_UNSUPPORTED, "the archive's name cannot be the name of an application here; unpack it instead", a->file);
+        return ak_fail(e, APKG_UNSUPPORTED, "the archive name cannot be used as an application name; extract it "
+                                            "instead", a->file);
     for (size_t i = 0; i < s->nrows; i++)
         if (!strcmp(s->rows[i].name.value.data, a->id)) {
             if (!ak_record_archive(s->records[i]))
@@ -504,7 +509,7 @@ apkg_status ak_archive_install(const char *root, const ak_archive *a, apkg_confi
         goto done;
     /* A drawer of this operation alone, so that two at once do not meet. */
     if (pkg_fs_random(random, sizeof random) || ak_root_data_path(root, "sources", dir, 1) || pkg_fs_mkdirs(dir)) {
-        code = ak_fail(e, APKG_IO, "there is no drawer to unpack in", root);
+        code = ak_fail(e, APKG_IO, "there is no drawer to extract to", root);
         goto done;
     }
     sweep(dir);
@@ -512,7 +517,7 @@ apkg_status ak_archive_install(const char *root, const ak_archive *a, apkg_confi
     snprintf(leaf, sizeof leaf, "work-%s", hex);
     if (ak_path(work, dir, leaf) || ak_path(packed, work, "archive") || ak_path(tree, work, "files") || mkdir(work, 0700) ||
         mkdir(tree, 0700)) {
-        code = ak_fail(e, APKG_IO, "there is no drawer to unpack in", dir);
+        code = ak_fail(e, APKG_IO, "there is no drawer to extract to", dir);
         goto done;
     }
     code = ak_archive_fetch_observed(a, packed, observer, &digest, e);
@@ -566,10 +571,10 @@ apkg_status apkg_client_archive_install(const char *root, const char *name, cons
         snprintf(target, sizeof target, "%.*s", (int)strcspn(tab + 1, "\t\n"), tab + 1);
     apkg_client_text_free(status);
     if (!ak_archives_enabled(root))
-        return ak_fail(e, APKG_NOT_FOUND, "AROS Archives is not turned on", name);
+        return ak_fail(e, APKG_NOT_FOUND, "AROS Archives is not enabled", name);
     code = ak_archives_read(root, target, &l);
     if (code)
-        return ak_fail(e, code, "the kept index of AROS Archives cannot be read", root);
+        return ak_fail(e, code, "the saved index of AROS Archives cannot be read", root);
     const ak_archive *a = ak_archives_find(&l, name);
     code = a ? ak_archive_install(into, a, confirm, user, observer, out, e)
              : ak_fail(e, APKG_NOT_FOUND, "AROS Archives has no archive of this name", name);

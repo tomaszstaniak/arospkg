@@ -60,7 +60,7 @@ static char *text_of(const char *path) {
 }
 /* A whole text in place of the old one, or the old one. */
 static apkg_status replace_text(const char *path, const char *text, apkg_error **e) {
-    return pkg_fs_write_atomic(path, text, strlen(text)) ? ak_fail(e, APKG_IO, "the list of places cannot be written", path)
+    return pkg_fs_write_atomic(path, text, strlen(text)) ? ak_fail(e, APKG_IO, "the list of locations cannot be written", path)
                                                          : APKG_OK;
 }
 /* The next line of *at as up to `max` fields; 0 at the end. The text is cut. */
@@ -98,10 +98,10 @@ static int absolute(const char *p) {
 static apkg_status tidy(const char *path, char out[AK_PATH], apkg_error **e) {
     size_t n = path ? strlen(path) : 0;
     if (!n || n >= 900 || !absolute(path))
-        return ak_fail(e, APKG_INVALID, "a place is named with its full path, for example Work:Programs", path ? path : "");
+        return ak_fail(e, APKG_INVALID, "give the full path of the location, for example Work:Programs", path ? path : "");
     for (const char *p = path; *p; p++)
         if ((unsigned char)*p < 32 || *p == '"' || *p == '\\')
-            return ak_fail(e, APKG_INVALID, "a place's name cannot hold \\, \" or a control character", path);
+            return ak_fail(e, APKG_INVALID, "a location cannot contain \\, \" or a control character", path);
     strcpy(out, path);
     while (n > 1 && out[n - 1] == '/')
         out[--n] = 0;
@@ -200,7 +200,7 @@ apkg_status apkg_client_place_rules(char **text, apkg_error **e) {
         char *all = text_of(path);
         if (!all) {
             free(b.data);
-            return ak_fail(e, APKG_IO, "your rules for places cannot be read", path);
+            return ak_fail(e, APKG_IO, "your location rules cannot be read", path);
         }
         for (char *at = all; fields(&at, f, 3) == 3;)
             ak_buf_add(&b, "%s\t%s\t%s\n", f[0], f[1], f[2]);
@@ -234,12 +234,12 @@ apkg_status apkg_client_place_rule(const char *kind, const char *name, const cha
     }
     if (!name || !*name || strlen(name) > 200 || strpbrk(name, "\t\n\r") ||
         (!strcmp(kind, "app") && !ak_valid_name(name)))
-        return ak_fail(e, APKG_INVALID, "that is no name of an application or category", name ? name : "");
+        return ak_fail(e, APKG_INVALID, "that is not a valid application or category name", name ? name : "");
     apkg_status code = place ? tidy(place, tidied, e) : APKG_OK;
     if (code)
         return code;
     if (rules_path(path))
-        return ak_fail(e, APKG_UNSUPPORTED, "rules for places are kept on AROS only", "");
+        return ak_fail(e, APKG_UNSUPPORTED, "location rules are available on AROS only", "");
     if ((code = apkg_client_place_rules(&rules, e)))
         return code;
     ak_buf_add(&b, "%s", RULES_HEAD);
@@ -257,7 +257,7 @@ apkg_status apkg_client_place_rule(const char *kind, const char *name, const cha
         code = ak_fail(e, APKG_NOT_FOUND, "there is no such rule", name);
 #ifdef __AROS__
     if (!code && ak_exists("ENVARC:arospkg") != 1 && mkdir("ENVARC:arospkg", 0777))
-        code = ak_fail(e, APKG_IO, "the drawer for your rules cannot be made", "ENVARC:arospkg");
+        code = ak_fail(e, APKG_IO, "the drawer for your rules cannot be created", "ENVARC:arospkg");
 #endif
     if (!code)
         code = replace_text(path, b.data, e);
@@ -280,7 +280,7 @@ apkg_status apkg_client_place_for(const char *main_root, const char *name, const
     if (!main_root || !name || !place || !why)
         return APKG_INVALID;
     snprintf(place, size, "%s", main_root);
-    snprintf(why, why_size, "the usual place");
+    snprintf(why, why_size, "the default location");
     /* The package manager itself stays where the system expects it. */
     if (!strcmp(name, "apkg") || !strcmp(name, "arospkg"))
         return APKG_OK;
@@ -291,14 +291,14 @@ apkg_status apkg_client_place_for(const char *main_root, const char *name, const
         size_t n;
         if (!strcmp(f[0], "app") && !strcasecmp(f[1], name)) {
             rank = 3;
-            snprintf(why, why_size, "your choice for %s", name);
+            snprintf(why, why_size, "your rule for %s", name);
         } else if (rank <= 2 && !strcmp(f[0], "category") && category && (n = covers(f[1], category)) > covered) {
             rank = 2;
             covered = n;
-            snprintf(why, why_size, "your choice for the category %s", f[1]);
+            snprintf(why, why_size, "your rule for the category %s", f[1]);
         } else if (rank < 1 && !strcmp(f[0], "default")) {
             rank = 1;
-            snprintf(why, why_size, "your usual place");
+            snprintf(why, why_size, "your default location");
         } else
             continue;
         if (strlen(f[2]) >= size)
@@ -341,7 +341,7 @@ apkg_status apkg_client_places(const char *main_root, char **text, apkg_error **
         return APKG_INVALID;
     *text = NULL;
     if (!(all = text_of(path)))
-        return ak_fail(e, APKG_IO, "the list of places cannot be read", path);
+        return ak_fail(e, APKG_IO, "the list of locations cannot be read", path);
     ak_buf_add(&b, "%s", "");
     int n;
     for (char *at = all; (n = fields(&at, f, 2)) > 0;)
@@ -363,7 +363,7 @@ static apkg_status note(const char *main_root, const char *place, const char *na
     if (ak_path(path, main_root, PLACES))
         return APKG_INVALID;
     if (!(all = text_of(path)))
-        return ak_fail(e, APKG_IO, "the list of places cannot be read", path);
+        return ak_fail(e, APKG_IO, "the list of locations cannot be read", path);
     ak_buf_add(&b, "%s", "");
     for (char *at = all; (n = fields(&at, f, 2)) > 0;) {
         const char *had = n > 1 ? f[1] : "";
@@ -385,7 +385,7 @@ static apkg_status note(const char *main_root, const char *place, const char *na
         if (b.size)
             code = replace_text(path, b.data, e);
         else if (unlink(path) && errno != ENOENT)
-            code = ak_fail(e, APKG_IO, "the list of places cannot be written", path);
+            code = ak_fail(e, APKG_IO, "the list of locations cannot be written", path);
     }
     free(b.data);
     return code;
@@ -515,7 +515,7 @@ apkg_status apkg_client_place_check(const char *main_root, const char *place, ch
     if (code)
         return code;
     if (!volume_there(tidied))
-        return ak_fail(e, APKG_NOT_FOUND, "that place is not available now; nothing was installed anywhere else", tidied);
+        return ak_fail(e, APKG_NOT_FOUND, "that location is not available; nothing was installed", tidied);
     if (strlen(tidied) >= size)
         return APKG_LIMIT;
     strcpy(path, tidied);
@@ -527,7 +527,7 @@ apkg_status apkg_client_place_check(const char *main_root, const char *place, ch
         return APKG_OK;
     }
     if (below(tidied, main_root))
-        return ak_fail(e, APKG_CONFLICT, "a place cannot lie in the drawer of the other applications", tidied);
+        return ak_fail(e, APKG_CONFLICT, "a location cannot be inside the main application drawer", tidied);
     /* One place is one drawer, however it is written. */
     if ((code = apkg_client_places(main_root, &places, e)))
         return code;
@@ -536,7 +536,7 @@ apkg_status apkg_client_place_check(const char *main_root, const char *place, ch
             snprintf(path, size, "%s", f[0]);
             *there = !strcmp(f[1], "here");
         } else if (below(tidied, f[0]))
-            code = ak_fail(e, APKG_CONFLICT, "a place cannot lie in another place", f[0]);
+            code = ak_fail(e, APKG_CONFLICT, "a location cannot be inside another location", f[0]);
     apkg_client_text_free(places);
     if (code || *there)
         return code;
@@ -556,7 +556,8 @@ apkg_status apkg_client_place_check(const char *main_root, const char *place, ch
             if (ak_json_parse(s->records[i], strlen(s->records[i]), &j))
                 code = APKG_INVALID;
             else if (ak_equal(&j, ak_member(&j, ak_member(&j, ak_member(&j, 0, "descriptor"), "body"), "kind"), "system"))
-                code = ak_fail(e, APKG_CONFLICT, "that drawer is a system, no place for applications", path);
+                code = ak_fail(e, APKG_CONFLICT, "that drawer contains an AROS system; choose another one for "
+                                                 "applications", path);
             ak_json_free(&j);
         }
         apkg_snapshot_free(s);
@@ -565,7 +566,7 @@ apkg_status apkg_client_place_check(const char *main_root, const char *place, ch
         char *ours = NULL, *theirs = NULL;
         if (!code && !(code = policy_of(main_root, &ours, e)) && !(code = policy_of(path, &theirs, e)) && ours && theirs &&
             strcmp(ours, theirs))
-            code = ak_fail(e, APKG_CONFLICT, "that drawer has settings of its own about whom to trust; it is used with --root", path);
+            code = ak_fail(e, APKG_CONFLICT, "that drawer has its own trust policy; use it with --root", path);
         free(ours);
         free(theirs);
     } else if (strcmp(word, "absent"))
@@ -585,7 +586,7 @@ apkg_status apkg_client_place_prepare(const char *main_root, const char *place, 
         apkg_ctx *c = NULL;
         apkg_snapshot *s = NULL;
         if (make_drawers(path))
-            return ak_fail(e, APKG_IO, "the drawer of that place cannot be made", path);
+            return ak_fail(e, APKG_IO, "the drawer of that location cannot be created", path);
         code = read_root(main_root, &c, &s, e);
         if (!code && (!s->policy || !s->target))
             code = ak_fail(e, APKG_POLICY, "the main drawer is not set up yet", main_root);
@@ -638,5 +639,5 @@ apkg_status apkg_client_place_forget(const char *main_root, const char *place, a
     for (char *at = places; fields(&at, f, 3) == 3;)
         found |= same_drawer(f[0], path);
     apkg_client_text_free(places);
-    return found ? note(main_root, path, NULL, e) : ak_fail(e, APKG_NOT_FOUND, "that is no place of this drawer", path);
+    return found ? note(main_root, path, NULL, e) : ak_fail(e, APKG_NOT_FOUND, "that is not a location of this drawer", path);
 }

@@ -515,7 +515,7 @@ apkg_status ak_root_renew_command(int argc, char **argv) {
         if (!code)
             code = ak_layout_fork(&L);
         if (code) {
-            ak_fail(&e, code, "the copy's own data drawer cannot be made", root);
+            ak_fail(&e, code, "the copy's own data drawer cannot be created", root);
             goto done;
         }
     }

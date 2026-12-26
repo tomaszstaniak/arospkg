@@ -1178,7 +1178,7 @@ pkg_status pkg_query(pkg_ctx *c, const char *index_path, const char *term,
 
     memset(out, 0, sizeof *out);
     idx = u_read_all(index_path, &len);
-    if (!idx) return pkg_fail(e, PKG_E_NOT_FOUND, "no index -- run apkg update first",
+    if (!idx) return pkg_fail(e, PKG_E_NOT_FOUND, "no index; run apkg update first",
                               "", index_path);
     if ((i = entries_from_index_on(idx, len, term, pkg_arch(), pkg_abi(), pkg_abi_show_all(), out, hidden)) != 0) {
         free(idx); pkg_entries_free(out);
@@ -1261,7 +1261,7 @@ pkg_status pkg_requirements(pkg_ctx *c, const char *index_path, const char *id,
 
     out[0] = 0;
     idx = u_read_all(index_path, &len);
-    if (!idx) return pkg_fail(e, PKG_E_NOT_FOUND, "no index -- run apkg update first", "", index_path);
+    if (!idx) return pkg_fail(e, PKG_E_NOT_FOUND, "no index; run apkg update first", "", index_path);
     ntok = js_parse_alloc(idx, len, &t, PKG_JSON_MAXTOK);
     if (ntok < 0) { free(idx); return index_unreadable(e, ntok, index_path); }
     arr = js_member(idx, t, ntok, 0, "packages");
@@ -1327,7 +1327,7 @@ pkg_status pkg_details_get(pkg_ctx *c, const char *index_path, const char *id,
     }
     if (!d->in_index && !d->e.installed)
         return pkg_fail(e, PKG_E_NOT_FOUND,
-                        d->index_missing ? "no index, and no such package installed -- run apkg update first"
+                        d->index_missing ? "no index, and no such package installed; run apkg update first"
                                          : "no such package in the index, and none installed",
                         "", id);
     if (!d->in_index) {
@@ -1388,9 +1388,8 @@ pkg_status pkg_search(pkg_ctx *c, const char *index_path, const char *term,
     if (!es.n) olen += (size_t)sprintf(buf + olen, "nothing matches\n");
     if (hidden)
         olen += (size_t)sprintf(buf + olen,
-            "\n%d package(s) hidden: built for another CPU or ABI, or for one this\n"
-            "client cannot judge, so not known to run here. apkg show <id> says\n"
-            "why; --all-abi lists them.\n", hidden);
+            "\n%d package(s) hidden: built for another CPU or ABI, or of unknown\n"
+            "compatibility. Use --all-abi to list them.\n", hidden);
     pkg_entries_free(&es);
     *out = buf;
     return PKG_OK;

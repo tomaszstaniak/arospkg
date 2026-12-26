@@ -224,7 +224,7 @@ class NativeMigration(unittest.TestCase):
             path.unlink()
         self.refused(run('check', self.source), 5, 'nothing to migrate')
         shutil.rmtree(self.source / 'db')
-        self.refused(run('check', self.source), 5, 'not a root of the classic client')
+        self.refused(run('check', self.source), 5, 'not a root of arospkg 0.8')
 
     def test_a_larger_root_than_one_engine_document_holds(self):
         # 9000 files are more than one 100000-token engine inventory holds.

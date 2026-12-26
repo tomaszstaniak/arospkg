@@ -158,7 +158,7 @@ pkg_status pkg_app_info_get(pkg_ctx *c, const char *what, pkg_app_info *a, pkg_e
     u_join(path, sizeof path, a->drawer, PKG_APP_FILE);
     if (!u_exists(path))
         return set_state(a, PKG_RUN_NO_DESCRIPTION,
-                         "It does not say how to start it (no application.json). Open folder shows its files.");
+                         "It has no launch information (application.json). Open its drawer to see the files.");
     if (u_size(path) > PKG_APP_MAXSIZE)
         return set_state(a, PKG_RUN_INVALID, "Its application.json is larger than 64 KiB.");
     if (!(txt = u_read_all(path, &len)))

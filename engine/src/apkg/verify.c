@@ -293,8 +293,7 @@ apkg_status apkg_client_verify_summary(const char *root, const char *name,
                    view->authority.data, view->name.data, view->version.data,
                    view->revision,
                    view->signature == APKG_SIGNATURE_ABSENT
-                       ? "none (migrated from the classic client, not "
-                         "authenticated)"
+                       ? "none (migrated from arospkg 0.8, not authenticated)"
                        : "verified",
                    view->author_trust == APKG_TRUST_ACCEPTED  ? "accepted"
                    : view->author_trust == APKG_TRUST_UNKNOWN ? "none"

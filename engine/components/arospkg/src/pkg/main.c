@@ -74,7 +74,7 @@ static void show_rich(pkg_ctx *c, const char *index, const char *id, const pkg_d
             pr_field("Installed target", text, -1);
         }
     } else pr_field("State", "not installed", -1);
-    if (d->index_missing) pr_field("Catalogue", "missing -- run apkg update", PR_YELLOW);
+    if (d->index_missing) pr_field("Catalogue", "missing; run apkg update", PR_YELLOW);
     else if (!d->in_index) pr_field("Catalogue", "no longer lists this package", PR_YELLOW);
     if (d->ambiguous) pr_field("Selection", "multiple matching builds; installation refused", PR_RED);
     if (*d->e.category) pr_field("Category", d->e.category, -1);
@@ -154,9 +154,9 @@ static pkg_status show_package(pkg_ctx *c, const char *index, const char *id, pk
     rev_label(a, sizeof a, d.e.version, d.e.revision);
     printf("%s%s %s%s\n", pr_bold(), d.e.id, a, pr_off());
     if (d.e.summary[0]) printf("  %s\n", d.e.summary);
-    if (d.index_missing) printf("  index:        none on this machine -- apkg update fetches it\n");
-    else if (!d.in_index) printf("  index:        does not list it any more\n");
-    if (d.ambiguous) printf("  ambiguous:    the index lists %d builds of it for this system; install refuses\n", d.ambiguous);
+    if (d.index_missing) printf("  index:        not downloaded yet; run apkg update\n");
+    else if (!d.in_index) printf("  index:        no longer lists it\n");
+    if (d.ambiguous) printf("  ambiguous:    %d builds match this system, so it cannot be installed\n", d.ambiguous);
     if (d.e.category[0]) printf("  category:     %s\n", d.e.category);
     if (d.in_index) {
         printf("  target:       %s, ABI %s", d.e.arch[0] ? d.e.arch : "?", d.e.abi[0] ? d.e.abi : "?");
@@ -186,7 +186,7 @@ static pkg_status show_package(pkg_ctx *c, const char *index, const char *id, pk
     print_relations(c, index, id, 0);
     if (d.in_index) {
         if (d.compat != PKG_COMPAT_NATIVE)
-            printf("  requirements: not checked -- it is not compatible with this machine\n");
+            printf("  requirements: not checked (incompatible with this system)\n");
         else if (!d.e.requires[0])
             printf("  requirements: none stated\n");
         else {
@@ -219,10 +219,10 @@ static pkg_status show_package(pkg_ctx *c, const char *index, const char *id, pk
                d.installed_dir, d.installed_when[0] ? ", since " : "", d.installed_when);
         if (d.in_index) {
             if (pkg_can_upgrade(&d.e, why, sizeof why)) printf("  upgrade:      available, %s -> %s\n", b, a);
-            else printf("  upgrade:      no -- %s\n", why);
+            else printf("  upgrade:      no: %s\n", why);
         }
         if (pkg_can_rollback(c, id, why, sizeof why)) printf("  roll back:    possible\n");
-        else printf("  roll back:    no -- %s\n", why);
+        else printf("  roll back:    no: %s\n", why);
     }
     print_notes(&d, 0);
     return PKG_OK;
@@ -493,7 +493,7 @@ static void print_notes(const pkg_details *d, int after_install)
     const char *n = after_install || !d->in_index ? d->notes_recorded : d->notes;
     if (!after_install && d->in_index && d->notes_bad) {
         pr_section("Notes from the package");
-        pr_text("Not shown: they are not plain lines this apkg can display.", 2);
+        pr_text("Not shown: unsupported formatting.", 2);
         return;
     }
     if (!*n) return;
@@ -576,11 +576,11 @@ static int plan_confirmed(void)
     char ans[16];
     if (assume_yes) return 1;
     if (!IsInteractive(Input())) {
-        pr_text("This changes more than the package you named. Run it again with --yes to go ahead, "
-                "or with --dry-run to see it only. Nothing was changed.", 0);
+        pr_text("Nothing was changed. This operation also changes other packages: use --yes to continue, or "
+                "--dry-run to preview it.", 0);
         return 0;
     }
-    printf("Go ahead? [y/N] ");
+    printf("Continue? [y/N] ");
     fflush(stdout);
     if (!fgets(ans, sizeof ans, stdin) || (ans[0] != 'y' && ans[0] != 'Y')) {
         pr_text("Nothing was changed.", 0);
@@ -658,7 +658,7 @@ static void updates_summary(const pkg_updates *u, const char *root)
     char line[900], cmd[PKG_MAXPATH + 40];
     if (!u->installed) { pr_text("No packages are installed.", 0); return; }
     if (!u->newer) {
-        snprintf(line, sizeof line, "No updates: the catalogue offers nothing newer for the %d installed package%s.",
+        snprintf(line, sizeof line, "No updates for the %d installed package%s.",
                  u->installed, u->installed == 1 ? "" : "s");
         pr_text(line, 0);
         return;
@@ -708,7 +708,7 @@ static void news_summary(pkg_ctx *c, const char *index, const char *root)
     pkg_news nw; pkg_err e; char line[1200], names[900], cmd[PKG_MAXPATH + 60];
     memset(&e, 0, sizeof e);
     if (pkg_news_last(c, index, &nw, &e) != PKG_OK || !nw.recorded || !nw.current) {
-        pr_text("What is new in it could not be worked out on this machine.", 0);
+        pr_text("The list of changes is not available.", 0);
         pkg_news_free(&nw);
         return;
     }
@@ -827,9 +827,8 @@ static int recent(pkg_ctx *c, const char *index, const char *root, const pkg_rec
         if (!nw.recorded || !nw.current) {
             cmd_hint(cmd, sizeof cmd, root, "update");
             snprintf(line, sizeof line, nw.recorded
-                     ? "The catalogue in use is not the one the last recorded update fetched; it was replaced "
-                       "since by other means. Run %s to compare again."
-                     : "No catalogue update has been recorded on this machine yet. Run %s.", cmd);
+                     ? "The catalogue was replaced after the last recorded update. Run %s to compare again."
+                     : "No catalogue update has been recorded yet. Run %s.", cmd);
             pr_text(line, 0);
             pkg_news_free(&nw);
             return 10;
@@ -893,8 +892,8 @@ static int outdated(pkg_ctx *c, const char *index, const char *root, int all, in
         cmd_hint(cmd, sizeof cmd, root, "update");
         fputs(pr_color(PR_RED), stdout);
         snprintf(line, sizeof line, u.catalogue == PKG_CAT_MISSING
-                 ? "No catalogue on this machine, so updates cannot be checked. Fetch it: %s"
-                 : "The catalogue cannot be read, so updates cannot be checked. Fetch it again: %s", cmd);
+                 ? "No catalogue has been downloaded, so updates cannot be checked. Run %s"
+                 : "The catalogue cannot be read, so updates cannot be checked. Run %s", cmd);
         pr_text(line, 0);
         fputs(pr_off(), stdout);
         if (u.catalogue_error[0]) pr_text(u.catalogue_error, 2);
@@ -908,7 +907,7 @@ static int outdated(pkg_ctx *c, const char *index, const char *root, int all, in
     pr_heading(line);
     if (u.catalogue_when[0]) {
         snprintf(line, sizeof line, "Catalogue updated %s%s", u.catalogue_when,
-                 u.catalogue_stale ? " -- more than two weeks ago; apkg update refreshes it" : "");
+                 u.catalogue_stale ? ", more than two weeks ago. To refresh it: apkg update" : "");
         if (u.catalogue_stale) { fputs(pr_color(PR_YELLOW), stdout); pr_text(line, 0); fputs(pr_off(), stdout); }
         else pr_text(line, 0);
     }
@@ -951,7 +950,7 @@ static int outdated(pkg_ctx *c, const char *index, const char *root, int all, in
             pr_text(line, 0);
         }
     }
-    if (u.pending) pr_text("Uncommitted transactions exist; the next apkg that changes something recovers them first.", 0);
+    if (u.pending) pr_text("An interrupted operation will be recovered before the next change.", 0);
     pkg_updates_free(&u);
     return rc;
 }
@@ -991,8 +990,8 @@ static int upgrade_all(pkg_ctx *c, const char *index, const char *root, pkg_stop
         pkg_updates_free(&u);
         return 0;
     }
-    snprintf(line, sizeof line, "%d package%s, one at a time. Each one is checked against the files you "
-             "changed before it is touched; one that fails leaves the others as they are.", n, n == 1 ? "" : "s");
+    snprintf(line, sizeof line, "%d package%s, upgraded one at a time. Files you changed are checked first; a "
+                                "failure does not affect the other packages.", n, n == 1 ? "" : "s");
     pr_text(line, 0);
     for (i = 0; i < u.n; i++) {
         const pkg_update_row *r = &u.rows[i];
@@ -1295,9 +1294,8 @@ static int real_main(int argc, char **argv)
             printf("finished an interrupted replacement: %s\n", pkg_replacements_finished(c));
         pending = json ? 0 : pkg_pending_txns(c);
         if (pending)
-            printf("WARNING: %d uncommitted transaction(s) exist. What follows is\n"
-                   "         what is on disk, not a settled state. A mutating\n"
-                   "         command will recover them.\n", pending);
+            printf("WARNING: %d interrupted operation(s). The results below may change\n"
+                   "         when the next operation recovers them.\n", pending);
     }
 
     if (!strcmp(cmd, "list") && json) {
@@ -1612,8 +1610,7 @@ static int real_main(int argc, char **argv)
 
     if (st != PKG_OK && !shown) show(&e);
     if (stop_requested_late)
-        pr_text("Ctrl-C came after files were already being changed; the operation was finished "
-                "rather than left half done.", 0);
+        pr_text("Ctrl-C was received while files were being changed, so the operation was completed.", 0);
 
     write_report(report, run_id, machine, cmd, arg, root, stop, st, &e);
 

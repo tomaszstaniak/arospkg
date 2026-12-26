@@ -107,10 +107,10 @@ void su_decide_where(const su_facts *f, su_where *w)
         w->record = 1;
         if (!f->chosen[0]) {
             w->kind = SU_WHERE_ALONE;
-            snprintf(w->why, sizeof w->why, "used on its own, as you said (--apkg-only)");
+            snprintf(w->why, sizeof w->why, "standalone, as requested (--apkg-only)");
         } else if (f->chosen_ok) {
             where_home(w, SU_WHERE_COPY, f->chosen_managed, f->chosen, f->chosen_root);
-            snprintf(w->why, sizeof w->why, "a copy of the installation in %s, as you said (--drawer)", f->chosen);
+            snprintf(w->why, sizeof w->why, "a copy of the installation in %s, as requested (--drawer)", f->chosen);
         } else {
             w->kind = SU_WHERE_BROKEN; w->record = 0;
             snprintf(w->why, sizeof w->why, "%s is not an arospkg drawer: it has no PkgManager and no "
@@ -121,10 +121,10 @@ void su_decide_where(const su_facts *f, su_where *w)
     if (f->recorded) {
         if (!f->recorded_drawer[0]) {
             w->kind = SU_WHERE_ALONE;
-            snprintf(w->why, sizeof w->why, "used on its own, as recorded when you chose it");
+            snprintf(w->why, sizeof w->why, "standalone, as recorded earlier");
         } else if (f->recorded_ok) {
             where_home(w, SU_WHERE_COPY, f->recorded_managed, f->recorded_drawer, f->recorded_root);
-            snprintf(w->why, sizeof w->why, "a copy of the installation in %s, as recorded when you chose it",
+            snprintf(w->why, sizeof w->why, "a copy of the installation in %s, as recorded earlier",
                      f->recorded_drawer);
         } else {
             w->kind = SU_WHERE_BROKEN;
@@ -136,8 +136,7 @@ void su_decide_where(const su_facts *f, su_where *w)
     }
     if (f->ncand == 0) {
         w->kind = SU_WHERE_ALONE;
-        snprintf(w->why, sizeof w->why, "no PkgManager is known to go with it. If you have one, name its "
-                 "drawer with --drawer, or update from PkgManager's About window");
+        snprintf(w->why, sizeof w->why, "its PkgManager is not known. If there is one, give its drawer with --drawer");
         return;
     }
     {
@@ -203,8 +202,8 @@ int su_may_update(const su_install *in, char *summary, size_t sn, char *why, siz
     if (!(f = owned_home(in))) return SU_FREE;
     if (f->owner_system) {
         snprintf(summary, sn, "%s is part of this AROS system", su_role_name(f->role));
-        snprintf(why, n, "%s belongs to the system package %s and is updated with the system. "
-                 "Nothing was changed.\nFor a newer one before that, install it as an application: apkg install apkg",
+        snprintf(why, n, "%s belongs to the system package %s and is updated with the system. Nothing was changed.\n"
+                         "To use a newer version before the next system update: apkg install apkg",
                  f->path, f->owner);
     } else {
         snprintf(summary, sn, "%s is installed as the package %s", su_role_name(f->role), f->owner);

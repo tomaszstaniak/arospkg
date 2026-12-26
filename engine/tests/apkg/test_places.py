@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Tomasz Staniak
 """Where applications are installed: this time, for one application, for a
-category, for all others. What is installed stays where it is."""
+category, for all others. Installed applications are not moved."""
 import json
 import os
 import subprocess
@@ -58,17 +58,17 @@ class Places(unittest.TestCase):
         shown = self.apkg('place')
         self.assertIn(f'wordcraft goes to {X}', shown)
         self.assertIn(f'the category util goes to {Y}', shown)
-        self.assertIn(f'all others go to {self.x / "All"}', shown)
+        self.assertIn(f'other applications go to {self.x / "All"}', shown)
         # A preview says where and why, and makes nothing.
         said = self.flat('install', 'wordcraft', '--dry-run')
-        self.assertIn('your choice for wordcraft', said)
+        self.assertIn('your rule for wordcraft', said)
         self.assertFalse(X.exists())
         # The rule for the application, before that for its category.
-        self.assertIn('your choice for wordcraft', self.flat('install', 'wordcraft', '--yes'))
+        self.assertIn('your rule for wordcraft', self.flat('install', 'wordcraft', '--yes'))
         self.assertEqual((X / 'wordcraft/program').read_bytes(), b'wordcraft 1.0')
         # What it needs is beside it, so that the place works by itself.
         self.assertTrue((X / 'spell').exists())
-        self.assertIn('your choice for the category util', self.flat('install', 'gridcraft'))
+        self.assertIn('your rule for the category util', self.flat('install', 'gridcraft'))
         self.assertTrue((Y / 'gridcraft').exists())
         self.apkg('remove', 'gridcraft')
         self.assertIn('as you asked', self.flat('install', 'gridcraft', '--to', Z))
@@ -77,7 +77,7 @@ class Places(unittest.TestCase):
         # That once was once.
         self.apkg('remove', 'gridcraft')
         self.apkg('place', '--category', 'util', '--forget')
-        self.assertIn('your usual place', self.flat('install', 'gridcraft'))
+        self.assertIn('your default location', self.flat('install', 'gridcraft'))
         self.assertTrue((self.x / 'All/gridcraft').exists())
         self.apkg('remove', 'gridcraft')
         self.apkg('place', '--forget')
@@ -146,7 +146,7 @@ class Places(unittest.TestCase):
         self.assertEqual({p: p.read_bytes() for p in self.root.rglob('*') if p.is_file()}, main)
         self.assertFalse(self.x.exists())
         self.assertEqual(list(self.y.iterdir()), [])
-        self.assertIn(f'{X} (not available now): gridcraft', self.apkg('place'))
+        self.assertIn(f'{X} (not available): gridcraft', self.apkg('place'))
         self.assertIn('not available now; it holds gridcraft', self.apkg('doctor'))
         self.assertIn(f'Not available now: gridcraft (in {X})', self.apkg('list'))
         self.assertIn('Not available now: gridcraft', self.apkg('outdated'))
@@ -158,7 +158,9 @@ class Places(unittest.TestCase):
         self.assertNotIn('nothing installed', self.apkg('list'))
         self.assertNotIn('No packages are installed', self.apkg('outdated'))
         self.apkg('place', 'wordcraft', X)
-        self.assertIn('that place is not available now', self.flat('install', 'wordcraft', '--yes', code=10))
+        said = self.flat('install', 'wordcraft', '--yes', code=10)
+        self.assertIn('that location is not available', said)
+        self.assertIn('Make its volume available', said)
         self.assertFalse((self.root / 'wordcraft').exists())
         away.rename(self.x)
         self.assertIn('gridcraft', self.names())
@@ -176,7 +178,7 @@ class Places(unittest.TestCase):
         self.apkg('place', 'gridcraft', X)
         self.apkg('install', 'gridcraft')
         other = self.d / 'other-user'
-        self.assertIn('they all go to', self.apkg('place', rules=other))
+        self.assertIn('all applications go to', self.apkg('place', rules=other))
         self.assertIn('gridcraft', self.names(rules=other))
         self.assertIn('already installed', self.apkg('install', 'gridcraft', rules=other, code=10))
         self.apkg('install', 'spell', rules=other)
@@ -227,7 +229,7 @@ class Places(unittest.TestCase):
         self.assertTrue((X / 'wordcraft').exists() and (X / 'spell').exists())
         self.assertIn('wordcraft', self.names())
         said = worker(self.root, 'gridcraft', 59, self.root / 'inside', 1)
-        self.assertIn('cannot lie in the drawer', said)
+        self.assertIn('cannot be inside the main application drawer', said)
         self.s.offer(self.s.main, 'wordcraft', '2.0', b'wordcraft 2.0', depends=['spell'])
         self.s.offer(self.s.main, 'spell', '2.0', b'spell 2.0')
         self.assertEqual(worker(self.root, '-', 61), 'status 0 note \n')
@@ -242,14 +244,17 @@ class Places(unittest.TestCase):
         old = self.d / 'old'
         from test_migrate_move import legacy
         legacy(old, 'thing', '1.0', {'program': b'x'})
-        for place, why in ((self.root / 'Text', 'cannot lie in the drawer'), ('Text', 'full path'),
+        for place, why in ((self.root / 'Text', 'cannot be inside the main application drawer'), ('Text', 'full path'),
                            (old, 'arospkg 0.8 manages'), (self.d / 'nowhere/Text', 'not available')):
             with self.subTest(place=place):
-                self.assertIn(why, self.flat('install', 'gridcraft', '--to', place, code=10))
+                said = self.flat('install', 'gridcraft', '--to', place, code=10)
+                self.assertIn(why, said)
+                self.assertNotIn('belongs to another package', said)
+                self.assertNotIn('may no longer offer it', said)
         self.assertEqual({p: p.read_bytes() for p in self.root.rglob('*') if p.is_file()}, before)
         self.assertFalse((self.root / 'Text').exists() or (old / '.apkg').exists())
         self.apkg('install', 'gridcraft', '--to', self.x)
-        self.assertIn('cannot lie in another place', self.flat('install', 'spell', '--to', self.x / 'Sub', code=10))
+        self.assertIn('cannot be inside another location', self.flat('install', 'spell', '--to', self.x / 'Sub', code=10))
         # The main drawer by its name is the main drawer.
         self.apkg('install', 'spell', '--to', str(self.root) + '/')
         self.assertTrue((self.root / 'spell').exists())

@@ -200,7 +200,7 @@ apkg_status apkg_client_downloads_limit(unsigned mib, apkg_error **e) {
         return ak_fail(e, APKG_UNSUPPORTED, "this setting is kept on AROS only", "");
 #ifdef __AROS__
     if (ak_exists("ENVARC:arospkg") != 1 && mkdir("ENVARC:arospkg", 0777))
-        return ak_fail(e, APKG_IO, "the drawer for your settings cannot be made", "ENVARC:arospkg");
+        return ak_fail(e, APKG_IO, "the drawer for your settings cannot be created", "ENVARC:arospkg");
 #endif
     int n = snprintf(text, sizeof text, "%u\n", mib);
     return pkg_fs_write_atomic(path, text, (size_t)n)

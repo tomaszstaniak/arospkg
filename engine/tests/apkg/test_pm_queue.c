@@ -53,8 +53,8 @@ int main(void)
     pm_queue_ended(&q, &it, 1, NULL);
     assert(!pm_queue_next(&q, &apps, &it));
     pm_queue_result(&q, text, sizeof text);
-    assert(!strcmp(text, "1 done, 1 not done, 1 skipped"));
-    assert(!strcmp(q.trouble, "Install Eza: no network\nRemove Wget: it is not installed any more"));
+    assert(!strcmp(text, "1 done, 1 failed, 1 skipped"));
+    assert(!strcmp(q.trouble, "Install Eza: no network\nRemove Wget: it is no longer installed"));
     /* A removal: the engine's plan names what stays, and no version of what goes. */
     row(1, "wget", "1.0", "1.0"); row(0, "eza", "1.0", "1.0");
     assert(pm_queue_add(&q, PM_Q_REMOVE, &rows[1], "Wget", NULL) == 0 && pm_queue_next(&q, &apps, &it));

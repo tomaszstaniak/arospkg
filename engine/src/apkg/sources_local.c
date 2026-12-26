@@ -621,7 +621,7 @@ static refresh_result refresh_one(apkg_ctx *c, const ak_source *r,
             *status = APKG_OK;
             goto done;
         }
-        snprintf(detail, 160, "the index cannot be kept locally");
+        snprintf(detail, 160, "the index cannot be saved");
         goto failed;
     }
     if (!code)
@@ -637,7 +637,7 @@ static refresh_result refresh_one(apkg_ctx *c, const ak_source *r,
             snprintf(detail, 160,
                      "the source serves other content at the kept sequence");
         } else if ((code = ak_source_keep(c->root, r, live)) != APKG_OK)
-            snprintf(detail, 160, "the index cannot be kept locally");
+            snprintf(detail, 160, "the index cannot be saved");
         if (!code) {
             result = have && v->sequence == info.sequence ? R_UNCHANGED
                                                           : R_UPDATED;
@@ -1107,7 +1107,7 @@ apkg_status apkg_client_source_search(const char *root, const char *text,
     if (!code)
         code = finish(&b, result);
     if (code && e && !*e)
-        ak_fail(e, code, "the kept source indexes cannot be searched", root);
+        ak_fail(e, code, "the saved source indexes cannot be searched", root);
     free(b.data);
     free(hits);
     for (size_t k = 0; channels && k < count; k++)
@@ -1177,7 +1177,7 @@ apkg_status ak_offers_open(const char *root, ak_offers *o, apkg_error **e) {
         ak_tohex(all.bytes, 32, o->digest);
     }
     if (code && e && !*e)
-        ak_fail(e, code, "the kept source indexes cannot be read", root);
+        ak_fail(e, code, "the saved source indexes cannot be read", root);
     free(seen.data);
     free(hits);
     ak_sources_local_free(&local);
@@ -1256,7 +1256,7 @@ apkg_status apkg_client_source_details(const char *root, const char *name,
             hits[kept++] = hits[i];
     if (!code && !kept)
         code = ak_fail(e, APKG_NOT_FOUND,
-                       "no enabled source with a kept index offers this name",
+                       "no enabled source with a saved index offers this name",
                        name);
     if (!code && kept > 1)
         qsort(hits, kept, sizeof *hits, hit_cmp);
@@ -1314,7 +1314,7 @@ apkg_status apkg_client_source_details(const char *root, const char *name,
         code = finish(&b, result);
     }
     if (code && e && !*e)
-        ak_fail(e, code, "the kept source indexes cannot be read", root);
+        ak_fail(e, code, "the saved source indexes cannot be read", root);
     free(b.data);
     free(hits);
     for (size_t k = 0; channels && k < count; k++)

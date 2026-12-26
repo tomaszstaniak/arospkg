@@ -984,7 +984,8 @@ static void places_read(void)
         if (!inst || !inst[0]) {
             if (!inst && !place_trouble[0]) {
                 if (ic == APKG_RECOVERY_REQUIRED)
-                    snprintf(place_trouble, sizeof place_trouble, " \33bAn operation in %.300s was interrupted:\33n in a Shell, run apkg doctor --retry.", places.v[i].path);
+                    snprintf(place_trouble, sizeof place_trouble, " \33bAn operation in %.300s was interrupted.\33n In a "
+                                                                  "Shell, run: apkg doctor --retry", places.v[i].path);
                 else snprintf(place_trouble, sizeof place_trouble, " \33bCould not read %.300s\33n (status %d).", places.v[i].path, (int)ic);
             }
             free(inst);
@@ -1052,7 +1053,8 @@ static void catalogue_read(void)
     if (!strcmp(apps_state, "absent"))
         snprintf(cat_line, sizeof cat_line, "\33bapkg is not set up for applications yet.\33n Choose Settings > Set up AROS Packages.");
     else if (!strcmp(apps_state, "legacy"))
-        snprintf(cat_line, sizeof cat_line, "\33bThe applications in %s are managed by arospkg 0.8.\33n To change them here, import them: Settings > Set up AROS Packages.", root);
+        snprintf(cat_line, sizeof cat_line, "\33bThe applications in %s are managed by arospkg 0.8.\33n To change "
+                                            "them here, use Settings > Set up AROS Packages.", root);
     else if (!strcmp(apps_state, "pending")) {
         char again[PKG_MAXPATH + 64];
         pm_recover_command(root, again, sizeof again);
@@ -1066,7 +1068,8 @@ static void catalogue_read(void)
     else if (!srcs.n)
         snprintf(cat_line, sizeof cat_line, "\33bNo software sources configured.\33n Add AROS Packages in Settings > Preferences.");
     else if (!enabled)
-        snprintf(cat_line, sizeof cat_line, "\33bAll Software Sources are disabled.\33n Enable one in Settings > Preferences.");
+        snprintf(cat_line, sizeof cat_line, "\33bAll software sources are disabled.\33n Enable one in Settings > "
+                                            "Preferences.");
     else if (sc != APKG_OK) {
         char why[300];
         err_line("Could not read the catalogue", e, sc, why, sizeof why);
@@ -1100,7 +1103,7 @@ static void catalogue_read(void)
     }
     if (arch_src.enabled) {
         size_t k = strlen(cat_line);
-        if (!arch_src.has_index) snprintf(cat_line + k, sizeof cat_line - k, " AROS Archives has not been read yet: choose Refresh.");
+        if (!arch_src.has_index) snprintf(cat_line + k, sizeof cat_line - k, " AROS Archives has no index yet. Choose Refresh.");
     }
     if (ic != APKG_OK && ic != APKG_NOT_FOUND && !strcmp(apps_state, "ready")) {
         size_t k = strlen(cat_line);
@@ -1435,11 +1438,11 @@ static void attention_of(const pm_app *a, char *out, size_t n)
 {
     out[0] = 0;
     if (!strcmp(a->state, "away"))
-        snprintf(out, n, "\33bNot available now:\33n it is installed in %s, and that volume is not there.", where_is(a));
+        snprintf(out, n, "\33bNot available:\33n installed in %s, on a volume that is not mounted.", where_is(a));
     else if (needs_now.missing && (!a->installed || a->action == PM_ACT_UPDATE))
         snprintf(out, n, "\33bCannot be %s:\33n this system does not have %s.", a->installed ? "updated" : "installed", needs_now.missing_text);
     else if (a->installed && a->start == PM_START_BROKEN)
-        snprintf(out, n, "\33bCannot be started:\33n %s.", a->why[0] ? a->why : "its description cannot be used");
+        snprintf(out, n, "\33bCannot be started:\33n %s.", a->why[0] ? a->why : "its launch information is not valid");
     else if (a->action == PM_ACT_NONE || a->action == PM_ACT_RESTART || !strcmp(a->state, "system") || !strcmp(a->state, "older")
              || !strncmp(a->state, "archive", 7) || !strcmp(a->state, "other-authority") || !strcmp(a->state, "conflict"))
         snprintf(out, n, "%s", pm_state_text(a->state));
@@ -1542,7 +1545,7 @@ static void show_detail(void)
     else if (r && r->project[0]) tb_add(&b, "\33bWebsite:\33n %s\n", r->project);
     if (a->category[0]) tb_add(&b, "\33bCategory:\33n %s\n", a->category);
     if (a->maturity[0] || a->archive) tb_add(&b, "\33bRelease:\33n %s\n", pm_maturity_word(a->maturity));
-    if (a->preview[0]) tb_add(&b, "\33bAlso offered:\33n %s, %s. It is installed only when you choose it.\n",
+    if (a->preview[0]) tb_add(&b, "\33bAlso available:\33n %s, %s.\n",
                               a->preview, pm_maturity_word(a->preview_maturity));
     if (a->archive) {
         char target[120];
@@ -1564,7 +1567,7 @@ static void show_detail(void)
     }
     if (a->installed && a->start != PM_START_UNKNOWN)
         tb_add(&b, "\33bStart:\33n %s\n", a->start == PM_START_READY ? "from Run" : a->start == PM_START_NONE
-               ? "it has no program to start; use Open folder" : a->why);
+               ? "no program to start; use Open folder" : a->why);
     if (r && exact && (r->runs_on[0] || r->not_on[0]))
         tb_add(&b, "\33bTested on:\33n %s%s%s\n", r->runs_on[0] ? r->runs_on : "-", r->not_on[0] ? "; does not run on " : "", r->not_on);
     if (r && exact && r->tested[0]) tb_add(&b, "\33bRuntime test:\33n %s\n", r->tested);
@@ -1595,8 +1598,8 @@ static void show_detail(void)
     if (r && exact && r->review[0]) tb_add(&b, "\33bReview:\33n %s\n", r->review);
     if (!attention[0] && pm_state_text(a->state)[0]) tb_add(&b, "\n%s\n", pm_state_text(a->state));
     if (r && exact && r->notes[0]) tb_add(&b, "\n\33bNotes\33n\n%s\n", r->notes);
-    if (r) tb_add(&b, "\nPictures, dates, notes, reviews and test reports come from the AROS Packages catalogue, "
-                      "not from the signed package.\n");
+    if (r) tb_add(&b, "\nPictures, dates, notes, reviews and test reports come from the AROS Packages catalogue and "
+                      "are not covered by the package signature.\n");
     lk_show1(LK_PKGABOUT, about);
 
     /* Details: the engine's own inspection, target (CPU and ABI) included. */
@@ -1878,7 +1881,7 @@ static int start(job_kind kind, const job_args *ja)
     busy(1);
     status(kind == JOB_COMMON_SOURCE_INSTALL || kind == JOB_COMMON_INSTALL || kind == JOB_COMMON_SOURCE_REMOVE
                ? "Preparing the plan..." :
-           kind == JOB_COMMON_SOURCES_REFRESH ? "Refreshing the Software Sources..." :
+           kind == JOB_COMMON_SOURCES_REFRESH ? "Refreshing software sources..." :
            kind == JOB_COMMON_UPGRADE_ALL ? "Preparing the updates..." :
            kind == JOB_PRESENT_FETCH ? "Downloading pictures and dates..." :
            kind == JOB_PRESENT_GALLERY ? "Downloading the screenshots..." :
@@ -1886,7 +1889,7 @@ static int start(job_kind kind, const job_args *ja)
            kind == JOB_SU_LOCATE ? "Checking installation..." :
            kind == JOB_SU_STAGE ? "Downloading the update..." :
            kind == JOB_TAKEOVER ? "Importing applications from arospkg 0.8..." :
-           kind == JOB_SIMILAR ? "Asking the project index..." :
+           kind == JOB_SIMILAR ? "Searching for similar projects..." :
            kind == JOB_VERIFY ? "Checking the installed files..." :
            kind == JOB_RUN ? "Starting..." :
            kind == JOB_ARCHIVE_DOWNLOAD || kind == JOB_ARCHIVE_EXTRACT ? "Downloading the archive..." :
@@ -1951,10 +1954,10 @@ static void similar_unset(void)
     lk_begin(LK_SIMILAR);
     lk_add(LK_SIMILAR, "\33bNo project index is set.\33n\n\n", NULL, 0);
     lk_add_plain(LK_SIMILAR,
-        "Nothing was sent. PkgManager asks the index named by the APKG_DISCOVER variable: a web address "
-        "holding {searchTerms} where the words go, at most 511 characters long. To set it for good, in a Shell:\n\n"
+        "Set the APKG_DISCOVER variable to the address of a project index, with {searchTerms} in place of the search "
+        "words (511 characters at most). In a Shell:\n\n"
         "    SetEnv SAVE APKG_DISCOVER \"ADDRESS\"\n\n"
-        "apkg discover reads the same variable.");
+        "The command apkg discover uses the same variable.");
     lk_end(LK_SIMILAR);
     similar_listed = 0;
     similar_note("No project index is set.");
@@ -1966,12 +1969,12 @@ static void similar_hint(void)
     char service[sizeof cur.index_url], host[80], note[200];
     if (!similar_service(service, sizeof service)) { similar_unset(); return; }
     lk_show1(LK_SIMILAR,
-        "Type a name or a few words of description, then Search. The project index answers with the projects "
-        "that resemble them, whatever system they are for.\n\n"
-        "What it lists is not part of the catalogue: PkgManager neither checks nor installs it. Each entry "
-        "leads to the project's own page.");
+        "Enter a name or a few words of description, then choose Search. Results can include projects for any "
+        "system.\n\n"
+        "The results are not part of the catalogue and PkgManager cannot install them. Each entry links to the "
+        "project's page.");
     pm_similar_host(service, host, sizeof host);
-    snprintf(note, sizeof note, "Search sends the words to %s.", host[0] ? host : "the project index");
+    snprintf(note, sizeof note, "The search words are sent to %s.", host[0] ? host : "the project index");
     similar_note(note);
 }
 
@@ -1988,8 +1991,8 @@ static unsigned long similar_done(char *packed, int ok, const char *why)
     pm_similar_row r;
     lk_begin(LK_SIMILAR);
     if (!ok || !pm_similar_open(packed, &count, &more, &at)) {
-        lk_add(LK_SIMILAR, "\33bThe project index gave no answer.\33n\n\n", NULL, 0);
-        lk_add_plain(LK_SIMILAR, ok ? "its answer could not be read" : why);
+        lk_add(LK_SIMILAR, "\33bThe project index did not respond.\33n\n\n", NULL, 0);
+        lk_add_plain(LK_SIMILAR, ok ? "its response could not be read" : why);
         lk_end(LK_SIMILAR);
         similar_listed = 0;
         similar_note("Nothing listed.");
@@ -2012,7 +2015,7 @@ static unsigned long similar_done(char *packed, int ok, const char *why)
         if (r.description[0]) { lk_add_plain(LK_SIMILAR, "\n"); lk_add_plain(LK_SIMILAR, r.description); }
         if (r.url[0]) { lk_add_plain(LK_SIMILAR, "\n"); lk_add_field(LK_SIMILAR, NULL, r.url); }
     }
-    if (!shown) lk_add_plain(LK_SIMILAR, "The project index knows no project that resembles these words.");
+    if (!shown) lk_add_plain(LK_SIMILAR, "No similar projects found.");
     lk_end(LK_SIMILAR);
     similar_listed = 1;
     if (more) snprintf(note, sizeof note, "%lu project%s listed; the index had %lu more.", shown, shown == 1 ? "" : "s", (unsigned long)more);
@@ -2034,9 +2037,9 @@ static void similar_go(const char *origin)
     while (*p == ' ') p++;
     snprintf(words, sizeof words, "%s", p);
     for (n = strlen(words); n && words[n - 1] == ' '; n--) words[n - 1] = 0;
-    if (!words[0]) { similar_note("Type a name or a few words first."); return; }
+    if (!words[0]) { similar_note("Enter a name or a few words first."); return; }
     if (!similar_service(service, sizeof service)) { similar_unset(); return; }
-    if (busy_now()) { similar_note("PkgManager is busy: search again when the operation under way has ended."); return; }
+    if (busy_now()) { similar_note("PkgManager is busy. Search again when the current operation has finished."); return; }
     memset(&ja, 0, sizeof ja);
     ja.endpoint = words;
     ja.channel = service;
@@ -2079,7 +2082,7 @@ static void upall_queue_archives(void)
 static const char *upall_archives(int alone)
 {
     static char text[400];
-    size_t k = (size_t)snprintf(text, sizeof text, "%sNot signed, each to be confirmed by itself:", alone ? "" : " ");
+    size_t k = (size_t)snprintf(text, sizeof text, "%sUnsigned, confirmed separately:", alone ? "" : " ");
     int i;
     for (i = 0; i < apps.n && k < sizeof text; i++)
         if (apps.v[i].action == PM_ACT_UPDATE && apps.v[i].archive)
@@ -2131,7 +2134,7 @@ static int script_gate(rx_job *j, job_kind kind)
     if (!a || kind == JOB_ARCHIVE_DOWNLOAD || kind == JOB_ARCHIVE_EXTRACT) return 0;
     if (!strcmp(a->state, "away")) {
         code = "NOTALLOWED";
-        snprintf(why, sizeof why, "%s is installed in %.200s, which is not available now.", pm_app_title(a), where_is(a));
+        snprintf(why, sizeof why, "%s is installed in %.200s, which is not available.", pm_app_title(a), where_is(a));
     } else if (kind == JOB_COMMON_SOURCE_INSTALL && a->installed) {
         code = "EXISTS";
         snprintf(why, sizeof why, "%s is already installed (version %s).", pm_app_title(a), a->installed_version);
@@ -2140,7 +2143,7 @@ static int script_gate(rx_job *j, job_kind kind)
         snprintf(why, sizeof why, "%s is not installed.", pm_app_title(a));
     } else if (kind == JOB_UPGRADE && a->action != PM_ACT_UPDATE) {
         code = "NOTALLOWED";
-        snprintf(why, sizeof why, "%s", pm_state_text(a->state)[0] ? pm_state_text(a->state) : "There is nothing newer to update to.");
+        snprintf(why, sizeof why, "%s", pm_state_text(a->state)[0] ? pm_state_text(a->state) : "No newer version is available.");
     }
     if (!code) return 0;
     finish(j, RXJ_FAILED, code, why);
@@ -2175,7 +2178,8 @@ static int script_unattended(void)
 static int takeover_offer(int ask);
 static int legacy_gate(rx_job *j, job_kind kind)
 {
-    const char *why = "The applications here are managed by arospkg 0.8. To change them, import them first: Settings > Set up AROS Packages.";
+    const char *why = "These applications are managed by arospkg 0.8. Import them first with Settings > Set up AROS "
+                      "Packages.";
     if (!legacy_root()) return 0;
     if (kind != JOB_COMMON_SOURCE_INSTALL && kind != JOB_REMOVE && kind != JOB_UPGRADE && kind != JOB_ROLLBACK && kind != JOB_COMMON_UPGRADE_ALL
         && kind != JOB_COMMON_SOURCE_ADD && kind != JOB_COMMON_SOURCE_REMOVE) return 0;
@@ -2237,7 +2241,7 @@ static void ask_for(pm_qkind kind, const pm_app *a, const char *place)
         rc = pm_queue_add(&queue, kind, &was, name, place);
     } else rc = pm_queue_add(&queue, kind, a, shown, place);
     pm_queue_text(&queue, list, sizeof list);
-    if (rc < 0) snprintf(line, sizeof line, "It cannot wait: %s", queue.n == PM_QUEUE_MAX ? "too much is waiting already." : "it is not offered now.");
+    if (rc < 0) snprintf(line, sizeof line, "Could not add it to the queue: %s", queue.n == PM_QUEUE_MAX ? "the queue is full." : "it is no longer available.");
     else snprintf(line, sizeof line, "Waiting: %s.", list);
     logline("queue: %d %s rc=%d waiting=%d", (int)kind, queue.n ? queue.v[queue.n - 1].name : "-", rc, queue.n);
     relist_keep("queue");
@@ -2260,7 +2264,7 @@ static void unqueue(const pm_app *a)
     char list[300], line[400];
     if (!a || !pm_queue_drop(&queue, a->name)) return;
     pm_queue_text(&queue, list, sizeof list);
-    snprintf(line, sizeof line, "%s does not wait any more.%s%s", pm_app_title(a), queue.n ? " Waiting: " : "", list);
+    snprintf(line, sizeof line, "Removed %s from the queue.%s%s", pm_app_title(a), queue.n ? " Waiting: " : "", list);
     logline("queue: %s taken back, waiting=%d", a->name, queue.n);
     relist_keep("queue");
     status(line);
@@ -2286,7 +2290,7 @@ static void queue_step(void)
     {
         char line[200];
         int more = queue.done + queue.failed + queue.skipped > 1 || queue.failed || queue.skipped;
-        snprintf(line, sizeof line, "All that waited is finished: %s.", text);
+        snprintf(line, sizeof line, "Queue finished: %s.", text);
         if (more) status(line);
     }
     snprintf(text, sizeof text, "%s", queue.trouble);
@@ -2294,7 +2298,7 @@ static void queue_step(void)
     if (text[0] && !auto_yes) {
         static char broken[1300];
         wrap_text(text, 72, broken, sizeof broken);
-        MUI_Request(app, win, 0, (STRPTR)"PkgManager", (STRPTR)"OK", (STRPTR)"\33bNot everything that waited was done\33n\n\n%s", (IPTR)broken);
+        MUI_Request(app, win, 0, (STRPTR)"PkgManager", (STRPTR)"OK", (STRPTR)"\33bSome queued operations were not completed\33n\n\n%s", (IPTR)broken);
     }
 }
 
@@ -2668,13 +2672,12 @@ static void su_at_start(void)
         if (hits || doubt) logline("system copies: %d to put back, %d in doubt: %s", hits, doubt, said);
         if (!hits || auto_yes) return;
         wrap_text(said, 72, wide, sizeof wide);
-        if (MUI_Request(app, win, 0, (STRPTR)"Repair the system's apkg", (STRPTR)"_Put it back|_Not now",
-                        (STRPTR)"%s\nThe system's own file can be put back from the copy the update kept.\n"
-                                "Until then the system reports a changed file and its next update may stop.\n"
-                                "PkgManager and your applications stay as they are.", (IPTR)wide) != 1) return;
+        if (MUI_Request(app, win, 0, (STRPTR)"Repair the system's apkg", (STRPTR)"_Restore|_Not now",
+                        (STRPTR)"%s\nThe system's own file can be restored from the copy saved by that update.\n"
+                                "Until then, the system reports a changed file and its next update may stop.", (IPTR)wide) != 1) return;
         hits = su_system_copies(1, said, sizeof said, &doubt);
         logline("system copies put back: %d, %d in doubt: %s", hits, doubt, said);
-        wrap_text(said[0] ? said : "Nothing had to be put back.", 72, wide, sizeof wide);
+        wrap_text(said[0] ? said : "No file needed restoring.", 72, wide, sizeof wide);
         MUI_Request(app, win, 0, (STRPTR)"Repair the system's apkg", (STRPTR)"OK", (STRPTR)"%s", (IPTR)wide);
     }
 }
@@ -2726,8 +2729,9 @@ static void src_show(void)
     pm_source *s = src_selected();
     int off = busy_now();
     if (s == &arch_src) {
-        snprintf(text, sizeof text, "\33b%s\33n (%s)\naddress %s\nindex: %s\nUploads by many authors, without signatures. "
-                 "An application is installed from it only after you confirm it.", s->name, s->enabled ? "enabled" : "disabled",
+        snprintf(text, sizeof text, "\33b%s\33n (%s)\naddress %s\nindex: %s\n"
+                                    "Archives uploaded by their authors, without signatures. Each installation is "
+                                    "confirmed separately.", s->name, s->enabled ? "enabled" : "disabled",
                  s->endpoint, s->has_index ? "kept" : "none");
         lk_show1(LK_PREFS, text);
     } else if (!s) lk_show1(LK_PREFS, srcs.n ? "Select a source." : "No software sources configured.");
@@ -3041,7 +3045,7 @@ static void add_ok(void)
         if (!u || (strncmp((const char *)u, "https://", 8) && strncmp((const char *)u, "http://", 7)) ||
             strlen((const char *)u) >= sizeof url) {
             MUI_Request(app, win_add, 0, (STRPTR)"Add Software Source", (STRPTR)"OK", (STRPTR)"%s",
-                        (IPTR)"Type the repository's address, as its publisher gives it: https://...");
+                        (IPTR)"Enter the repository's address (https://...).");
             return;
         }
         snprintf(url, sizeof url, "%s", (const char *)u);
@@ -3102,8 +3106,7 @@ static void add_discovered(const char *json, int code, const char *why)
         return;
     }
     snprintf(text, sizeof text, "\33b%s\33n\n\nPublisher:  %s\nPlatform:  %s\nAddress:  %s\nChannel:  %s\n\n"
-             "PkgManager adds it only if this system already trusts its publisher's key.\n"
-             "Its applications are listed after the first refresh.",
+                                "It can be added only if this system already trusts its publisher's key.",
              name, pub[0] ? pub : "not given", target, endpoint, channel);
     if (MUI_Request(app, win, 0, (STRPTR)"Add Software Source", (STRPTR)"_Add Source|_Cancel", (STRPTR)"%s", (IPTR)text) != 1)
         return;
@@ -3209,7 +3212,7 @@ static void install_in(void)
     LONG said;
     if (!a || busy_now()) return;
     if (!can.install) {
-        status(a->installed ? "It is installed already. An installed application stays where it is." : "It cannot be installed now.");
+        status(a->installed ? "It is already installed. Installed applications are not moved." : "It cannot be installed now.");
         return;
     }
     /* The package manager itself stays in the main drawer. */
@@ -3231,7 +3234,7 @@ static void install_in(void)
              category[0] ? "For the _category " : "", category, category[0] ? "|" : "");
     said = MUI_Request(app, win, 0, (STRPTR)"Install location", (STRPTR)buttons,
                        (STRPTR)"Install %s in\n\33b%s\33n\n\nUse this drawer:\n\n"
-                               "Applications that are installed already stay where they are.", (IPTR)name, (IPTR)path);
+                               "Installed applications are not moved.", (IPTR)name, (IPTR)path);
     if (!said) return;
     if (said > 2 && !category[0]) said++;
     if (said == 2 && !rule_set("app", id, path)) return;
@@ -3250,7 +3253,7 @@ static void archive_get(job_kind kind)
     job_args ja;
     if (!a || !can.fetch || busy_now()) return;
     snprintf(id, sizeof id, "%s", a->name);
-    ask_drawer(kind == JOB_ARCHIVE_EXTRACT ? "Unpack the archive in this drawer" : "Download the archive to this drawer", last, drawer, sizeof drawer);
+    ask_drawer(kind == JOB_ARCHIVE_EXTRACT ? "Extract the archive to this drawer" : "Download the archive to this drawer", last, drawer, sizeof drawer);
     if (!drawer[0]) return;
     snprintf(last, sizeof last, "%s", drawer);
     memset(&ja, 0, sizeof ja);
@@ -3269,9 +3272,9 @@ static void places_settings(void)
     if (busy_now()) return;
     k = (size_t)snprintf(text, sizeof text, "\33bApplications are in\33n\n%s\n", root);
     for (i = 0; i < places.n && k < sizeof text; i++)
-        k += (size_t)snprintf(text + k, sizeof text - k, "%.300s: %.200s%s\n", places.v[i].path, places.v[i].names[0] ? places.v[i].names : "none now",
-                              places.v[i].here ? "" : " (not available now)");
-    if (k < sizeof text) k += (size_t)snprintf(text + k, sizeof text - k, "\n\33bNew ones go to\33n\n");
+        k += (size_t)snprintf(text + k, sizeof text - k, "%.300s: %.200s%s\n", places.v[i].path, places.v[i].names[0] ? places.v[i].names : "none",
+                              places.v[i].here ? "" : " (not available)");
+    if (k < sizeof text) k += (size_t)snprintf(text + k, sizeof text - k, "\n\33bNew applications are installed in\33n\n");
     if (apkg_client_place_rules(&rules, NULL) == APKG_OK && rules)
         for (p = rules; *p && k < sizeof text; p += strcspn(p, "\n"), p += *p == '\n') {
             char kind[12] = "", what[204] = "", to[300] = "";
@@ -3283,12 +3286,12 @@ static void places_settings(void)
     apkg_client_text_free(rules);
     if (k < sizeof text)
         snprintf(text + k, sizeof text - k, "%s%s\n\nTo choose for one application or category, select an application\n"
-                 "and use Package > Install in...%s", chosen || places.n ? "all others: " : "", usual ? path : root,
-                 chosen ? "\nTo take such a choice back, type apkg place --help in a Shell." : "");
-    said = MUI_Request(app, win, 0, (STRPTR)"Install locations", (STRPTR)(usual ? "_OK|_Drawer for all others...|_Usual drawer again"
-                                                                                : "_OK|_Drawer for all others..."), (STRPTR)"%s", (IPTR)text);
+                 "and use Package > Install in...%s", chosen || places.n ? "default: " : "", usual ? path : root,
+                 chosen ? "\nTo remove such a rule, see apkg place --help in a Shell." : "");
+    said = MUI_Request(app, win, 0, (STRPTR)"Install locations", (STRPTR)(usual ? "_OK|_Change default...|_Reset default"
+                                                                                : "_OK|_Change default..."), (STRPTR)"%s", (IPTR)text);
     if (said == 2) {
-        ask_drawer("New applications go to", usual ? path : root, drawer, sizeof drawer);
+        ask_drawer("Default drawer for new applications", usual ? path : root, drawer, sizeof drawer);
         if (drawer[0] && drawer_fits(drawer, path, sizeof path) && rule_set("default", NULL, path)) {
             snprintf(text, sizeof text, "New applications are installed in %s.", path);
             status(text);
@@ -3578,12 +3581,12 @@ static int on_message(pm_msg *m)
                main window says only that it is there. */
             unsigned long listed = similar_done(m->common_record, ok, why);
             if (ok) snprintf(line, sizeof line, "The project index listed %lu project%s", listed, listed == 1 ? "" : "s");
-            else snprintf(line, sizeof line, "Could not ask the project index: %s", why);
+            else snprintf(line, sizeof line, "Could not search for similar projects: %s", why);
             todo[0] = 0;
             restart = PM_RESTART_NONE;
         } else if (kind == JOB_COMMON_SOURCES_REFRESH) {
             /* What it brought is said once the new record is read, below. */
-            if (ok) snprintf(line, sizeof line, "Refreshed %s%s%s", *name ? name : "the Software Sources", m->note[0] ? "; " : "", m->note);
+            if (ok) snprintf(line, sizeof line, "Refreshed %s%s%s", *name ? name : "the software sources", m->note[0] ? "; " : "", m->note);
             else snprintf(line, sizeof line, "Could not refresh: %s", why);
             pm_trouble_note(&trouble, m->common_record);
             logline("refresh report: %s", m->common_record ? m->common_record : "-");
@@ -3636,9 +3639,9 @@ static int on_message(pm_msg *m)
         }
         if (kind == JOB_COMMON_SOURCE_ADD && (code == APKG_TRUST || code == APKG_SIGNATURE)) {
             snprintf(line, sizeof line, "%s was not added: this system does not trust its publisher's key.", name);
-            snprintf(todo, sizeof todo, "Nothing was changed. PkgManager does not add a new publisher's key on its own.\n"
-                     "The repository's instructions say how to add its trust policy (apkg policy), or\n"
-                     "ask the distribution that made this system.");
+            snprintf(todo, sizeof todo, "Nothing was changed. To trust this publisher, add its trust policy as the\n"
+                                        "repository's instructions describe (apkg policy), or ask the maker of your "
+                                        "distribution.");
         }
         if (m->common_outcome == APKG_NEEDS_RECOVERY) {
             snprintf(line, sizeof line, "The operation was interrupted. Recovery is required before further changes.");
@@ -3780,7 +3783,7 @@ static void close_requested(void)
     apkg_cancel_request(cur.common_cancel);
     if (active) active->cancel_asked = 1;
     logline("close requested during %s can_cancel=%d", last_phase[0] ? last_phase : "start", last_can_cancel);
-    status(last_can_cancel ? "Cancelling, then closing..." : "PkgManager closes when the current operation finishes...");
+    status(last_can_cancel ? "Cancelling, then closing..." : "Waiting for the current operation to finish...");
     SetAttrs(btn_cancel, MUIA_Disabled, TRUE, TAG_DONE);
 }
 
@@ -4370,7 +4373,7 @@ static int real_main(int argc, char **argv)
             { NM_ITEM,  (STRPTR)"Remove",         NULL, 0, 0, (APTR)ID_REMOVE },
             { NM_ITEM,  NM_BARLABEL,              NULL, 0, 0, NULL },
             { NM_ITEM,  (STRPTR)"Download archive...", NULL, 0, 0, (APTR)ID_GET },
-            { NM_ITEM,  (STRPTR)"Unpack archive...",   NULL, 0, 0, (APTR)ID_UNPACK },
+            { NM_ITEM,  (STRPTR)"Extract archive...",   NULL, 0, 0, (APTR)ID_UNPACK },
             { NM_TITLE, (STRPTR)"Settings",       NULL, 0, 0, NULL },
             { NM_ITEM,  (STRPTR)"Preferences...", (STRPTR)"P", 0, 0, (APTR)ID_PREFS },
             { NM_ITEM,  (STRPTR)"Install locations...", NULL, 0, 0, (APTR)ID_PLACES },
@@ -4388,7 +4391,7 @@ static int real_main(int argc, char **argv)
         MUIA_Application_Title,       (IPTR)"PkgManager",
         MUIA_Application_Author,      (IPTR)AROSPKG_AUTHOR,
         MUIA_Application_Version,     (IPTR)"$VER: PkgManager " PM_VERSION " (" PM_DATE ")",
-        MUIA_Application_Description, (IPTR)"Install software from Software Sources",
+        MUIA_Application_Description, (IPTR)"Finds, installs and updates software",
         MUIA_Application_Base,        (IPTR)"PKGMANAGER",
         SubWindow, (win = WindowObject,
             MUIA_Window_Title, (IPTR)title,
@@ -4431,7 +4434,7 @@ static int real_main(int argc, char **argv)
                                         MUIA_Background,     MUII_ButtonBack,
                                         MUIA_ShowSelState,   FALSE,
                                         MUIA_CycleChain,     1,
-                                        MUIA_ShortHelp,      (IPTR)"Show only installed applications in the chosen view or category.",
+                                        MUIA_ShortHelp,      (IPTR)"Show only installed applications.",
                                     End),
                                     Child, Label1("Installed only"),
                                     Child, (btn_upall  = SimpleButton("Update all...")),
@@ -4444,7 +4447,7 @@ static int real_main(int argc, char **argv)
                                         Child, Label1("Release:"),
                                         Child, (cyc_release = CycleObject, ButtonFrame, MUIA_CycleChain, 1,
                                             MUIA_Cycle_Entries, (IPTR)release_entries,
-                                            MUIA_ShortHelp, (IPTR)"Show only releases their authors call Stable, Testing or Experimental.",
+                                            MUIA_ShortHelp, (IPTR)"Filter by release type: Stable, Testing or Experimental.",
                                         End),
                                     End),
                                     Child, (grp_origin = HGroup,
@@ -4460,7 +4463,8 @@ static int real_main(int argc, char **argv)
                                         MUIA_Background,     MUII_ButtonBack,
                                         MUIA_ShowSelState,   FALSE,
                                         MUIA_CycleChain,     1,
-                                        MUIA_ShortHelp,      (IPTR)"List the archives of AROS Archives for other systems too. They can be downloaded, not installed.",
+                                        MUIA_ShortHelp,      (IPTR)"Include AROS Archives entries for other systems. They can "
+                                                                   "be downloaded or extracted, but not installed.",
                                     End),
                                     Child, Label1("Archives for other systems"),
                                     End),
@@ -4491,7 +4495,7 @@ static int real_main(int argc, char **argv)
                                             Child, (btn_open    = SimpleButton("Open folder")),
                                             Child, (btn_details = SimpleButton("Details...")),
                                             Child, (btn_similar = help_button("Similar...",
-                                                "Ask the project index for projects that resemble a name or a few words.")),
+                                                "Search the project index by name or description.")),
                                         End),
                                         Child, VSpace(0),
                                     End),
@@ -4530,10 +4534,10 @@ static int real_main(int argc, char **argv)
                                     Child, (btn_remove2 = SimpleButton("Remove")),
                                 End),
                                 Child, (HGroup,
-                                    Child, (btn_get2    = help_button("Download...", "Save the archive in a drawer you choose.")),
-                                    Child, (btn_unpack2 = help_button("Extract...", "Extract the archive to a drawer you choose. Nothing in it is started.")),
+                                    Child, (btn_get2    = help_button("Download...", "Download the archive to a drawer without installing it.")),
+                                    Child, (btn_unpack2 = help_button("Extract...", "Extract the archive to a drawer without installing it.")),
                                 End),
-                                Child, (btn_preview2 = help_button(" ", "Install the newer release its author does not call Stable. You see what changes first.")),
+                                Child, (btn_preview2 = help_button(" ", "Install the newer Testing or Experimental release.")),
                                 Child, VSpace(0),
                             End),
                         End),
@@ -4633,9 +4637,9 @@ static int real_main(int argc, char **argv)
                         End),
                         Child, lk_view(LK_PREFS, 4, LK_V_FRAME, 64),
                         Child, (HGroup,
-                            Child, (btn_src_add     = help_button("Add...", "Add a source by its address, such as https://apkg.cc/packages.")),
+                            Child, (btn_src_add     = help_button("Add...", "Add a source by its address.")),
                             Child, (btn_src_remove  = help_button("Remove...", "Remove the selected source from the list. Installed applications are kept.")),
-                            Child, (btn_src_toggle  = help_button("Enable/Disable", "Include or exclude the selected source. You can also double-click it or click its box.")),
+                            Child, (btn_src_toggle  = help_button("Enable/Disable", "Enable or disable the selected source.")),
                             Child, (btn_src_refresh = help_button("Refresh", "Download the selected source's index now.")),
                         End),
                     End),
@@ -4652,7 +4656,7 @@ static int real_main(int argc, char **argv)
                         Child, VSpace(0),
                         Child, (HGroup,
                             Child, (btn_sys_check = help_button("Check for updates",
-                                "Ask this system's update source whether a newer system is published. Nothing is installed.")),
+                                "Check this system's update source for a newer version.")),
                             Child, (btn_sys_details = help_button("Details...",
                                 "The update source's address and channel id, and the command that installs an update.")),
                             Child, HSpace(0),
@@ -4672,7 +4676,8 @@ static int real_main(int argc, char **argv)
                             Child, (cyc_dl = CycleObject,
                                 MUIA_CycleChain, 1,
                                 MUIA_Cycle_Entries, (IPTR)dl_names,
-                                MUIA_ShortHelp, (IPTR)"The space downloaded archives may take. Those unused the longest are removed first.",
+                                MUIA_ShortHelp, (IPTR)"Maximum space for downloaded archives. The least recently "
+                                                      "used are removed first.",
                             End),
                             Child, (btn_dl_clear = help_button("Clear", "Remove all downloaded archives. Installed applications and rollback are not affected.")),
                             Child, HSpace(0),
@@ -4694,13 +4699,13 @@ static int real_main(int argc, char **argv)
                     Child, Label2("Address:"),
                     Child, (str_add_url = StringObject, MUIA_Frame, MUIV_Frame_String, MUIA_CycleChain, 1,
                         MUIA_String_MaxLen, PM_SOURCE_URL, MUIA_ShortHelp,
-                        (IPTR)"The repository's address, as its publisher gives it, such as https://apkg.cc/packages.", End),
+                        (IPTR)"The repository's address, for example https://apkg.cc/packages.", End),
                 End),
                 Child, (grp_add_adv = ColGroup(2),
                     MUIA_ShowMe, FALSE,
                     Child, Label2("Name:"),
                     Child, (str_add_name = StringObject, MUIA_Frame, MUIV_Frame_String, MUIA_CycleChain, 1,
-                        MUIA_String_MaxLen, PM_SOURCE_NAME, MUIA_ShortHelp, (IPTR)"A short name of your choice, such as aros-archives.", End),
+                        MUIA_String_MaxLen, PM_SOURCE_NAME, MUIA_ShortHelp, (IPTR)"A short name for this source.", End),
                     Child, Label2("Channel id:"),
                     Child, (str_add_id = StringObject, MUIA_Frame, MUIV_Frame_String, MUIA_CycleChain, 1,
                         MUIA_String_MaxLen, 33, MUIA_ShortHelp, (IPTR)"32 hexadecimal digits, published with the source.", End),
@@ -4722,7 +4727,7 @@ static int real_main(int argc, char **argv)
                     Child, Label2("Words:"),
                     Child, (str_similar = StringObject, MUIA_Frame, MUIV_Frame_String, MUIA_CycleChain, 1,
                         MUIA_String_MaxLen, PM_SIMILAR_WORDS + 1,
-                        MUIA_ShortHelp, (IPTR)"A name, or a few words of description; Return searches.", End),
+                        MUIA_ShortHelp, (IPTR)"A name or a few words of description.", End),
                     Child, (btn_similar_go = SimpleButton("_Search")),
                 End),
                 Child, lk_view(LK_SIMILAR, 14, LK_V_SCROLL, 72),
@@ -4782,8 +4787,8 @@ static int real_main(int argc, char **argv)
     NOTIFY_PRESS(btn_details, ID_DETAILS);
     NOTIFY_PRESS(btn_upall, ID_UPGRADEALL);
     NOTIFY_PRESS(btn_update, ID_UPDATE);
-    SetAttrs(btn_upall,  MUIA_HorizWeight, 0, MUIA_ShortHelp, (IPTR)"Update every installed application that has a newer version, one after the other.", TAG_DONE);
-    SetAttrs(btn_update, MUIA_HorizWeight, 0, MUIA_ShortHelp, (IPTR)"Download the indexes of the enabled Software Sources again.", TAG_DONE);
+    SetAttrs(btn_upall,  MUIA_HorizWeight, 0, MUIA_ShortHelp, (IPTR)"Update all installed applications.", TAG_DONE);
+    SetAttrs(btn_update, MUIA_HorizWeight, 0, MUIA_ShortHelp, (IPTR)"Download the current indexes of all enabled sources.", TAG_DONE);
     NOTIFY_PRESS(btn_back, ID_BACK);
     NOTIFY_PRESS(btn_cancel, ID_CANCEL);
     NOTIFY_PRESS(btn_proceed, ID_PROCEED);
@@ -4791,7 +4796,7 @@ static int real_main(int argc, char **argv)
     NOTIFY_PRESS(btn_tech, ID_TECH);
     NOTIFY_PRESS(btn_prev, ID_PREV);
     NOTIFY_PRESS(btn_next, ID_NEXT);
-    SetAttrs(btn_tech, MUIA_ShortHelp, (IPTR)"The full plan: every file, size and checksum.", TAG_DONE);
+    SetAttrs(btn_tech, MUIA_ShortHelp, (IPTR)"Show every file, size and checksum.", TAG_DONE);
     /* Esc is Zune's window-close key: in the confirmation it declines. */
     DoMethod(win_confirm, MUIM_Notify, MUIA_Window_CloseRequest, TRUE, (IPTR)app, 2, MUIM_Application_ReturnID, ID_DECLINE);
     DoMethod(win_prefs, MUIM_Notify, MUIA_Window_CloseRequest, TRUE, (IPTR)app, 2, MUIM_Application_ReturnID, ID_PREFS_CLOSE);
@@ -5007,8 +5012,8 @@ static int real_main(int argc, char **argv)
         case ID_CANCEL:
             if (in_flight && queue.n && !auto_yes) {
                 long seq = cur.seq;
-                LONG said = MUI_Request(app, win, 0, (STRPTR)"Cancel", (STRPTR)"_Cancel it|Cancel _everything|_Go on",
-                                        (STRPTR)"Cancel the running operation?\n\nOperations waiting after it: %ld", (IPTR)queue.n);
+                LONG said = MUI_Request(app, win, 0, (STRPTR)"Cancel", (STRPTR)"_Stop this one|Stop _all|_Continue",
+                                        (STRPTR)"Stop the current operation?\n\nOperations in the queue: %ld", (IPTR)queue.n);
                 if (!said || !in_flight || cur.seq != seq) break;
                 if (said == 2) queue.n = 0;
             }

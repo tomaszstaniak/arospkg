@@ -114,12 +114,16 @@ void pkg_days_ago(int days, char out[11]) {
 
 /* ---- errors --------------------------------------------------------------- */
 
-/* What PkgManager's window calls something, as the Shell does it. */
+/* Advice written for PkgManager's window, as commands. */
 static void in_shell_words(char *text, size_t size) {
     static const char *const words[][2] = {
         {"Choose Refresh", "Type apkg update"},
         {"choose Refresh", "type apkg update"},
-        {"in Settings > Preferences", "in PkgManager's Settings > Preferences"}};
+        {"Add a software source in Settings > Preferences", "Add a software source with apkg source-add"},
+        {"Enable a software source in Settings > Preferences", "Enable a software source with apkg sources enable"},
+        {"Refresh that source in Settings > Preferences, or disable it",
+         "Type apkg update, or disable that source with apkg sources disable"},
+        {"in Settings > Preferences", "with apkg sources disable"}};
     for (size_t i = 0; i < sizeof words / sizeof *words; i++) {
         char *at = strstr(text, words[i][0]), rest[500];
         if (!at)
@@ -310,9 +314,8 @@ static pkg_status away(pkg_ctx *c, const char *id, pkg_err *e) {
             snprintf(name, sizeof name, "%.*s", (int)len, w);
             if (!same_id(name, id))
                 continue;
-            snprintf(why, sizeof why, "It is in %.*s, which is not there. Make that volume available and try again; "
-                     "nothing was changed.", (int)n, p);
-            return pkg_fail(e, PKG_E_NOT_FOUND, "the place it is installed in is not available", why, id);
+            snprintf(why, sizeof why, "It is installed in %.*s, which is not available. Nothing was changed.", (int)n, p);
+            return pkg_fail(e, PKG_E_NOT_FOUND, "its install location is not available", why, id);
         }
     }
     return PKG_OK;
@@ -452,11 +455,11 @@ void view_signature(pkg_ctx *c, const char *id, char *out, size_t n) {
     record_text(text, "archive", file, sizeof file);
     record_text(text, "archive_sha256", sha, sizeof sha);
     if (*file)
-        snprintf(out, n, "none -- %.120s of AROS Archives, SHA-256 %.16s... computed at download", file, sha);
+        snprintf(out, n, "none (%.120s from AROS Archives, SHA-256 %.16s... at download)", file, sha);
     else if (!strcmp(sig, "verified"))
         snprintf(out, n, "verified, by %s", who);
     else
-        snprintf(out, n, "none -- installed by arospkg 0.8, checked by size and SHA-256");
+        snprintf(out, n, "none (installed by arospkg 0.8, checked by size and SHA-256)");
 }
 
 /* ---- reading: 0.8's code on these texts ------------------------------------ */
@@ -484,7 +487,7 @@ pkg_status pkg_query(pkg_ctx *c, const char *index_path, const char *term, pkg_e
     memset(out, 0, sizeof *out);
     const char *idx = catalogue(c, index_path, &len);
     if (!idx)
-        return pkg_fail(e, PKG_E_NOT_FOUND, "no index -- run apkg update first", "", shown(c, index_path));
+        return pkg_fail(e, PKG_E_NOT_FOUND, "no index; run apkg update first", "", shown(c, index_path));
     if ((i = entries_from_index_on(idx, len, term, pkg_arch(), my_abi(), pkg_abi_show_all(), out, hidden)) != 0) {
         pkg_entries_free(out);
         return cannot_use(e, i, shown(c, index_path));
@@ -539,9 +542,9 @@ pkg_status view_archive_get(pkg_ctx *c, const char *id, int unpack, const char *
     const ak_archive *a = ak_archives_find(archives(c), id);
     if (!a)
         return pkg_fail(e, PKG_E_NOT_FOUND, ak_archives_enabled(c->root) ? "AROS Archives has no archive of this name"
-                                                                       : "AROS Archives is not turned on",
+                                                                       : "AROS Archives is not enabled",
                         ak_archives_enabled(c->root) ? "Look for it with: apkg search"
-                                                     : "Turn it on with: apkg sources enable \"" APKG_ARCHIVES_NAME "\"", id);
+                                                     : "Enable it with: apkg sources enable \"" APKG_ARCHIVES_NAME "\"", id);
     apkg_status code = unpack ? ak_archive_extract(a, directory, where, &digest, &err)
                               : ak_archive_download(a, directory, where, &digest, &err);
     if (code) {
@@ -675,7 +678,7 @@ pkg_status pkg_requirements(pkg_ctx *c, const char *index_path, const char *id,
     out[0] = 0;
     c = at(c, id);
     idx = catalogue(c, index_path, &len);
-    if (!idx) return pkg_fail(e, PKG_E_NOT_FOUND, "no index -- run apkg update first", "", shown(c, index_path));
+    if (!idx) return pkg_fail(e, PKG_E_NOT_FOUND, "no index; run apkg update first", "", shown(c, index_path));
     ntok = js_parse_alloc(idx, len, &t, PKG_JSON_MAXTOK);
     if (ntok < 0) return cannot_use(e, ntok, shown(c, index_path));
     arr = js_member(idx, t, ntok, 0, "packages");
@@ -739,7 +742,7 @@ pkg_status pkg_details_get(pkg_ctx *c, const char *index_path, const char *id,
     }
     if (!d->in_index && !d->e.installed)
         return pkg_fail(e, PKG_E_NOT_FOUND,
-                        d->index_missing ? "no index, and no such package installed -- run apkg update first"
+                        d->index_missing ? "no index, and no such package installed; run apkg update first"
                                          : "no such package in the index, and none installed",
                         "", id);
     if (!d->in_index) {
@@ -804,9 +807,8 @@ pkg_status pkg_search(pkg_ctx *c, const char *index_path, const char *term,
     if (!es.n) olen += (size_t)sprintf(buf + olen, "nothing matches\n");
     if (hidden)
         olen += (size_t)sprintf(buf + olen,
-            "\n%d package(s) hidden: built for another CPU or ABI, or for one this\n"
-            "client cannot judge, so not known to run here. apkg show <id> says\n"
-            "why; --all-abi lists them.\n", hidden);
+            "\n%d package(s) hidden: built for another CPU or ABI, or of unknown\n"
+            "compatibility. Use --all-abi to list them.\n", hidden);
     pkg_entries_free(&es);
     *out = buf;
     return PKG_OK;
@@ -878,14 +880,14 @@ static void engine_says(const ak_day *d, pkg_update_row *r) {
     } else if (!strcmp(s, "older")) {
         if (r->state != PKG_UPD_NEWER_INSTALLED) {
             r->state = PKG_UPD_NEWER_INSTALLED;
-            snprintf(r->why, sizeof r->why, "the installed one is newer; apkg does not go back to an older version");
+            snprintf(r->why, sizeof r->why, "the installed version is newer");
         }
     } else if (!strcmp(s, "other-authority")) {
         r->state = PKG_UPD_BLOCKED;
         snprintf(r->why, sizeof r->why, "the installed copy comes from another publisher; remove it first to use this build");
     } else if (!strcmp(s, "conflict")) {
         r->state = PKG_UPD_BLOCKED;
-        snprintf(r->why, sizeof r->why, "several sources offer it and disagree; disable all but one of them in PkgManager's Settings > Preferences");
+        snprintf(r->why, sizeof r->why, "several sources offer it and disagree; disable all but one of them");
     } else {
         r->state = PKG_UPD_BLOCKED;
         snprintf(r->why, sizeof r->why, "this system's package policy does not accept its publisher");
@@ -1032,7 +1034,7 @@ pkg_status pkg_recent(pkg_ctx *c, const char *index_path, const pkg_recent_opts 
     memset(out, 0, sizeof *out);
     const char *idx = catalogue(c, index_path, &len);
     if (!idx)
-        return pkg_fail(e, PKG_E_NOT_FOUND, "no catalogue -- run apkg update first", "", shown(c, index_path));
+        return pkg_fail(e, PKG_E_NOT_FOUND, "no catalogue; run apkg update first", "", shown(c, index_path));
     int rc = news_recent(idx, len, pkg_arch(), my_abi(), o, out);
     if (rc != 0)
         return cannot_use(e, rc, shown(c, index_path));
@@ -1101,7 +1103,7 @@ static pkg_status plan_for(struct pkg_ctx *c, const char *index_path, const char
 {
     size_t len; const char *idx = catalogue(c, index_path, &len);
     int rc;
-    if (!idx) return pkg_fail(e, PKG_E_NOT_FOUND, "no catalogue -- run apkg update first", "", shown(c, index_path));
+    if (!idx) return pkg_fail(e, PKG_E_NOT_FOUND, "no catalogue; run apkg update first", "", shown(c, index_path));
     if (load_installed(c, idx, len, inst, ninst) != 0) { return pkg_fail(e, PKG_E_NOMEM, "out of memory", "", id); }
     rc = rel_plan_install(idx, len, *inst, *ninst, id, arch && *arch ? arch : pkg_arch(),
                           abi && *abi ? abi : my_abi(), upgrade, rp);
@@ -1534,7 +1536,7 @@ static pkg_status upgrade_refused(pkg_ctx *c, const char *index_path, const char
     if (st == PKG_OK && (!strcmp(state, "current") || !strcmp(state, "older") ||
                          (V(c)->day.legacy && !pkg_can_upgrade(&d->e, why, sizeof why)))) {
         if (pkg_can_upgrade(&d->e, why, sizeof why))
-            snprintf(why, sizeof why, "the installed one is %s", strcmp(state, "older") ? "the one the index offers" : "newer");
+            snprintf(why, sizeof why, "the installed version is %s", strcmp(state, "older") ? "the one the index offers" : "newer");
         st = pkg_fail(e, PKG_E_CONFLICT, "nothing to upgrade to", why, id);
     }
     free(d);
@@ -1567,7 +1569,7 @@ static pkg_upd_state archive_state(pkg_ctx *c, const char *text, const ak_archiv
     char have[80], version[80], uploaded[24];
     (void)c;
     if (!a) {
-        snprintf(why, n, "AROS Archives does not list it now, or is turned off");
+        snprintf(why, n, "AROS Archives no longer lists it, or is disabled");
         return PKG_UPD_NOT_IN_INDEX;
     }
     record_text(text, "version", have, sizeof have);
@@ -1579,7 +1581,7 @@ static pkg_upd_state archive_state(pkg_ctx *c, const char *text, const ak_archiv
         return PKG_UPD_CONFIRM;
     }
     if (order == 2 && later) {
-        snprintf(why, n, "from AROS Archives, not signed; a later upload, but the two versions cannot be compared");
+        snprintf(why, n, "from AROS Archives, not signed; a later upload, but the versions cannot be compared");
         return PKG_UPD_INCOMPARABLE;
     }
     return order == 1 ? PKG_UPD_NEWER_INSTALLED : PKG_UPD_CURRENT;
@@ -1689,20 +1691,21 @@ pkg_status view_archive_install(pkg_ctx *c, const char *id, pkg_err *e) {
     char why[240];
     if (!a)
         return pkg_fail(e, PKG_E_NOT_FOUND, ak_archives_enabled(c->root) ? "AROS Archives has no archive of this name now"
-                                                                       : "AROS Archives is not turned on",
-                        ak_archives_enabled(c->root) ? "" : "Turn it on with: apkg sources enable \"" APKG_ARCHIVES_NAME "\"", id);
+                                                                       : "AROS Archives is not enabled",
+                        ak_archives_enabled(c->root) ? "" : "Enable it with: apkg sources enable \"" APKG_ARCHIVES_NAME "\"", id);
     char name[ARCHIVES_ID];
     snprintf(name, sizeof name, "%s", a->id);
     FIND(c, name, e);
     const char *txt = recorded(c, name, NULL);
     if (txt && !from_archives(c, name))
         return pkg_fail(e, PKG_E_EXISTS, "an application of this name is installed from another source",
-                        "To change to the one of AROS Archives, remove the installed one first; files you changed or added stay.", name);
+                        "To use the one from AROS Archives, remove the installed one first. Files you changed or "
+                        "added are kept.", name);
     if (txt) {
         pkg_upd_state state = archive_state(c, txt, a, why, sizeof why);
         if (state != PKG_UPD_CONFIRM && state != PKG_UPD_INCOMPARABLE)
             return pkg_fail(e, PKG_E_CONFLICT, "nothing to upgrade to",
-                            state == PKG_UPD_CURRENT ? "AROS Archives has what is installed." : "The installed one is newer.", name);
+                            state == PKG_UPD_CURRENT ? "The installed version is current." : "The installed version is newer.", name);
     } else {
         V(top)->dest = NULL;
         pkg_status st = choose_for(top, NULL, name, a->category, e);
@@ -2006,7 +2009,7 @@ static pkg_status engine_plan(pkg_ctx *c, const char *id, apkg_client_action act
         if (code)
             st = view_error(e, code, err, id, c->root);
         else
-            rep_add(r, "nothing to do: %s is as it would be\n", id);
+            rep_add(r, "no changes needed: %s\n", id);
     } else {
         apkg_error_free(err);
         if (!a->plan.n && a->text)
@@ -2054,10 +2057,10 @@ pkg_status pkg_dry_run(pkg_ctx *c, const char *index_path, const char *op, const
         c = at(c, id);
     int install = !strcmp(op, "install"), upgrade = !strcmp(op, "upgrade"), remove = !strcmp(op, "remove");
     const char *there = recorded(c, id, NULL);
-    rep_add(&r, "dry run: %s %s -- nothing will be changed\n", op, id);
+    rep_add(&r, "dry run: %s %s; nothing will be changed\n", op, id);
     if (c->pending)
-        rep_add(&r, "note: %d uncommitted transaction(s) exist and are NOT recovered by a dry run;\n"
-                    "      run apkg doctor --retry first, and read this plan as provisional\n", c->pending);
+        rep_add(&r, "note: %d interrupted operation(s), not recovered by a dry run; this plan may change.\n"
+                    "      To recover first: apkg doctor --retry\n", c->pending);
     if (!install && !there)
         st = pkg_fail(e, PKG_E_NOT_FOUND, "not installed", "", id);
     else if (install && there)
@@ -2070,7 +2073,7 @@ pkg_status pkg_dry_run(pkg_ctx *c, const char *index_path, const char *op, const
         if (st == PKG_OK && d->in_index)
             rev_label(offered, sizeof offered, d->e.version, d->e.revision);
         if (st == PKG_OK && (install || upgrade) && !d->in_index)
-            st = pkg_fail(e, PKG_E_NOT_FOUND, d->index_missing ? "no index -- run apkg update first" : "no such package in the index", "", id);
+            st = pkg_fail(e, PKG_E_NOT_FOUND, d->index_missing ? "no index; run apkg update first" : "no such package in the index", "", id);
         if (st != PKG_OK)
             ;
         else if (remove) {
@@ -2094,11 +2097,11 @@ pkg_status pkg_dry_run(pkg_ctx *c, const char *index_path, const char *op, const
                 rep_add(&r, "%s", listing);
                 memset(&need, 0, sizeof need);
                 if (check_remove(c, id, &need) != PKG_OK)
-                    rep_add(&r, "would be refused: %s -- %s\n", need.summary, need.detail);
+                    rep_add(&r, "would be refused: %s: %s\n", need.summary, need.detail);
             }
             free(listing);
         } else if (upgrade && !pkg_can_upgrade(&d->e, why, sizeof why))
-            rep_add(&r, "%s %s: not possible -- %s\n", op, id, why);
+            rep_add(&r, "%s %s: not possible: %s\n", op, id, why);
         else if (install || upgrade) {
             char where[PKG_MAXPATH];
             if (install)
@@ -2119,7 +2122,7 @@ pkg_status pkg_dry_run(pkg_ctx *c, const char *index_path, const char *op, const
             }
         } else if (V(c)->day.legacy)
             rep_add(&r, pkg_can_rollback(c, id, why, sizeof why) ? "roll back %s: possible after the import (apkg import)\n"
-                                                                 : "roll back %s: not possible -- %s\n", id, why);
+                                                                 : "roll back %s: not possible: %s\n", id, why);
         else
             st = engine_plan(c, id, APKG_CLIENT_ROLLBACK_PACKAGE, "roll back", have, &r, e);
     }
@@ -2270,7 +2273,8 @@ pkg_status pkg_app_info_get(pkg_ctx *c, const char *what, pkg_app_info *a, pkg_e
         snprintf(a->why, sizeof a->why, "That drawer is not there.");
     } else if (ak_path(path, what, PKG_APP_FILE) || ak_read(path, &raw, &len, (size_t)PKG_APP_MAXSIZE)) {
         a->state = PKG_RUN_NO_DESCRIPTION;
-        snprintf(a->why, sizeof a->why, "It does not say how to start it (no application.json). Open folder shows its files.");
+        snprintf(a->why, sizeof a->why, "It has no launch information (application.json). Open its drawer to see the "
+                                        "files.");
     } else if (app_parse((char *)raw, len, &d, reqs, MAXREQ, &nreq, why, sizeof why)) {
         a->state = PKG_RUN_INVALID;
         snprintf(a->why, sizeof a->why, "%.230s", why);
@@ -2347,7 +2351,7 @@ pkg_status view_app(pkg_ctx *c, const char *what, pkg_app_info *a, pkg_err *e) {
     if (many > 0) {
         a->state = PKG_RUN_INVALID;
         snprintf(a->drawer, sizeof a->drawer, "%s", drawer);
-        snprintf(a->why, sizeof a->why, "It holds more than one application, so it does not say which to start. Open folder shows its files.");
+        snprintf(a->why, sizeof a->why, "It contains more than one application. Open its drawer to see the files.");
         return PKG_OK;
     }
     pkg_status st = pkg_app_info_get(NULL, drawer, a, e);

@@ -132,7 +132,7 @@ static void show_rich(pkg_ctx *c, const char *index, const char *id, const pkg_d
         view_signature(c, id, text, sizeof text);
         pr_field("Installed copy's signature", text, -1);
     }
-    if (d->index_missing) pr_field("Catalogue", "missing -- run apkg update", PR_YELLOW);
+    if (d->index_missing) pr_field("Catalogue", "missing; run apkg update", PR_YELLOW);
     else if (!d->in_index) pr_field("Catalogue", "no longer lists this package", PR_YELLOW);
     if (d->ambiguous) pr_field("Selection", "multiple matching builds; installation refused", PR_RED);
     if (*d->e.category) pr_field("Category", d->e.category, -1);
@@ -219,9 +219,9 @@ static pkg_status show_package(pkg_ctx *c, const char *index, const char *id, pk
     rev_label(a, sizeof a, d.e.version, d.e.revision);
     printf("%s%s %s%s\n", pr_bold(), d.e.id, a, pr_off());
     if (d.e.summary[0]) printf("  %s\n", d.e.summary);
-    if (d.index_missing) printf("  index:        none on this machine -- apkg update fetches it\n");
-    else if (!d.in_index) printf("  index:        does not list it any more\n");
-    if (d.ambiguous) printf("  ambiguous:    the index lists %d builds of it for this system; install refuses\n", d.ambiguous);
+    if (d.index_missing) printf("  index:        not downloaded yet; run apkg update\n");
+    else if (!d.in_index) printf("  index:        no longer lists it\n");
+    if (d.ambiguous) printf("  ambiguous:    %d builds match this system, so it cannot be installed\n", d.ambiguous);
     if (d.e.category[0]) printf("  category:     %s\n", d.e.category);
     if (d.e.maturity[0]) printf("  release:      %s\n", maturity_name(d.e.maturity));
     if (d.e.preview[0]) {
@@ -262,7 +262,7 @@ static pkg_status show_package(pkg_ctx *c, const char *index, const char *id, pk
     print_relations(c, index, id, 0);
     if (d.in_index) {
         if (d.compat != PKG_COMPAT_NATIVE)
-            printf("  requirements: not checked -- it is not compatible with this machine\n");
+            printf("  requirements: not checked (incompatible with this system)\n");
         else if (!d.e.requires[0])
             printf("  requirements: none stated\n");
         else {
@@ -297,10 +297,10 @@ static pkg_status show_package(pkg_ctx *c, const char *index, const char *id, pk
         printf("  signature:    %s\n", why);
         if (d.in_index) {
             if (pkg_can_upgrade(&d.e, why, sizeof why)) printf("  upgrade:      available, %s -> %s\n", b, a);
-            else printf("  upgrade:      no -- %s\n", why);
+            else printf("  upgrade:      no: %s\n", why);
         }
         if (pkg_can_rollback(c, id, why, sizeof why)) printf("  roll back:    possible\n");
-        else printf("  roll back:    no -- %s\n", why);
+        else printf("  roll back:    no: %s\n", why);
     }
     print_notes(&d, 0);
     return PKG_OK;
@@ -324,12 +324,12 @@ static void show_archive(pkg_ctx *c, const ak_archive *a)
         if (a->system) printf(", the system of %u-%02u", a->system / 100, a->system % 100);
         putchar('\n');
     }
-    printf("  runs here:    %s\n", a->compat == AK_COMPAT_YES ? "yes, by the platform in its file name"
+    printf("  runs here:    %s\n", a->compat == AK_COMPAT_YES ? "yes, according to its file name"
                                   : a->compat == AK_COMPAT_DATA ? "no program: icons, a theme or a document for any system"
-                                  : !strcmp(a->cpu, "source") ? "no, it is source code"
-                                  : a->compat == AK_COMPAT_NO ? "no, it is built for another system"
-                                  : *a->cpu ? "not known: its file name does not state an ABI"
-                                            : "not known: its file name does not state a platform");
+                                  : !strcmp(a->cpu, "source") ? "no (source code)"
+                                  : a->compat == AK_COMPAT_NO ? "no (built for another system)"
+                                  : *a->cpu ? "unknown (no ABI in its file name)"
+                                            : "unknown (no platform in its file name)");
     printf("  signature:    none\n");
     printf("  release:      not stated\n");
     printf("  uploaded:     %s\n", *day ? day : "not known");
@@ -337,7 +337,7 @@ static void show_archive(pkg_ctx *c, const ak_archive *a)
     printf("  address:      %s\n", url);
     if (a->compat == AK_COMPAT_YES && a->format != AK_ARCHIVE_OTHER) printf("\nInstall it:  apkg install %s", name);
     printf("\nDownload it: apkg download %s\n", name);
-    if (a->format != AK_ARCHIVE_OTHER) printf("Unpack it:   apkg extract %s\n", name);
+    if (a->format != AK_ARCHIVE_OTHER) printf("Extract it:  apkg extract %s\n", name);
 }
 
 /* Rich search consumes the same rows as JSON. The renderer wraps all fields
@@ -509,7 +509,7 @@ static void show(const pkg_err *e)
            anything it says beyond that is in the detail line. */
         snprintf(head, sizeof head, "%s cancelled: %s%s%s", cancel_noun ? cancel_noun : "Operation",
                  doing_id ? doing_id : doing,
-                 strstr(e->summary, "cancel") ? "" : " -- ", strstr(e->summary, "cancel") ? "" : e->summary);
+                 strstr(e->summary, "cancel") ? "" : "; ", strstr(e->summary, "cancel") ? "" : e->summary);
     else if (doing[0])
         snprintf(head, sizeof head, "Could not %s: %s", doing, e->summary);
     else
@@ -530,7 +530,7 @@ static void print_notes(const pkg_details *d, int after_install)
     const char *n = after_install || !d->in_index ? d->notes_recorded : d->notes;
     if (!after_install && d->in_index && d->notes_bad) {
         pr_section("Notes from the package");
-        pr_text("Not shown: they are not plain lines this apkg can display.", 2);
+        pr_text("Not shown: unsupported formatting.", 2);
         return;
     }
     if (!*n) return;
@@ -599,7 +599,7 @@ static void print_plan_result(const pkg_install_plan *pl)
         const pkg_plan_op *o = &pl->ops[i];
         snprintf(line, sizeof line, "%d. %s %s: %s%s%s", i + 1, op_verb(o->kind), o->id,
                  !o->done ? "not done" : o->status == PKG_OK ? "done" : "failed",
-                 o->done && o->status != PKG_OK ? " -- " : "", o->done && o->status != PKG_OK ? o->error : "");
+                 o->done && o->status != PKG_OK ? ": " : "", o->done && o->status != PKG_OK ? o->error : "");
         pr_text(line, 2);
     }
 }
@@ -615,11 +615,11 @@ static int plan_confirmed(void)
     if (assume_yes) return 1;
     if (!interactive()) {
         declined = 1;
-        pr_text("This changes more than the package you named. Run it again with --yes to go ahead, "
-                "or with --dry-run to see it only. Nothing was changed.", 0);
+        pr_text("Nothing was changed. This operation also changes other packages: use --yes to continue, or "
+                "--dry-run to preview it.", 0);
         return 0;
     }
-    printf("Go ahead? [y/N] ");
+    printf("Continue? [y/N] ");
     fflush(stdout);
     if (!fgets(ans, sizeof ans, stdin) || (ans[0] != 'y' && ans[0] != 'Y')) {
         pr_text("Nothing was changed.", 0);
@@ -636,10 +636,11 @@ static int archive_confirmed(const char *verb)
     if (assume_yes) return 1;
     declined = 1;
     if (!interactive()) {
-        pr_text("Nothing confirms who made this archive. Run it again with --yes to install it. Nothing was changed.", 0);
+        pr_text("Nothing was changed. The archive is not signed and its author cannot be verified. Use --yes to "
+                "install it.", 0);
         return 0;
     }
-    printf("Nothing confirms who made it. %s it? [y/N] ", verb);
+    printf("The archive is not signed and its author cannot be verified. %s it? [y/N] ", verb);
     fflush(stdout);
     if (!fgets(ans, sizeof ans, stdin) || (ans[0] != 'y' && ans[0] != 'Y')) {
         pr_text("Nothing was changed.", 0);
@@ -653,7 +654,7 @@ static void archive_start_hint(pkg_ctx *c, const char *id)
     pkg_app_info a; pkg_err e2;
     memset(&e2, 0, sizeof e2);
     if (view_app(c, id, &a, &e2) == PKG_OK && a.state == PKG_RUN_NO_DESCRIPTION)
-        pr_text("Which of its programs to start is not certain. Open its drawer and start the one you want.", 0);
+        pr_text("apkg cannot tell which program to start. Start it from its drawer.", 0);
 }
 
 /* What `show` lists under Relations. */
@@ -738,7 +739,7 @@ static void updates_summary(const pkg_ctx *c, const pkg_updates *u, const char *
     int gone = say_away(c);
     if (!u->installed) { if (!gone) pr_text("No packages are installed.", 0); return; }
     if (!u->newer) {
-        snprintf(line, sizeof line, "No updates: the catalogue offers nothing newer for the %d installed package%s.",
+        snprintf(line, sizeof line, "No updates for the %d installed package%s.",
                  u->installed, u->installed == 1 ? "" : "s");
         pr_text(line, 0);
         return;
@@ -788,7 +789,7 @@ static void news_summary(pkg_ctx *c, const char *index, const char *root)
     pkg_news nw; pkg_err e; char line[1200], names[900], cmd[PKG_MAXPATH + 60];
     memset(&e, 0, sizeof e);
     if (pkg_news_last(c, index, &nw, &e) != PKG_OK || !nw.recorded || !nw.current) {
-        pr_text("What is new in it could not be worked out on this machine.", 0);
+        pr_text("The list of changes is not available.", 0);
         pkg_news_free(&nw);
         return;
     }
@@ -908,9 +909,8 @@ static int recent(pkg_ctx *c, const char *index, const char *root, const pkg_rec
         if (!nw.recorded || !nw.current) {
             cmd_hint(cmd, sizeof cmd, root, "update");
             snprintf(line, sizeof line, nw.recorded
-                     ? "The catalogue in use is not the one the last recorded update fetched; it was replaced "
-                       "since by other means. Run %s to compare again."
-                     : "No catalogue update has been recorded on this machine yet. Run %s.", cmd);
+                     ? "The catalogue was replaced after the last recorded update. Run %s to compare again."
+                     : "No catalogue update has been recorded yet. Run %s.", cmd);
             pr_text(line, 0);
             pkg_news_free(&nw);
             return 10;
@@ -979,8 +979,8 @@ static int outdated(pkg_ctx *c, const char *index, const char *root, int all, in
         cmd_hint(cmd, sizeof cmd, root, "update");
         fputs(pr_color(PR_RED), stdout);
         snprintf(line, sizeof line, u.catalogue == PKG_CAT_MISSING
-                 ? "No catalogue on this machine, so updates cannot be checked. Fetch it: %s"
-                 : "The catalogue cannot be read, so updates cannot be checked. Fetch it again: %s", cmd);
+                 ? "No catalogue has been downloaded, so updates cannot be checked. Run %s"
+                 : "The catalogue cannot be read, so updates cannot be checked. Run %s", cmd);
         pr_text(line, 0);
         fputs(pr_off(), stdout);
         if (u.catalogue_error[0]) pr_text(u.catalogue_error, 2);
@@ -994,7 +994,7 @@ static int outdated(pkg_ctx *c, const char *index, const char *root, int all, in
     pr_heading(line);
     if (u.catalogue_when[0]) {
         snprintf(line, sizeof line, "Catalogue updated %s%s", u.catalogue_when,
-                 u.catalogue_stale ? " -- more than two weeks ago; apkg update refreshes it" : "");
+                 u.catalogue_stale ? ", more than two weeks ago. To refresh it: apkg update" : "");
         if (u.catalogue_stale) { fputs(pr_color(PR_YELLOW), stdout); pr_text(line, 0); fputs(pr_off(), stdout); }
         else pr_text(line, 0);
     }
@@ -1023,7 +1023,7 @@ static int outdated(pkg_ctx *c, const char *index, const char *root, int all, in
         snprintf(line, sizeof line, "Upgrade one: %s", cmd);
         pr_text(line, 0);
         cmd_hint(cmd, sizeof cmd, root, "upgrade --all");
-        snprintf(line, sizeof line, "Upgrade all%s: %s", u.confirm ? ", with a question for each that is not signed" : " that can be", cmd);
+        snprintf(line, sizeof line, "Upgrade all%s: %s", u.confirm ? " (unsigned ones are confirmed separately)" : " that can be", cmd);
         pr_text(line, 0);
     }
     if (!all) {
@@ -1037,7 +1037,7 @@ static int outdated(pkg_ctx *c, const char *index, const char *root, int all, in
             pr_text(line, 0);
         }
     }
-    if (u.pending) pr_text("Uncommitted transactions exist; the next apkg that changes something recovers them first.", 0);
+    if (u.pending) pr_text("An interrupted operation will be recovered before the next change.", 0);
     pkg_updates_free(&u);
     return rc;
 }
@@ -1083,15 +1083,15 @@ static int upgrade_all(pkg_ctx *c, const char *index, const char *root, pkg_stop
     if (!n) {
         int gone = say_away(c);
         if (left) {
-            snprintf(line, sizeof line, "Not signed, so each is upgraded by name: apkg upgrade%s", names);
+            snprintf(line, sizeof line, "Unsigned packages must be upgraded by name: apkg upgrade%s", names);
             pr_text(line, 0);
         } else pr_text(u.newer ? "Nothing can be upgraded now." :
                 gone ? "No updates for the other packages." : "No updates: everything installed is current.", 0);
         pkg_updates_free(&u);
         return 0;
     }
-    snprintf(line, sizeof line, "%d package%s, one at a time. Each one is checked against the files you "
-             "changed before it is touched; one that fails leaves the others as they are.", n, n == 1 ? "" : "s");
+    snprintf(line, sizeof line, "%d package%s, upgraded one at a time. Files you changed are checked first; a "
+                                "failure does not affect the other packages.", n, n == 1 ? "" : "s");
     pr_text(line, 0);
     for (k = 0; k < 2 * u.n; k++) {
         const pkg_update_row *r = &u.rows[i = k % u.n];
@@ -1128,7 +1128,7 @@ static int upgrade_all(pkg_ctx *c, const char *index, const char *root, pkg_stop
             /* One package's fault is its own; these say that the drawer, the
                download or this machine cannot be relied on. */
             if (st == PKG_E_VERIFY || st == PKG_E_UNRESOLVED_TXN || st == PKG_E_LOCKED || st == PKG_E_NOMEM) {
-                if (done + *failed < n) pr_text("The rest were not tried because of this error.", 0);
+                if (done + *failed < n) pr_text("The remaining packages were not attempted.", 0);
                 *stopped = 1;
                 break;
             }
@@ -1141,7 +1141,7 @@ static int upgrade_all(pkg_ctx *c, const char *index, const char *root, pkg_stop
     else if (!*failed) snprintf(line, sizeof line, "Upgraded %d of %d.", done, n);
     pr_text(line, 0);
     if (!ask && left) {
-        snprintf(line, sizeof line, "Not signed, so each is upgraded by name: apkg upgrade%s", names);
+        snprintf(line, sizeof line, "Unsigned packages must be upgraded by name: apkg upgrade%s", names);
         pr_text(line, 0);
     }
     {
@@ -1217,67 +1217,68 @@ void apkg_classic_usage(void)
     printf("%s -- Find and install software for AROS\n\n", VERSION);
     printf("Usage: apkg [options] <command>\n\n"
            "Commands:\n"
-           "  search [term]     Search available packages\n"
+           "  search [term]     Search for packages\n"
            "  show <id>         Show package details and requirements\n"
            "  install <id>...   Install packages\n"
            "  list              List installed packages\n"
            "  update            Refresh the package catalogue\n"
-           "  outdated          List installed packages with updates\n"
-           "  recent            List applications recently added or updated in the catalogue\n"
-           "  upgrade <id>...   Install a newer version or revision\n"
-           "  upgrade --all     Upgrade every package that can be upgraded now\n"
-           "  rollback <id>     Restore the previous package revision\n"
-           "  remove <id>...    Remove packages; keep locally modified files\n"
+           "  outdated          List available updates\n"
+           "  recent            List packages recently added or updated in the catalogue\n"
+           "  upgrade <id>...   Upgrade packages\n"
+           "  upgrade --all     Upgrade all packages; each unsigned one is confirmed\n"
+           "  rollback <id>     Restore the previous version of a package\n"
+           "  remove <id>...    Remove packages; files you changed are kept\n"
            "  verify <id>       Check installed files for changes\n"
-           "  info <id>         Show the installed package record\n"
-           "  sources           List the software sources\n"
-           "  sources enable <name>   Use a source, for example \"AROS Archives\"\n"
-           "  sources disable <name>  Stop using it; what is installed stays\n"
-           "  download <id>     Save an archive of AROS Archives in the current drawer\n"
-           "  extract <id>      Unpack it there, into a new drawer\n"
-           "  discover <words>  Ask a project index you chose for similar projects\n"
-           "  doctor            Report installation and recovery problems\n"
-           "  run <id> [file]   Start an installed application (optionally with a file)\n"
-           "  run --check <id>  Say whether and how it would start, without starting it\n"
-           "  open <id>         Open an installed package's drawer on the desktop\n"
-           "  place             Show where applications are and go; change it (see place --help)\n"
-           "  import            Take over the applications arospkg 0.8 installed\n"
-           "  import --later    Leave them to arospkg 0.8 until you import them\n"
-           "  self-update       Update apkg and its PkgManager to the latest stable release\n"
-           "  self-update --check  Say what is installed and whether there is a newer one\n"
+           "  info <id>         Show the record of an installed package\n"
+           "  sources           List software sources\n"
+           "  sources enable <name>   Enable a source, for example \"AROS Archives\"\n"
+           "  sources disable <name>  Disable a source; installed packages are kept\n"
+           "  download <id>     Download an archive from AROS Archives\n"
+           "  extract <id>      Download an archive and extract it to a new drawer\n"
+           "  discover <words>  Search a project index for similar projects\n"
+           "  doctor            Check the installation and report interrupted operations\n"
+           "  run <id> [file]   Start an installed application\n"
+           "  run --check <id>  Check whether an application can be started\n"
+           "  open <id>         Open an application's drawer on the desktop\n"
+           "  place             Show or change install locations; see apkg place --help\n"
+           "  import            Import applications installed by arospkg 0.8\n"
+           "  import --later    Postpone the import\n"
+           "  self-update       Update apkg and PkgManager to the latest stable release\n"
+           "  self-update --check         Check for a newer release\n"
            "  self-update --drawer <dir>  Update this apkg with the installation in <dir>\n"
-           "  self-update --apkg-only     Update this apkg on its own, without PkgManager\n"
-           "  self-update --recover       Finish or undo an update that was interrupted\n"
-           "  self-update --repair        Give the system back its own apkg after an update\n"
-           "                              by arospkg 0.8 replaced it\n\n"
+           "  self-update --apkg-only     Update only apkg, without PkgManager\n"
+           "  self-update --recover       Finish or undo an interrupted update\n"
+           "  self-update --repair        Restore the system's own apkg if arospkg 0.8\n"
+           "                              replaced it\n"
+           "\n"
            "Options:\n"
            "  --root <dir>      Package directory (default: SYS:Packages)\n"
-           "  --to <dir>        With install: put it in this drawer, for example Work:Programs;\n"
-           "                    with download and extract: use it instead of the current one\n"
-           "  --remember        With install --to: and there again whenever it is installed\n"
-           "  --testing         With install, upgrade <id> and show: accept a Testing release\n"
-           "  --experimental    The same, and an Experimental release too\n"
-           "  --maturity <level>  With search and list: only stable, testing, experimental,\n"
-           "                    or unknown (archives state none)\n"
+           "  --to <dir>        With install, download and extract: the target drawer\n"
+           "  --remember        With install --to: use this drawer for later installs too\n"
+           "  --testing         With install, upgrade <id> and show: allow Testing releases\n"
+           "  --experimental    Same, also allowing Experimental releases\n"
+           "  --maturity <level>  With search and list: stable, testing, experimental\n"
+           "                    or unknown\n"
            "  --plain           Disable formatting and progress output\n"
            "  --color=<mode>    Colour output: auto, always or never\n"
-           "  --json            Output search, list, outdated and recent as JSON\n"
-           "  --all             With outdated: every installed package and its state\n"
-           "  --yes             Carry out an install plan that changes other packages\n"
-           "  --dry-run         Preview install/remove/upgrade/rollback\n"
-           "  --limit <n>       With recent: at most n (default 10; 0 = all)\n"
-           "  --days <n>        With recent: added in the last n days\n"
-           "  --since <date>    With recent: added on or after YYYY-MM-DD\n"
-           "  --builds          With recent: also new builds of older applications\n"
-           "  --added           With recent: only new applications, not new versions\n"
-           "  --since-last-update  With recent: what the last apkg update brought\n"
-           "  --service <url>   With discover: the index to ask (default: APKG_DISCOVER)\n"
-           "  --verbose         Also show download addresses and file locations\n"
+           "  --json            JSON output for search, list, outdated and recent\n"
+           "  --all             With outdated: include packages without updates\n"
+           "  --yes             Confirm changes without asking\n"
+           "  --dry-run         Preview install, remove, upgrade or rollback\n"
+           "  --limit <n>       With recent: number of entries (default 10; 0 = all)\n"
+           "  --days <n>        With recent: the last n days\n"
+           "  --since <date>    With recent: since YYYY-MM-DD\n"
+           "  --builds          With recent: include new builds of older packages\n"
+           "  --added           With recent: new packages only\n"
+           "  --since-last-update  With recent: changes from the last apkg update\n"
+           "  --service <url>   With discover: index address (default: APKG_DISCOVER)\n"
+           "  --verbose         Show download addresses and file locations\n"
            "  --version         Show version and build information\n"
            "  --about           Show author, project and licence information\n"
            "  --help            Show this help\n"
            "  --help-all        Include advanced and testing options\n"
-           "  --help-testing    Show testing options\n\n"
+           "  --help-testing    Show testing options\n"
+           "\n"
            "Example:\n"
            "  apkg update\n"
            "  apkg outdated\n"
@@ -1303,11 +1304,11 @@ void apkg_classic_usage_all(void)
 {
     apkg_classic_usage();
     printf("\nAdvanced options:\n"
-           "  requires <id>       Check system requirements for a package\n"
+           "  requires <id>       Check the system requirements of a package\n"
            "  unlock              Remove a stale lock of arospkg 0.8\n"
-           "  doctor --retry      Retry pending recovery\n"
-           "  cache               Show, limit or clear the downloaded archives; see apkg cache --help\n"
-           "  prune               Remove downloads and history nothing needs any more\n"
+           "  doctor --retry      Recover an interrupted operation\n"
+           "  cache               Manage downloaded archives; see apkg cache --help\n"
+           "  prune               Remove unused downloads and history\n"
            "  --index <file>      Read a local catalogue file\n"
            "  --index-url <url>   With update, while arospkg 0.8 manages the drawer:\n"
            "                      the catalogue's address\n"
@@ -1445,13 +1446,12 @@ static int before_change(const char *root, const char *command)
             return 5;
         }
         if (interactive() && !assume_yes) {
-            printf("The applications in %s were installed by arospkg 0.8. This apkg has to import\n"
-                   "them before it can change them. Programs, settings and your own files stay where\n"
-                   "they are.\nImport them now? [y/N] ", root);
+            printf("The applications in %s were installed by arospkg 0.8 and must be\n"
+                   "imported before they can be changed. No files are moved.\nImport them now? [y/N] ", root);
             fflush(stdout);
             if (!fgets(ans, sizeof ans, stdin) || (ans[0] != 'y' && ans[0] != 'Y')) {
                 apkg_client_import_postpone(root, 1, NULL);
-                printf("Nothing was changed. When you want to import them: %s\n", cmd);
+                printf("Nothing was changed. To import them later: %s\n", cmd);
                 return 5;
             }
         }
@@ -1481,7 +1481,7 @@ static int import_command(const char *root, int later)
         return rc ? rc : setup(root, 0);
     }
     if (cut) {
-        printf("An import into %s was started and has to be finished first: apkg import\n", root);
+        printf("An interrupted import into %s must be finished first: apkg import\n", root);
         return 10;
     }
     apkg_status code = apkg_client_import_postpone(root, 1, &err);
@@ -1561,7 +1561,7 @@ static pkg_status refresh(pkg_ctx *c, const char *root, const char *url, int jso
     if (view_legacy(c)) code = ak_day_legacy_refresh(root, url, &err);
     else if (url)
         return pkg_fail(e, PKG_E_CONFLICT, "this drawer has software sources, so the catalogue has no single address",
-                        "Add an address with: apkg source-add, or in PkgManager's Settings > Preferences.", url);
+                        "Add a source with: apkg source-add", url);
     else {
         code = view_refresh(c, root, json, &same, &report, &err);
         if (json && report) puts(report);
@@ -1593,20 +1593,24 @@ static pkg_status refresh(pkg_ctx *c, const char *root, const char *url, int jso
 
 static void place_usage(void)
 {
-    printf("Where applications are installed.\n\n"
-           "  apkg place                          Show the places in use and your rules\n"
-           "  apkg place <id> <dir>               Install this application there from now on\n"
-           "  apkg place --category <name> <dir>  And those of a category, for example office\n"
-           "  apkg place --default <dir>          And all others\n"
-           "  apkg place <id> --forget            Take the rule for an application back\n"
+    printf("Show or change where applications are installed.\n"
+           "\n"
+           "  apkg place                          Show locations and rules\n"
+           "  apkg place <id> <dir>               Set the location of an application\n"
+           "  apkg place --category <name> <dir>  Set the location of a category\n"
+           "  apkg place --default <dir>          Set the default location\n"
+           "  apkg place <id> --forget            Remove the rule for an application\n"
            "  apkg place --category <name> --forget\n"
-           "  apkg place --forget                 Take the rule for all others back\n"
-           "  apkg place --leave <dir>            Stop managing a place that is gone for good;\n"
-           "                                      nothing in it is touched\n\n"
-           "  apkg install <id> --to <dir>        For this installation only\n\n"
-           "The first that applies is used: --to, the rule for the application, for its\n"
-           "category, for all others, and else SYS:Packages. A rule is for new\n"
-           "installations: what is installed stays where it is, also when it is upgraded.\n");
+           "                                      Remove the rule for a category\n"
+           "  apkg place --forget                 Reset the default location\n"
+           "  apkg place --leave <dir>            Stop managing a location that no longer\n"
+           "                                      exists; no files are changed\n"
+           "\n"
+           "  apkg install <id> --to <dir>        Choose a location for one installation\n"
+           "\n"
+           "--to takes precedence, then the rule for the application, its category and the\n"
+           "default location (SYS:Packages unless changed). Rules apply to new installations\n"
+           "only; upgrades stay in the current location.\n");
 }
 static int places_shown(const char *root, int json)
 {
@@ -1616,7 +1620,7 @@ static int places_shown(const char *root, int json)
     if (!code) code = apkg_client_place_rules(&rules, &err);
     if (code) { apkg_client_text_free(places); return import_failed(code, err, root); }
     if (json) printf("{ \"main\": "), jstr(root), printf(", \"places\": [");
-    else printf("Places:\n  %s\n", root);
+    else printf("Locations:\n  %s\n", root);
     int n = 0;
     for (char *p = places, *next; *p; p = next, n++) {
         char *f[3] = { p, "", "" };
@@ -1628,7 +1632,7 @@ static int places_shown(const char *root, int json)
             printf(", \"available\": %s, \"applications\": [", away ? "false" : "true");
             for (char *w = f[2]; *w;) { size_t k = strcspn(w, " "); printf("%s\"%.*s\"", w == f[2] ? "" : ", ", (int)k, w); w += k; w += *w == ' '; }
             printf("] }");
-        } else printf("  %s%s%s%s\n", f[0], away ? " (not available now)" : "", *f[2] ? ": " : "", f[2]);
+        } else printf("  %s%s%s%s\n", f[0], away ? " (not available)" : "", *f[2] ? ": " : "", f[2]);
     }
     if (json) printf("%s], \"rules\": [", n ? "\n" : "");
     else printf("\nNew applications:\n");
@@ -1644,10 +1648,10 @@ static int places_shown(const char *root, int json)
             printf(", \"path\": "); jstr(f[2]); printf(" }");
         } else if (!strcmp(f[0], "app")) printf("  %s goes to %s\n", f[1], f[2]);
         else if (!strcmp(f[0], "category")) printf("  the category %s goes to %s\n", f[1], f[2]);
-        else { usual = 1; printf("  all others go to %s\n", f[2]); }
+        else { usual = 1; printf("  other applications go to %s\n", f[2]); }
     }
     if (json) printf("%s] }\n", n ? "\n" : "");
-    else if (!usual) printf("  %s go to %s\n", n ? "all others" : "they all", root);
+    else if (!usual) printf("  %s go to %s\n", n ? "other applications" : "all applications", root);
     apkg_client_text_free(places); apkg_client_text_free(rules);
     return 0;
 }
@@ -1658,10 +1662,10 @@ static int place_ruled(const char *kind, const char *name, const char *dir)
     apkg_status code = apkg_client_place_rule(kind, name, dir, &err);
     if (code) return import_failed(code, err, name ? name : "");
     int app = !strcmp(kind, "app"), category = !strcmp(kind, "category");
-    if (dir) printf("From now on %s%s%s to %s. What is installed stays where it is.\n",
+    if (dir) printf("From now on %s%s%s to %s. Installed applications are not moved.\n",
                     app ? name : category ? "applications of the category " : "applications without a rule of their own go",
                     app ? " is installed" : category ? name : "", category ? " go" : "", dir);
-    else printf("The rule for %s%s was taken back.\n", app ? name : category ? "the category " : "all others", category ? name : "");
+    else printf("Removed the rule for %s%s.\n", app ? name : category ? "the category " : "other applications", category ? name : "");
     return 0;
 }
 static int place_command(const char *root, const char *const *w, int n, const char *category, const char *usual,
@@ -1671,7 +1675,7 @@ static int place_command(const char *root, const char *const *w, int n, const ch
     if (leave && n == 1 && !category && !usual && !forget) {
         apkg_status code = apkg_client_place_forget(root, w[0], &err);
         if (code) return import_failed(code, err, w[0]);
-        printf("%s is no longer a place of %s. Its files were not touched.\n", w[0], root);
+        printf("Removed %s from the locations of %s. Its files were kept.\n", w[0], root);
         return 0;
     }
     if (!leave && usual && !n && !category && !forget) return place_ruled("default", NULL, usual);
@@ -1692,12 +1696,14 @@ static const char *size_words(uint64_t v, char out[32])
 }
 static void cache_usage(void)
 {
-    printf("Downloaded archives kept so that installing again needs no download.\n\n"
-           "  apkg cache                Show how much space they take, and the limit\n"
-           "  apkg cache --limit <n>    Keep at most n MiB (0 = none); the longest unused go first\n"
-           "  apkg cache --clear        Remove them all\n\n"
-           "They are not needed for rollback. apkg prune removes them together with stored\n"
-           "files that nothing needs any more.\n");
+    printf("Downloaded archives are saved for reinstallation without another download.\n"
+           "\n"
+           "  apkg cache                Show the space used and the limit\n"
+           "  apkg cache --limit <n>    Set the limit in MiB (0 = keep none); the least\n"
+           "                            recently used archives are removed first\n"
+           "  apkg cache --clear        Remove all saved archives\n"
+           "\n"
+           "Rollback does not use these archives. apkg prune also removes them.\n");
 }
 /* `apkg cache`: the drawer and its places together. */
 static int cache_command(const char *root, const char *limit, int clear, int json)
@@ -1741,7 +1747,7 @@ static void refresh_places(pkg_ctx *c, const char *root)
         if (!code) code = apkg_client_refresh(place, NULL, 0, NULL, &report, &err);
         if (code) {
             const apkg_error_view *v = err ? apkg_error_get(err) : NULL;
-            snprintf(line, sizeof line, "%s: its catalogue was not refreshed: %.*s", place,
+            snprintf(line, sizeof line, "%s: the catalogue was not refreshed: %.*s", place,
                      v && v->message.size ? (int)v->message.size : 13, v && v->message.size ? v->message.data : "unknown error");
             pr_text(line, 2);
         }
@@ -2101,9 +2107,8 @@ static int one(int argc, char **argv)
             printf("finished an interrupted replacement: %s\n", pkg_replacements_finished(c));
         pending = json ? 0 : pkg_pending_txns(c);
         if (pending)
-            printf("WARNING: %d uncommitted transaction(s) exist. What follows is\n"
-                   "         what is on disk, not a settled state. A mutating\n"
-                   "         command will recover them.\n", pending);
+            printf("WARNING: %d interrupted operation(s). The results below may change\n"
+                   "         when the next operation recovers them.\n", pending);
     }
 
     if (!strcmp(cmd, "list") && (json || only)) {
@@ -2137,8 +2142,9 @@ static int one(int argc, char **argv)
         doing_id = arg;
         st = view_archive_get(c, arg, unpack, view_to ? view_to : "", path, sizeof path, sha, &e);
         if (st == PKG_OK) {
-            printf("%s %s\n", unpack ? "Unpacked to" : "Downloaded", path);
-            printf("SHA-256 %s, computed here. The archive is not signed, so nothing confirms who made it.\n", sha);
+            printf("%s %s\n", unpack ? "Extracted to" : "Downloaded", path);
+            printf("SHA-256 %s (calculated from the download). The archive is not signed and its author cannot be "
+                   "verified.\n", sha);
         }
     } else if (!strcmp(cmd, "info")) {
         char *out = NULL;
@@ -2257,9 +2263,9 @@ static int one(int argc, char **argv)
         if (!strcmp(cmd, "install") && !index && view_archive(c, arg)) {
             const ak_archive *a = view_archive(c, arg);
             char l[600];
-            snprintf(l, sizeof l, "It would download %s (%llu KB) from %s and unpack it into a drawer of its own. "
-                     "What is in it, and whether it can be installed, is known after the download: "
-                     "apkg extract %.80s shows it. Nothing was changed.", a->file,
+            snprintf(l, sizeof l, "Would download %s (%llu KB) from %s and install it in its own drawer. The "
+                                  "contents are checked after the download; to inspect them without installing: apkg "
+                                  "extract %.80s. Nothing was changed.", a->file,
                      (unsigned long long)(a->size + 1023) / 1024, APKG_ARCHIVES_NAME, arg);
             if (json) printf("{ \"ok\": false, \"refusal\": \"an archive is known only after its download\" }\n");
             else pr_text(l, 0);
@@ -2362,7 +2368,7 @@ static int one(int argc, char **argv)
                          !strcmp(d->e.maturity, "testing") ? "a Testing release" : "an Experimental release");
                 snprintf(words, sizeof words, "install --%s %s", d->e.maturity, arg);
                 cmd_hint(hint, sizeof hint, root, words);
-                snprintf(e.detail, sizeof e.detail, "No Stable one is offered. To install it: %s", hint);
+                snprintf(e.detail, sizeof e.detail, "No Stable release is available. To install this one: %s", hint);
                 e.status = PKG_E_REQUIRES;
                 free(d);
                 if (json) json_error(&e); else show(&e);
@@ -2478,12 +2484,12 @@ static int one(int argc, char **argv)
                     pr_text(line, 4);
                 }
             } else if (rm.in_use && rm.moved_to[0]) {
-                snprintf(line, sizeof line, "The empty drawer was held by another program, so it was moved "
-                         "to %s; the next install, upgrade or removal in this root deletes it once nothing holds it.", rm.moved_to);
+                snprintf(line, sizeof line, "The empty drawer is in use, so it was moved to %s. A later install, "
+                                            "upgrade or removal deletes it.", rm.moved_to);
                 pr_text(line, 2);
             } else if (rm.in_use) {
-                snprintf(line, sizeof line, "The drawer %s was kept: another program holds it. Delete it "
-                         "when that program has ended, or after a restart.", rm.dir);
+                snprintf(line, sizeof line, "The drawer %s is in use and was kept. Delete it after quitting the "
+                                            "program that uses it, or after a restart.", rm.dir);
                 pr_text(line, 2);
             } else if (rm.dir[0]) {
                 snprintf(line, sizeof line, "The drawer %s was kept; it is not empty.", rm.dir);
@@ -2533,8 +2539,7 @@ static int one(int argc, char **argv)
     if (declined && st == PKG_E_CANCELLED && group_rc < 0) group_rc = 5;    /* said when it was asked */
     else if (st != PKG_OK && !shown) { if (json) json_error(&e); else show(&e); }
     if (stop_requested_late)
-        pr_text("Ctrl-C came after files were already being changed; the operation was finished "
-                "rather than left half done.", 0);
+        pr_text("Ctrl-C was received while files were being changed, so the operation was completed.", 0);
 
     write_report(report, run_id, machine, cmd, arg, root, stop, st, &e);
 

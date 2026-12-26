@@ -75,10 +75,10 @@ int pm_queue_next(pm_queue *q, const pm_apps *apps, pm_qitem *out)
             return 1;
         }
         q->skipped++;
-        say(q, out, out->kind == PM_Q_REMOVE      ? "it is not installed any more"
-                    : a && a->installed           ? out->kind == PM_Q_INSTALL ? "it is installed already" : "it is up to date already"
-                    : out->kind == PM_Q_UPDATE    ? "it is not installed any more"
-                                                  : "no source offers it for this system now");
+        say(q, out, out->kind == PM_Q_REMOVE      ? "it is no longer installed"
+                    : a && a->installed           ? out->kind == PM_Q_INSTALL ? "it is already installed" : "it is already up to date"
+                    : out->kind == PM_Q_UPDATE    ? "it is no longer installed"
+                                                  : "it is no longer offered for this system");
     }
     return 0;
 }
@@ -114,6 +114,6 @@ void pm_queue_text(const pm_queue *q, char *out, size_t n)
 void pm_queue_result(const pm_queue *q, char *out, size_t n)
 {
     size_t k = (size_t)snprintf(out, n, "%d done", q->done);
-    if (q->failed && k < n) k += (size_t)snprintf(out + k, n - k, ", %d not done", q->failed);
+    if (q->failed && k < n) k += (size_t)snprintf(out + k, n - k, ", %d failed", q->failed);
     if (q->skipped && k < n) snprintf(out + k, n - k, ", %d skipped", q->skipped);
 }

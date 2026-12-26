@@ -125,19 +125,20 @@ static void open_url(int area, const char *url)
     lk_label(url, label, sizeof label, 40);
     if (openable != LK_OPEN_OK) {
         snprintf(line, sizeof line, openable == LK_OPEN_LONG
-                 ? "not opened: %s is too long for AROS to hand to a browser -- copy it with the right mouse button"
-                 : "not opened: %s holds characters a browser start would act on -- copy it with the right mouse button", label);
+                 ? "Address too long to open: %s. Copy it with the right mouse button."
+                 : "Address not opened, it contains unsafe characters: %s. Copy it with the right mouse button.", label);
         say(line);
         LOG("link open refused (%s): %s", openable == LK_OPEN_LONG ? "too long" : "unsafe characters", url);
         return;
     }
     if (!reply_port || pending >= MAX_PENDING) {
-        say(reply_port ? "still opening earlier links -- try again in a moment" : "links cannot be opened here -- copy it with the right mouse button");
+        say(reply_port ? "Other links are still being opened. Try again in a moment." : "Links cannot be opened here. Copy the address with the "
+                                                                                  "right mouse button.");
         LOG("link open not started (%s): %s", reply_port ? "busy" : "no port", url);
         return;
     }
     m = (lk_msg *)AllocVec(sizeof *m + strlen(url), MEMF_PUBLIC | MEMF_CLEAR);
-    if (!m) { say("not enough memory to open the link -- copy it with the right mouse button"); return; }
+    if (!m) { say("Not enough memory to open the link."); return; }
     m->m.mn_ReplyPort = reply_port;
     m->m.mn_Length = sizeof *m;
     m->area = area;
@@ -162,7 +163,7 @@ static void open_url(int area, const char *url)
         if (in) Close(in);
         if (out) Close(out);
         FreeVec(m);
-        say("could not start opening the link -- copy it with the right mouse button");
+        say("Could not open the link. Copy the address with the right mouse button.");
         LOG("link open: no process for %s", url);
         return;
     }
@@ -183,11 +184,11 @@ static void answered(lk_msg *m, int report)
     if (m->result == LK_R_HANDED) {
         /* All OpenURL confirms: a browser took the address or was started
            with it. Whether the page loads is the browser's business. */
-        snprintf(line, sizeof line, "passed %s to your browser", m->label);
+        snprintf(line, sizeof line, "Opened %s in the browser.", m->label);
         say(line);
         return;
     }
-    snprintf(line, sizeof line, "could not open %s -- copy it with the right mouse button", m->label);
+    snprintf(line, sizeof line, "Could not open %s. Copy the address with the right mouse button.", m->label);
     say(line);
     {
         Object *w = areas[m->area].owner;
@@ -196,10 +197,9 @@ static void answered(lk_msg *m, int report)
         MUI_Request(_app(areas[LK_STATUS].view), open ? w : NULL, 0, (STRPTR)"PkgManager", (STRPTR)"OK",
                     m->result == LK_R_NOLIB
                     ? (STRPTR)"This address could not be opened:\nopenurl.library is not installed.\n\n%s\n\n"
-                              "The link's menu (right mouse button) copies it,\nto paste into your browser."
-                    : (STRPTR)"This address could not be opened:\nOpenURL found no browser to pass it to\n"
-                              "(see Prefs/OpenURL).\n\n%s\n\n"
-                              "The link's menu (right mouse button) copies it,\nto paste into your browser.",
+                              "To copy the address, use the link's context menu\n(right mouse button)."
+                    : (STRPTR)"This address could not be opened:\nno browser is configured in Prefs/OpenURL.\n\n"
+                              "%s\n\nTo copy the address, use the link's context menu\n(right mouse button).",
                     (IPTR)m->label);
     }
 }
@@ -225,10 +225,10 @@ AROS_UFH3(static IPTR, action_entry,
     }
     lk_label((const char *)a->Target, label, sizeof label, 40);
     if (copy_text((const char *)a->Target)) {
-        snprintf(line, sizeof line, "copied %s to the clipboard", label);
+        snprintf(line, sizeof line, "Copied %s to the clipboard.", label);
         LOG("link copy %s: ok", (const char *)a->Target);
     } else {
-        snprintf(line, sizeof line, "could not put %s on the clipboard", label);
+        snprintf(line, sizeof line, "Could not copy %s to the clipboard.", label);
         LOG("link copy %s: failed", (const char *)a->Target);
     }
     say(line);

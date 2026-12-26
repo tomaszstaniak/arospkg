@@ -11,7 +11,7 @@ If EXISTS SYS:Packages/.apkg-legacy
   Set st $RC
   If $st EQ 16 VAL
     Echo ""
-    Ask "Go back to arospkg 0.8 all the same? (y/N)"
+    Ask "Go back to arospkg 0.8 anyway? (y/N)"
     If NOT WARN
       Echo "Nothing was changed."
       Quit 5
@@ -25,23 +25,23 @@ If EXISTS SYS:Packages/.apkg-legacy
   EndIf
 Else
   If NOT EXISTS SYS:Packages/db
-    Echo "SYS:Packages has no records of arospkg 0.8 to go back to."
+    Echo "SYS:Packages has no records of arospkg 0.8."
     Quit 10
   EndIf
 EndIf
 If EXISTS $dest/apkg-0.8
   If EXISTS SYS:.apkg/state
-    Echo "C:apkg belongs to this system and was left as it is. The apkg of"
-    Echo "arospkg 0.8 is $dest/apkg-0.8."
+    Echo "C:apkg belongs to this system and was not replaced."
+    Echo "The apkg command of arospkg 0.8 is $dest/apkg-0.8."
   Else
     Copy >NIL: $dest/apkg-0.8 C:apkg CLONE QUIET
     Set st $RC
     If $st GT 0 VAL
-      Echo "Could not copy $dest/apkg-0.8 to C:apkg. Copy it by hand."
+      Echo "Could not copy $dest/apkg-0.8 to C:apkg. Copy it manually."
       Quit 10
     EndIf
     Delete >NIL: $dest/apkg-installed QUIET
     Echo "Restored C:apkg from arospkg 0.8."
   EndIf
 EndIf
-Echo "Use the PkgManager of arospkg 0.8 from now on, not the one in $dest."
+Echo "Use the PkgManager of arospkg 0.8 from now on. The one in $dest is for apkg 1.1."

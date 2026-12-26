@@ -13,7 +13,7 @@ d, run = sys.argv[1], sys.argv[2]
 # file -> phrases that must appear in it
 WANT = {
     "s1": ["Recorded: AROS:C/apkg belongs to that installation", "Up to date",
-           "none: apkg on its own, without PkgManager"],
+           "none (apkg only, without PkgManager)"],
     "a1": ["none: apkg on its own"],
     "e": ["does not match the release's checksum", "ended after",
           "no archive for this CPU", "protected from deletion", "cannot write the new file",

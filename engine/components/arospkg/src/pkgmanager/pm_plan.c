@@ -422,9 +422,9 @@ size_t pm_plan_format(const pm_plan *p, const pm_plan_ctx *c, char *out, size_t 
         }
         for (i = 0; i < p->n; i++)
             if (p->v[i].selected && p->v[i].changed && p->v[i].archive[0])
-                put(&b, "\33bFrom:\33n AROS Archives, %s\n\33bSignature:\33n none. Nothing confirms who made it.\n"
-                        "\33bSHA-256:\33n %s, computed here from the download.\n", p->v[i].archive, p->v[i].sha256);
-        if (c && c->release && arriving) put(&b, "\33bRelease:\33n %s, so its author does not call it Stable yet.\n", c->release);
+                put(&b, "\33bFrom:\33n AROS Archives, %s\n\33bSignature:\33n none. The author cannot be verified.\n"
+                        "\33bSHA-256:\33n %s (calculated from the download)\n", p->v[i].archive, p->v[i].sha256);
+        if (c && c->release && arriving) put(&b, "\33bRelease:\33n %s\n", c->release);
         if (publishers[0]) put(&b, "\33bPublisher:\33n %s\n", publishers);
         /* Of what comes in: a removal has nothing to say about signatures. */
         if (arriving && !(only && only->archive[0])) put(&b, "\33bSignatures:\33n %s\n", unverified ? "NOT all verified (see Technical details)"
@@ -448,11 +448,11 @@ size_t pm_plan_format(const pm_plan *p, const pm_plan_ctx *c, char *out, size_t 
             }
         }
         if (p->system)
-            put(&b, "\n\33bNot possible while AROS is running from these files.\33n To update the system, boot "
+            put(&b, "\n\33bThese system files are in use and cannot be replaced now.\33n To update the system, boot "
                     "from a newer AROS ISO and run S:apkg-update-system.\n");
         else {
             if (updates) put(&b, "\nClose the programs being updated first.\n");
-            if (itself) put(&b, "\nPkgManager can stay open. The change takes effect when you start it again.\n");
+            if (itself) put(&b, "\nRestart PkgManager after the update to use the new version.\n");
         }
     }
     return b.k;
@@ -476,9 +476,10 @@ void pm_downloads_text(unsigned long long files, unsigned long long bytes, unsig
     if (!files) k = (size_t)snprintf(out, n, "\33bDownloaded archives:\33n none\n");
     else k = (size_t)snprintf(out, n, "\33bDownloaded archives:\33n %llu, %s\n", files, a);
     if (k >= n) return;
-    if (limit) snprintf(out + k, n - k, "\33bLimit:\33n %s\n\nAn application is installed again from its archive, without another "
-                        "download.\nWhen the limit is reached, those unused the longest go first.", most);
-    else snprintf(out + k, n - k, "\33bLimit:\33n none are kept\n\nInstalling an application again downloads it again.");
+    if (limit) snprintf(out + k, n - k, "\33bLimit:\33n %s\n\n"
+                                        "Saved archives are used when an application is installed again.\n"
+                                        "When the limit is reached, the least recently used are removed first.", most);
+    else snprintf(out + k, n - k, "\33bLimit:\33n archives are not kept");
 }
 
 int pm_progress_text(int phase, const char *unit, const char *subject, unsigned long long done,
@@ -532,9 +533,9 @@ pm_restart pm_explain(int status, const char *message, const char *subject, cons
     case APKG_UNSUPPORTED:
         if (has(m, "running system")) {
             r = PM_RESTART_SYSTEM;
-            t = "System files cannot be replaced while AROS is running from them. Nothing was changed. "
-                "To update the system, boot from a newer AROS ISO and run S:apkg-update-system.";
-        } else t = has(m, "archive") ? "Nothing was changed." : "This is not supported on this system. Nothing was changed.";
+            t = "System files that are in use cannot be replaced. Nothing was changed. To update the system, boot "
+                "from a newer AROS ISO and run S:apkg-update-system.";
+        } else t = has(m, "archive") || has(m, "import its applications") ? "Nothing was changed." : "This is not supported on this system. Nothing was changed.";
         break;
     case APKG_BUSY:
         if (has(m, "could not finish")) {
@@ -559,26 +560,28 @@ pm_restart pm_explain(int status, const char *message, const char *subject, cons
         } else t = "This system's package policy does not allow it. Nothing was changed.";
         break;
     case APKG_NETWORK:
-        t = has(m, "kept index") ? "The source that offers this build cannot be reached now; only its saved index "
-                                    "was read. Try again when it is online, or choose Refresh."
+        t = has(m, "saved index") ? "The source of this build cannot be reached. Try again later, or choose Refresh."
                                   : "Check the network connection and the source's address, then choose Refresh. "
                                     "The saved indexes still list the applications.";
         break;
     case APKG_NOT_FOUND:
-        t = has(m, "lists no sources") ? "Add a Software Source in Settings > Preferences."
-          : has(m, "disabled") ? "Enable a Software Source in Settings > Preferences."
-          : has(m, "no kept index") ? "Refresh that source in Settings > Preferences, or disable it."
+        t = has(m, "location is not available") ? "Make its volume available, or choose another location."
+          : has(m, "lists no sources") ? "Add a software source in Settings > Preferences."
+          : has(m, "disabled") ? "Enable a software source in Settings > Preferences."
+          : has(m, "no saved index") ? "Refresh that source in Settings > Preferences, or disable it."
           : "Choose Refresh: the sources may no longer offer it, or offer it under another name.";
         break;
     case APKG_CONFLICT:
-        t = has(m, "another authority") || has(m, "other authority")
+        t = has(m, "another publisher") || has(m, "other authority")
             ? "The installed copy comes from another publisher. Remove it first if you want this build."
             : has(m, "different authors") || has(m, "no defined order")
             ? "Several sources offer this name and disagree. Disable all but one of them in Settings > Preferences, then try again."
+            : has(m, "a location cannot") || has(m, "choose another one") || has(m, "own trust policy")
+            ? "Choose another location. Nothing was changed."
             : "A file or drawer in the way belongs to another package or was changed by hand. Nothing was changed.";
         break;
     case APKG_TARGET:
-        t = "The enabled sources have no build of it for this system (its CPU and ABI).";
+        t = "No enabled source has a build for this CPU and ABI.";
         break;
     case APKG_TRUST: case APKG_SIGNATURE:
         t = "This system's policy does not accept the package's signature or publisher. Nothing was installed. "
@@ -604,8 +607,7 @@ pm_restart pm_explain(int status, const char *message, const char *subject, cons
             "then try again.";
         break;
     case APKG_LIMIT:
-        t = "This exceeds what this system can handle. Disable some Software Sources or close other "
-            "programs, then try again.";
+        t = "A limit of apkg was exceeded. Disable some software sources or close other programs, then try again.";
         break;
     case APKG_NOMEM:
         t = "Close other programs to free memory, then try again.";

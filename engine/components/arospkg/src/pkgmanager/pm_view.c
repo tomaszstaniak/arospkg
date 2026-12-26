@@ -383,7 +383,7 @@ int pm_view_archive_get(const char *root, const char *id, int unpack, const char
     memset(&e, 0, sizeof e);
     st = pkg_open(root, PKG_OPEN_READ, &c, &e);
     if (st == PKG_OK) st = view_archive_get(c, id, unpack, drawer, path, sizeof path, sha, &e);
-    if (st == PKG_OK) snprintf(how, size, "%s %s. SHA-256 computed here: %s", unpack ? "Unpacked to" : "Downloaded to", path, sha);
+    if (st == PKG_OK) snprintf(how, size, "%s %s. SHA-256: %s", unpack ? "Extracted to" : "Downloaded to", path, sha);
     else snprintf(why, n, "%s%s%s", e.summary, e.detail[0] ? ": " : "", e.detail);
     if (c) pkg_close(c);
     return st == PKG_OK ? 0 : -1;

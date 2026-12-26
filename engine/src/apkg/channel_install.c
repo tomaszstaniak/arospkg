@@ -380,8 +380,7 @@ apkg_status ak_plan_channels_install(apkg_ctx *ctx, const apkg_snapshot *s,
         int remote;
         if (ak_channel_source(channels[from], &origin, &remote)) {
             code = ak_fail(error, APKG_NETWORK,
-                           "a selected package's source cannot be reached; "
-                           "only its kept index was read",
+                           "a selected package's source cannot be reached; only its saved index was read",
                            resolution.packages[i]->name);
             goto done;
         }

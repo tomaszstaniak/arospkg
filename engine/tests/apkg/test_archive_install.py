@@ -70,7 +70,7 @@ class Life(Install):
         self.assertEqual(start['launch'], {'executable': 'Viewer', 'mode': 'workbench'})
         self.assertRegex(self.run_('verify', 'viewer'), '6 as installed, 0 changed locally, 0 missing')
         shown = self.run_('show', 'viewer')
-        self.assertIn('none -- viewer.x86_64-aros-v11.zip of AROS Archives, SHA-256', shown)
+        self.assertIn('none (viewer.x86_64-aros-v11.zip from AROS Archives, SHA-256', shown)
         self.assertIn('viewer', self.run_('list'))
         # Damaged files are found and brought back without the network.
         (d / 'Viewer').write_bytes(b'broken')
@@ -209,8 +209,8 @@ class Life(Install):
     def test_what_apkg_does_not_install(self):
         x = program()
         cases = {
-            'installer': ({'T/Install': b'; script', 'T/Install.info': DOCUMENT, 'T/T': x}, 'installer of its own'),
-            'handler': ({'T/T': x, 'T/L/foo-handler': x}, "system's own drawers"),
+            'installer': ({'T/Install': b'; script', 'T/Install.info': DOCUMENT, 'T/T': x}, 'its own installer'),
+            'handler': ({'T/T': x, 'T/L/foo-handler': x}, "files for system drawers"),
             'library': ({'lib/foo.library': x, 'include/foo.h': b''}, 'no program'),
             'documents': ({'Readme': b'text'}, 'no program'),
             'foreign': ({'T/T': program(3)}, 'another processor'),
@@ -252,7 +252,7 @@ class Life(Install):
                     self.assertEqual(json.loads(found[0].read_text())['launch']['executable'], starts)
                 else:
                     self.assertEqual(found, [])
-                    self.assertIn('not certain', said)
+                    self.assertIn('cannot tell which program', said)
                 self.run_('verify', name)
 
     def test_the_place_is_the_users_choice(self):
@@ -272,7 +272,7 @@ class Life(Install):
         self.install()
         self.run_('sources', 'disable', NAME)
         self.run_('verify', 'viewer')
-        self.assertIn('not turned on', self.run_('upgrade', 'viewer', code=10))
+        self.assertIn('not enabled', self.run_('upgrade', 'viewer', code=10))
         self.run_('remove', 'viewer')
         self.assertEqual(self.there(), [])
 
@@ -308,7 +308,7 @@ class Life(Install):
         get = lambda *a: subprocess.run([VIEW, self.root, 'get', *a], capture_output=True, text=True, timeout=60)
         r = get('viewer', to)
         self.assertEqual(r.returncode, 0, r.stdout)
-        self.assertRegex(r.stdout, r'Downloaded to .*viewer\.x86_64-aros-v11\.zip\. SHA-256 computed here: [0-9a-f]{64}')
+        self.assertRegex(r.stdout, r'Downloaded to .*viewer\.x86_64-aros-v11\.zip\. SHA-256: [0-9a-f]{64}')
         self.assertEqual(get('viewer', to, 'unpack').returncode, 0)
         self.assertTrue((to / 'viewer/Viewer/Viewer').is_file())
         self.assertEqual(get('nothing', to).returncode, 10)

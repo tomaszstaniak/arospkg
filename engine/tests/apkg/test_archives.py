@@ -107,7 +107,7 @@ class Archives(unittest.TestCase):
         self.assertRegex(self.run_('sources'), r'AROS Archives +off +unsigned')
         self.assertEqual(listing(self.root)['archives']['enabled'], False)
         self.assertNotIn('example', self.run_('search', 'example', '--plain'))
-        self.assertIn('not turned on', self.run_('download', 'example', code=10))
+        self.assertIn('not enabled', self.run_('download', 'example', code=10))
         self.on()
         self.assertRegex(self.run_('sources'), r'AROS Archives +on +unsigned')
         self.assertEqual(listing(self.root)['archives']['index'], 'kept')
@@ -234,12 +234,12 @@ class Archives(unittest.TestCase):
         out = self.run_('download', 'tool2', '--to', to)
         self.assertEqual((to / 'tool2.x86_64-aros-v11.zip').read_bytes(), data)
         self.assertIn(hashlib.sha256(data).hexdigest(), out)
-        self.assertIn('nothing confirms who made it', out)
-        self.assertIn('there already', self.run_('download', 'tool2', '--to', to, code=10))
+        self.assertIn('its author cannot be verified', out)
+        self.assertIn('already exists', self.run_('download', 'tool2', '--to', to, code=10))
         self.run_('extract', 'tool2', '--to', to)
         self.assertEqual((to / 'tool2/Tool/Data/a').read_bytes(), b'1')
         self.assertEqual(sorted(p.name for p in to.iterdir()), ['tool2', 'tool2.x86_64-aros-v11.zip'])
-        self.assertIn('there already', self.run_('extract', 'tool2', '--to', to, code=10))
+        self.assertIn('already exists', self.run_('extract', 'tool2', '--to', to, code=10))
         self.assertIn('no such drawer', self.run_('download', 'tool2', '--to', to / 'absent', code=10))
         self.assertIn('no archive of this name', self.run_('download', 'absent', code=10))
 
@@ -252,8 +252,8 @@ class Archives(unittest.TestCase):
         self.share.add('a', 'other.x86_64-aros-v11.rar', '1', b'Rar!')
         self.on()
         to = self.d / 'to'; to.mkdir()
-        for name, why in (('escape', 'unsafe member path'), ('volume', 'unsafe member path'), ('longer', 'another size'),
-                          ('shorter', 'another size'), ('noise', 'not a ZIP or LHA'), ('other', 'download this one')):
+        for name, why in (('escape', 'unsafe member path'), ('volume', 'unsafe member path'), ('longer', "size does not match"),
+                          ('shorter', "size does not match"), ('noise', 'not a ZIP or LHA'), ('other', 'download')):
             with self.subTest(name):
                 said = self.run_('extract', name, '--to', to, code=10)
                 self.assertIn(why, said)

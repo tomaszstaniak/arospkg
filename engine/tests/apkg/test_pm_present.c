@@ -90,7 +90,7 @@ static void plans(void)
     snprintf(q.v[0].sha256, sizeof q.v[0].sha256, "%064d", 7);
     pm_plan_format(&q, &c, out, sizeof out);
     CHECK(strstr(out, "From:\33n AROS Archives, app.x86_64-aros.zip") != NULL);
-    CHECK(strstr(out, "Signature:\33n none. Nothing confirms who made it.") != NULL);
+    CHECK(strstr(out, "Signature:\33n none. The author cannot be verified.") != NULL);
     CHECK(strstr(out, "uploaded 2026-12-24") != NULL && !strstr(out, "verified for every"));
     free(t);
 
@@ -118,7 +118,7 @@ static void plans(void)
         c.installed_version = installed_apkg_1;
         pm_plan_format(&q, &c, out, sizeof out);
         CHECK(!strstr(out, "Close the programs"));
-        CHECK(strstr(out, "PkgManager can stay open. The change takes effect when you start it again.") != NULL);
+        CHECK(strstr(out, "Restart PkgManager after the update to use the new version.") != NULL);
         c.installed_version = installed_app_1;
     }
     free(t);
@@ -203,7 +203,7 @@ static void progress(void)
         pm_downloads_text(3, 13002342, 128ull << 20, d, sizeof d);
         CHECK(strstr(d, "3, 12.4 MB\n") && strstr(d, "128.0 MB\n"));
         pm_downloads_text(0, 0, 0, d, sizeof d);
-        CHECK(strstr(d, "none\n") && strstr(d, "none are kept") && strstr(d, "downloads it again"));
+        CHECK(strstr(d, "none\n") && strstr(d, "archives are not kept") && !strstr(d, "least recently used"));
         pm_downloads_text(3, 13002342, 128ull << 20, d, 20);
         CHECK(strlen(d) < 20);
     }
@@ -228,7 +228,7 @@ static void explain(void)
           == PM_RESTART_NONE);
     CHECK(!strcmp(what, "connection refused: https://example.org") && strstr(todo, "network"));
     CHECK(pm_explain(APKG_NOT_FOUND, "every listed source is disabled", "R", "R", what, sizeof what, todo, sizeof todo)
-          == PM_RESTART_NONE && strstr(todo, "Enable a Software Source"));
+          == PM_RESTART_NONE && strstr(todo, "Enable a software source"));
     CHECK(pm_explain(APKG_POLICY, "this is a system package; an application source never supplies one", "apps", "R",
                      what, sizeof what, todo, sizeof todo) == PM_RESTART_SYSTEM);
     CHECK(pm_explain(99, "", "", "R", what, sizeof what, todo, sizeof todo) == PM_RESTART_NONE);

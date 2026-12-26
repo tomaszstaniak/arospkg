@@ -292,22 +292,22 @@ const char *pm_state_text(const char *state)
     if (!strcmp(state, "system"))
         return "System package. To update it, boot from a newer AROS ISO "
                "and run S:apkg-update-system.";
-    if (!strcmp(state, "archive")) return "Not signed: nothing confirms who made the archive.";
-    if (!strcmp(state, "archive-current")) return "Up to date with AROS Archives. It is not signed.";
+    if (!strcmp(state, "archive")) return "Not signed. The author cannot be verified.";
+    if (!strcmp(state, "archive-current")) return "Up to date. Not signed.";
     if (!strcmp(state, "archive-update"))
-        return "Update available from AROS Archives. It is not signed.";
+        return "Update available. Not signed.";
     if (!strcmp(state, "archive-later"))
-        return "AROS Archives has a later upload. Its version cannot be compared with the installed one.";
+        return "A later upload is available, but its version cannot be compared with the installed one.";
     if (!strcmp(state, "archive-newer")) return "The installed version is newer than the one in AROS Archives.";
     if (!strcmp(state, "archive-gone"))
-        return "Installed from AROS Archives, which does not list it now or is turned off.";
+        return "Installed from AROS Archives. The source is disabled or no longer lists it.";
     if (!strcmp(state, "archive-other"))
-        return "An application of this name from another source is installed. To change to this one, remove that one first.";
+        return "Another source's version is installed. Remove it before installing this one.";
     if (!strcmp(state, "archive-format"))
-        return "PkgManager installs ZIP and LHA archives. This one can be downloaded.";
-    if (!strcmp(state, "archive-unavailable")) return "Not known to run on this system.";
+        return "Archive format not supported for installation. Download only.";
+    if (!strcmp(state, "archive-unavailable")) return "Cannot be installed; see Compatibility.";
     if (!strcmp(state, "archive-data")) return "No program to install. Use Extract or Download.";
-    if (!strcmp(state, "away")) return "Installed on a volume that is not available now.";
+    if (!strcmp(state, "away")) return "Installed on a volume that is not mounted.";
     if (!strcmp(state, "unavailable")) return "No source offers a build for this system.";
     return "";
 }
@@ -583,13 +583,13 @@ void pm_archive_target(const pm_app *a, char *out, size_t n)
     const char *cpu = a->target_cpu, *abi = a->target_abi;
     if (!strcmp(a->state, "archive-data")) snprintf(out, n, "any system (icons, a theme or a document)");
     else if (!strcmp(a->state, "archive-gone")) snprintf(out, n, "this system");
-    else if (strcmp(a->state, "archive-unavailable")) snprintf(out, n, "this system, by the archive's name");
-    else if (!cpu[0]) snprintf(out, n, "unknown: the archive's name states no platform");
-    else if (!strcmp(cpu, "source")) snprintf(out, n, "none: source code");
-    else if (!strcmp(cpu, "host")) snprintf(out, n, "none: cross-development tools for another operating system");
-    else if (!abi[0] && !strcmp(cpu, "x86_64")) snprintf(out, n, "unknown: %s, the archive's name states no ABI", cpu);
-    else if (!abi[0]) snprintf(out, n, "not this system: built for %s", cpu);
-    else snprintf(out, n, "not this system: built for %s ABI%s", cpu, abi);
+    else if (strcmp(a->state, "archive-unavailable")) snprintf(out, n, "this system, according to the archive name");
+    else if (!cpu[0]) snprintf(out, n, "unknown (no platform in the archive name)");
+    else if (!strcmp(cpu, "source")) snprintf(out, n, "source code");
+    else if (!strcmp(cpu, "host")) snprintf(out, n, "cross-development tools for another operating system");
+    else if (!abi[0] && !strcmp(cpu, "x86_64")) snprintf(out, n, "unknown (%s, no ABI in the archive name)", cpu);
+    else if (!abi[0]) snprintf(out, n, "incompatible (built for %s)", cpu);
+    else snprintf(out, n, "incompatible (built for %s ABI%s)", cpu, abi);
 }
 
 int pm_app_can_get(const pm_app *a) { return a->archive && a->file[0]; }

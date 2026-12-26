@@ -46,14 +46,14 @@ Protect >NIL: T:apkg-install-tool +rwed
 ; to and cut off is finished by the same command.
 If EXISTS SYS:Packages/db
   Echo "The applications in SYS:Packages were installed by arospkg 0.8."
-  Echo "apkg @VERSION@ can go on managing them where they are. No program or setting is"
-  Echo "moved, and nothing is downloaded. You can go back to arospkg 0.8 later."
+  Echo "apkg @VERSION@ can import them. Programs and settings stay where they are, and"
+  Echo "nothing is downloaded. Back-to-0.8 reverses the import."
   Echo ""
   Echo "Quit the PkgManager of arospkg 0.8 first."
   Ask "Import the applications now? (y/N)"
   If NOT WARN
-    Echo "The applications were not imported. Nothing was changed. Keep using arospkg 0.8," >>T:apkg-install.log
-    Echo "or run Install again." >>T:apkg-install.log
+    Echo "The applications were not imported. Nothing was changed." >>T:apkg-install.log
+    Echo "To import them later, run Install again." >>T:apkg-install.log
     Echo "RESULT refused: arospkg 0.8 kept" >>T:apkg-install.log
     Delete >NIL: T:apkg-install-tool QUIET
     Type T:apkg-install.log
@@ -63,7 +63,7 @@ If EXISTS SYS:Packages/db
   Set st $RC
   If $st GT 0 VAL
     Echo "The applications were not imported (apkg status $st); the reason is above." >>T:apkg-install.log
-    Echo "arospkg 0.8 is still in place. To try again, run Install again." >>T:apkg-install.log
+    Echo "arospkg 0.8 was not removed. To try again, run Install again." >>T:apkg-install.log
     Echo "RESULT failed: import from arospkg 0.8" >>T:apkg-install.log
     Delete >NIL: T:apkg-install-tool QUIET
     Type T:apkg-install.log
@@ -120,8 +120,8 @@ If NOT EXISTS SYS:Tools/PackageManager.info
 EndIf
 
 If "$mode" EQ "managed"
-  Echo "This system is managed by apkg. C:apkg is part of the system and is updated" >>T:apkg-install.log
-  Echo "with it, so it was not replaced." >>T:apkg-install.log
+  Echo "C:apkg was not replaced: it belongs to this system and is updated with it." >>T:apkg-install.log
+  Echo "To use a newer version now, run: apkg install apkg" >>T:apkg-install.log
 Else
   If "$mode" EQ "unmanaged"
     If "$keep" EQ "apkg-0.8"
@@ -210,8 +210,8 @@ If WARN
   If $st GT 0 VAL
     Echo "Could not add AROS Packages (apkg status $st). apkg said:" >>T:apkg-install.log
     Type >>T:apkg-install.log T:apkg-install-detail
-    Echo "AROS Packages needs a network connection. If AROS is offline, connect it" >>T:apkg-install.log
-    Echo "and run Install again. apkg and PkgManager are already installed." >>T:apkg-install.log
+    Echo "apkg and PkgManager are installed. Check the network connection and run" >>T:apkg-install.log
+    Echo "Install again to add AROS Packages." >>T:apkg-install.log
     Echo "RESULT partial: AROS Packages not added" >>T:apkg-install.log
     Copy >NIL: T:apkg-install.log $dest/Install.log QUIET
     Delete >NIL: T:apkg-install-tool QUIET
@@ -224,8 +224,8 @@ Else
 EndIf
 Delete >NIL: T:apkg-install-version T:apkg-install-sources T:apkg-install-tool QUIET
 
-Echo "Done. To start PkgManager, double-click it in SYS:Tools/PackageManager," >>T:apkg-install.log
-Echo "or type in a Shell: Run $pm" >>T:apkg-install.log
+Echo "Installation complete. PkgManager is in SYS:Tools/PackageManager;" >>T:apkg-install.log
+Echo "to start it from a Shell: Run $pm" >>T:apkg-install.log
 Echo "RESULT ok: $mode" >>T:apkg-install.log
 Copy >NIL: T:apkg-install.log T:apkg-install-full QUIET
 Echo "" >>T:apkg-install-full

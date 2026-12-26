@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Tomasz Staniak
 """What PkgManager reads from the engine for its pages and plans:
-apkg_client_source_details (one exact name over the kept indexes of the
+apkg_client_source_details (one exact name over the saved indexes of the
 enabled sources; no network, no change) and the plan text apkg prints,
 read back by PkgManager's pm_plan.c as the engine writes it today."""
 import ctypes as C

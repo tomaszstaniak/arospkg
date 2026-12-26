@@ -457,7 +457,7 @@ static void test_archives(void)
     /* What cannot be installed has a button too, to the page that says why. */
     assert(old && pm_row_does(old) == PM_ROW_PAGE && !strcmp(pm_row_label(old), "Details") && pm_state_text(old->state)[0]);
     pm_archive_target(old, target, sizeof target);
-    assert(!strcmp(target, "not this system: built for i386 ABIv0"));
+    assert(!strcmp(target, "incompatible (built for i386 ABIv0)"));
     assert(pics && !strcmp(pm_row_label(pics), "Details") && pm_app_can_get(pics) && pm_state_text(pics->state)[0]);
     pm_archive_target(pics, target, sizeof target);
     assert(strstr(target, "any system"));

@@ -112,12 +112,11 @@ program needs and whether it runs on this machine; for an installed
 program it has **Open folder** and **Remove**. Installed programs go into
 their own drawers in `SYS:Packages`, or [where you want them](#install-programs-elsewhere).
 
-You can go on browsing while a program is installed, updated or removed. Choose
-**Install**, **Update** or **Remove** for another one and it waits its turn: its
-button says **Waiting**, and the status line shows how many wait. Click
-**Waiting** to take it back. If a program turns out to need more than you agreed
-to, PkgManager shows the plan and asks again. Closing the window drops what
-waits.
+While an operation runs, you can go on browsing and choose **Install**,
+**Update** or **Remove** for other programs. They are queued: the button says
+**Waiting**, and clicking it removes the program from the queue. If a queued
+operation needs other changes than the ones you confirmed, PkgManager shows the
+plan and asks again. Closing the window clears the queue.
 
 In a Shell:
 
@@ -133,7 +132,7 @@ apkg remove eza
 
 ### Install programs elsewhere
 
-Programs go to `SYS:Packages` unless you say otherwise. `Work:` is an
+Programs are installed in `SYS:Packages` by default. `Work:` is an
 example of another volume:
 
 ```text
@@ -144,12 +143,11 @@ apkg place --default Work:Programs
 apkg place
 ```
 
-The first line is for this installation only. The next three are rules for a
-program, for a category and for all others; the more exact rule goes first. The
-last line shows them. In PkgManager, select the program and choose **Install in...**
-from the **Package** menu; **Install locations...** in **Settings** shows what is
-in use. A program that is installed stays where it is, also when
-it is updated. [More about places](engine/docs/fusion/places.md).
+The first line applies to one installation. The next three set the location for
+a program, a category and everything else, in this order of precedence. The last
+line lists the locations. In PkgManager, use **Package > Install in...** and
+**Settings > Install locations...**. Installed programs are not moved, not even
+by an upgrade. [More about locations](engine/docs/fusion/places.md).
 
 ## Update applications
 
@@ -195,9 +193,9 @@ Type `apkg self-update` in a Shell, or open **About...** in PkgManager and choos
 **Update apkg**. Both programs are updated together.
 
 Where the system brought apkg, `C:apkg` belongs to the system and changes only
-with it. To have a newer apkg before the next system update, install it like
+with it. To use a newer apkg before the next system update, install it like
 any other program: `apkg install apkg`. The system's apkg and PkgManager then
-start the newer one, until the system brings one that is newer still.
+start whichever version is newer.
 
 ## If something fails
 
@@ -228,14 +226,14 @@ apkg 1.1 replaces arospkg 0.8 on AROS x86_64 ABIv1, ABIv11 distributions and
 the Raspberry Pi, also when the volume is FAT32. The commands are those of
 arospkg 0.8: `apkg install eza`, `apkg upgrade --all`.
 
-apkg 1.1 goes on managing your applications where they are. No program,
-setting or icon is moved, and nothing is downloaded.
+apkg 1.1 imports your applications in place, with their settings and icons.
+Nothing is downloaded.
 
 - `apkg self-update` of arospkg 0.8, its PkgManager and the Install script of
   this archive all lead there. The first change asks whether to import the
   applications. Listing and checking them asks nothing.
-- **Not now** keeps arospkg 0.8 in charge of them until you choose Import, or
-  type `apkg import`.
+- After **Not now**, arospkg 0.8 keeps managing them. To import them later, choose
+  Import or type `apkg import`.
 - After a power cut, repeat the command. It goes on from where it stopped.
 - `apkg migrate back SYS:Packages`, or `Back-to-0.8` that Install puts in
   `SYS:Tools/PackageManager`, returns to arospkg 0.8. Your programs stay as they

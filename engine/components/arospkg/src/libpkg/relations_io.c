@@ -107,7 +107,7 @@ static pkg_status plan_for(struct pkg_ctx *c, const char *index_path, const char
 {
     size_t len; char *idx = u_read_all(index_path, &len);
     int rc;
-    if (!idx) return pkg_fail(e, PKG_E_NOT_FOUND, "no catalogue -- run apkg update first", "", index_path);
+    if (!idx) return pkg_fail(e, PKG_E_NOT_FOUND, "no catalogue; run apkg update first", "", index_path);
     if (load_installed(c, idx, len, inst, ninst) != 0) { free(idx); return pkg_fail(e, PKG_E_NOMEM, "out of memory", "", id); }
     rc = rel_plan_install(idx, len, *inst, *ninst, id, arch && *arch ? arch : pkg_arch(),
                           abi && *abi ? abi : my_abi(), upgrade, rp);

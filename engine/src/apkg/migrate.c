@@ -718,10 +718,8 @@ static apkg_status registry_quiet(mg *m, int was_taken) {
                           converted[i]);
     if (ak_path(path, m->source, "db/lock.owner") || ak_exists(path))
         return refuse(m, APKG_BUSY,
-                      "the classic client holds, or left, its lock "
-                      "(db/lock.owner). Let it finish. If none runs, its "
-                      "last run was cut off: type apkg unlock with that "
-                      "client, then try again",
+                      "arospkg 0.8 holds its lock (db/lock.owner). Wait until it finishes. If it is not running, "
+                      "remove the lock with its command apkg unlock, then try again",
                       path);
     if (ak_path(path, m->source, "db/transactions"))
         return refuse(m, APKG_LIMIT, "path too long", m->source);
@@ -731,14 +729,12 @@ static apkg_status registry_quiet(mg *m, int was_taken) {
         return refuse(m, code, "cannot list the drawer", "db/transactions");
     if (!code && n)
         return refuse(m, APKG_RECOVERY_REQUIRED,
-                      "an operation of the classic client is unfinished "
-                      "(db/transactions); run its doctor command first",
+                      "an operation of arospkg 0.8 is unfinished (db/transactions); run its doctor command first",
                       "");
     if (ak_path(path, m->source, "db/replace.json") || ak_exists(path))
         return refuse(m, APKG_RECOVERY_REQUIRED,
-                      "a replacement by the classic client is unfinished "
-                      "(db/replace.json); any writing command of that client "
-                      "finishes or reports it",
+                      "a replacement by arospkg 0.8 is unfinished (db/replace.json); any writing command of that "
+                      "client finishes or reports it",
                       "");
     return APKG_OK;
 }
@@ -753,8 +749,7 @@ static apkg_status registry_read(mg *m) {
     code = names_read(path, &names, &n);
     if (code)
         return refuse(m, code,
-                      "this is not a root of the classic client: no registry "
-                      "of installed packages (db/installed)",
+                      "this is not a root of arospkg 0.8: no registry of installed packages (db/installed)",
                       m->source);
     if (!n || n > MG_PACKAGES) {
         names_free(names, n);
@@ -903,22 +898,19 @@ static apkg_status environment_drawer(mg *m, const char *path, int envarc,
     else if (code || !is_directory(path)) {
         names_free(names, n);
         return refuse(m, code ? code : APKG_UNSUPPORTED,
-                      "the copy of the classic client's drawer is not a "
-                      "physical directory",
+                      "the copy of the arospkg 0.8 drawer is not a physical directory",
                       path);
     }
     for (size_t i = 0; i < n && !code; i++) {
         size_t length = strlen(names[i]);
         if (length > 4 && !strcmp(names[i] + length - 4, ".new"))
             code = refuse(m, APKG_RECOVERY_REQUIRED,
-                          "a partial write of the classic client needs its "
-                          "recovery first",
+                          "a partial write of arospkg 0.8 needs its recovery first",
                           names[i]);
         else if (envarc && !strcmp(names[i], "self-update.json"))
             code = refuse(m, APKG_RECOVERY_REQUIRED,
-                          "a self-update of the classic client is unfinished "
-                          "(ENVARC:arospkg/self-update.json); start that "
-                          "client once to finish or undo it",
+                          "a self-update of arospkg 0.8 is unfinished (ENVARC:arospkg/self-update.json); start it "
+                          "once to finish or undo it",
                           "");
         else if (envarc && !strcmp(names[i], "copies.json"))
             copies = 1;
@@ -930,8 +922,8 @@ static apkg_status environment_drawer(mg *m, const char *path, int envarc,
     names_free(names, n);
     if (!code && *held)
         code = refuse(m, APKG_BUSY,
-                      "a self-update of the classic client holds its lock in "
-                      "ENV:arospkg; let it finish or restart, then try again",
+                      "a self-update of arospkg 0.8 holds its lock in ENV:arospkg; let it finish or restart, then "
+                      "try again",
                       held);
     if (code)
         return code;
@@ -1076,7 +1068,7 @@ static void summary(const mg *m, const mg_walk *w, const char *digest,
                        : "installed, delivered bytes not recorded");
         putchar('\n');
     }
-    printf("Classic client's own state (ENVARC:arospkg, ENV:arospkg): %s\n",
+    printf("State of arospkg 0.8 (ENVARC:arospkg, ENV:arospkg): %s\n",
            environment_state);
     printf("Inventory: %" PRIu64 " files in %" PRIu64 " drawers, %" PRIu64
            " bytes, SHA-256 %s\n",
@@ -1171,8 +1163,7 @@ static apkg_status run(mg *m, const char *source, const char *destination) {
         goto done;
     if (*m->selfupdate) {
         code = refuse(m, APKG_RECOVERY_REQUIRED,
-                      "self-update state of the classic client lies in the "
-                      "root; start that client once to finish or undo it",
+                      "self-update state of arospkg 0.8 lies in the root; start it once to finish or undo it",
                       m->selfupdate);
         goto done;
     }
@@ -1195,8 +1186,7 @@ static apkg_status run(mg *m, const char *source, const char *destination) {
         goto partial;
     if (strcmp(copied, digest)) {
         code = refuse(m, APKG_STALE,
-                      "the root changed while it was copied; no classic client "
-                      "may run during migration",
+                      "the root changed while it was copied; arospkg 0.8 must not run during migration",
                       m->source);
         goto partial;
     }
@@ -2407,8 +2397,7 @@ static apkg_status mv_move(mover *v, const char *typed) {
         code = walk(m, m->source, NULL, 1, &seen, digest);
     if (!code && *m->selfupdate)
         code = refuse(m, APKG_RECOVERY_REQUIRED,
-                      "self-update state of the classic client lies in the "
-                      "root; start that client once to finish or undo it",
+                      "self-update state of arospkg 0.8 lies in the root; start it once to finish or undo it",
                       m->selfupdate);
     if (code)
         return code;
@@ -2981,9 +2970,8 @@ static apkg_status takeover(mg *m, const char *root, const char *target,
     } else {
         if (ak_exists(db)) {
             code = refuse(m, APKG_CONFLICT,
-                          "this drawer was taken over before, and has a new "
-                          "registry of arospkg 0.8 again; one of the two has "
-                          "to go",
+                          "this drawer was imported before and contains a new arospkg 0.8 registry; only one of the "
+                          "two can be used",
                           db);
             goto done;
         }
@@ -3240,8 +3228,8 @@ static apkg_status tk_differences(mg *m, const char *root, ak_buf *b, size_t *co
         ak_mj *record = record_file(root, "installed", name, &raw, &size, &code);
         ak_json entry = {0};
         if (code == APKG_NOT_FOUND) {
-            ak_buf_add(b, "  %s was installed since. arospkg 0.8 will not know it; its files stay.\n"
-                          "      To avoid that, remove it first: apkg remove %s\n", name, name);
+            ak_buf_add(b, "  %s was installed after the import. arospkg 0.8 will not list it; its files are kept.\n"
+                          "      To avoid this, remove it first: apkg remove %s\n", name, name);
             ++*count;
             code = APKG_OK;
         } else if (!code && ak_json_parse(s->records[i], strlen(s->records[i]), &entry)) {
@@ -3252,8 +3240,8 @@ static apkg_status tk_differences(mg *m, const char *root, ak_buf *b, size_t *co
             if (ak_string(&entry, ak_member(&entry, ak_member(&entry, ak_member(&entry, 0, "descriptor"), "body"),
                                             "version"), is, sizeof is))
                 *is = 0;
-            ak_buf_add(b, "  %s is %s now. arospkg 0.8 will list %s and see changed files.\n"
-                          "      To avoid that, go back first: apkg rollback %s\n", name, is, was ? was : "?", name);
+            ak_buf_add(b, "  %s is now %s. arospkg 0.8 will list %s and report changed files.\n"
+                          "      To avoid this, roll it back first: apkg rollback %s\n", name, is, was ? was : "?", name);
             ++*count;
         }
         ak_json_free(&entry);
@@ -3275,7 +3263,7 @@ static apkg_status tk_differences(mg *m, const char *root, ak_buf *b, size_t *co
         ak_mj *record = record_file(root, "installed", name, &raw, &size, &code);
         /* One the import left alone has its files; so has 0.8 then. */
         if (!code && !record_files_there(root, name, record)) {
-            ak_buf_add(b, "  %s was removed since. arospkg 0.8 will still list it; remove it there too.\n", name);
+            ak_buf_add(b, "  %s was removed after the import. arospkg 0.8 will still list it; remove it there too.\n", name);
             ++*count;
         }
         ak_mj_free(record);
@@ -3301,8 +3289,7 @@ static apkg_status tk_back(mg *m, const char *typed, int quiet) {
         return refuse(m, APKG_IO, "cannot set aside", db);
     if (ak_exists(old) != 1 || ak_exists(db))
         return refuse(m, APKG_NOT_FOUND,
-                      "this drawer holds no registry of arospkg 0.8 set aside "
-                      "by a takeover",
+                      "this drawer holds no registry of arospkg 0.8 set aside by an import",
                       root);
     apkg_status code = APKG_OK;
     if (!quiet) {
@@ -3320,7 +3307,7 @@ static apkg_status tk_back(mg *m, const char *typed, int quiet) {
             printf("Changed since the import from arospkg 0.8:\n%s", said.data);
             if (!m->agreed)
                 code = refuse(m, APKG_CANCELLED,
-                              "nothing was changed yet; to go back to arospkg 0.8 all the same, add --yes", "");
+                              "nothing was changed; to go back to arospkg 0.8 anyway, add --yes", "");
         }
         free(said.data);
     }
@@ -3346,9 +3333,8 @@ static apkg_status tk_back(mg *m, const char *typed, int quiet) {
     ak_sync_dir(root);
     if (quiet)
         return APKG_OK;
-    printf("%s is again managed by arospkg 0.8, with the packages it knew "
-           "before the takeover.\n"
-           "Changes made since then are in the drawers, not in its records.\n",
+    printf("%s is again managed by arospkg 0.8, with the packages it had before the import.\n"
+           "Later changes are still in the drawers, but not in its records.\n",
            root);
     return APKG_OK;
 }
@@ -3360,20 +3346,18 @@ int ak_migrate_main(int argc, char **argv) {
         "       apkg migrate back ROOT [--yes]\n"
         "       apkg migrate check ROOT [--json]\n"
         "       apkg migrate copy ROOT NEW-DRAWER --quiescent [--json]\n"
-        "move turns a drawer of arospkg 0.8 into one of this apkg: it builds "
-        "ROOT.new, with your files, and\nthen exchanges the two; the old drawer "
-        "stays, unchanged, as ROOT.old. undo exchanges them back.\n"
-        "takeover goes on managing a drawer of arospkg 0.8 where it is: no "
-        "program is moved or downloaded. PkgManager\nand the first change in a "
-        "Shell offer it. back returns the drawer to arospkg 0.8; when applications were installed, "
-        "updated or removed since,\nit lists them and asks for --yes.\n"
-        "check and copy accept --legacy-envarc DRAWER and --legacy-env DRAWER: copies of "
-        "ENVARC:arospkg and ENV:arospkg\n(on AROS the drawers themselves are "
-        "read when no copy is named).\n"
-        "check reads a root of the classic client and changes nothing. copy "
-        "makes a checked copy in a new\ndrawer and sets the classic registry "
-        "aside inside the copy; the original is only read.\n--quiescent states "
-        "that no classic client runs during the copy.\n";
+        "move      Convert a drawer of arospkg 0.8. The new drawer is built as ROOT.new,\n"
+        "          then exchanged with the old one, which is kept as ROOT.old.\n"
+        "undo      Exchange them back.\n"
+        "takeover  Import a drawer of arospkg 0.8 in place. No files are moved or\n"
+        "          downloaded. This is what apkg import does.\n"
+        "back      Return an imported drawer to arospkg 0.8. Later changes are listed\n"
+        "          and need --yes.\n"
+        "check     Read a drawer of arospkg 0.8 and report; nothing is changed.\n"
+        "copy      Make a verified copy in a new drawer. --quiescent confirms that\n"
+        "          arospkg 0.8 is not running.\n"
+        "check and copy accept --legacy-envarc DRAWER and --legacy-env DRAWER, copies of\n"
+        "ENVARC:arospkg and ENV:arospkg.\n";
     const char *words[3] = {NULL, NULL, NULL};
     int nwords = 0, copy, moving, bad = 0;
     if (argc >= 3 && !strcmp(argv[1], "takeover") &&
@@ -3384,12 +3368,12 @@ int ak_migrate_main(int argc, char **argv) {
             argv[2], argc == 5 ? argv[4] : NULL, NULL, &report, &e);
         if (done) {
             const apkg_error_view *view = e ? apkg_error_get(e) : NULL;
-            fprintf(stderr, "takeover refused: %.*s (status %d)\n",
+            fprintf(stderr, "import refused: %.*s (status %d)\n",
                     view ? (int)view->message.size : 0,
                     view && view->message.data ? view->message.data : "",
                     (int)done);
         } else
-            printf("%s", *report ? report : "Nothing to take over.\n");
+            printf("%s", *report ? report : "Nothing to import.\n");
         apkg_error_free(e);
         apkg_client_text_free(report);
         return (int)done;
@@ -3465,8 +3449,7 @@ int ak_migrate_main(int argc, char **argv) {
                                          : mv_undo(v, words[1]);
     else if (copy && !m->quiescent)
         code = refuse(m, APKG_POLICY,
-                      "copy needs --quiescent: no classic client (apkg, "
-                      "PkgManager) may run while the root is copied",
+                      "copy needs --quiescent: quit apkg and PkgManager of arospkg 0.8 while the root is copied",
                       "");
     else
         code = run(m, words[1], copy ? words[2] : NULL);

@@ -69,7 +69,7 @@ class Takeover(unittest.TestCase):
         have = self.installed()
         self.assertEqual(sorted(have), ['local', 'newer', 'same'])
         self.assertEqual(have['local']['descriptor']['body']['version'], '02-2024')
-        self.assertEqual(self.ok(self.take()).stdout, 'Nothing to take over.\n')
+        self.assertEqual(self.ok(self.take()).stdout, 'Nothing to import.\n')
 
     def confirmed(self, *args):
         digest = re.search(r'--confirm ([0-9a-f]{64})', cli(*args).stderr).group(1)
@@ -251,7 +251,7 @@ class Takeover(unittest.TestCase):
         r = cli('migrate', 'back', self.root)
         self.assertEqual(r.returncode, 16, r.stdout + r.stderr)
         self.assertEqual(tree(self.root), before)
-        for said in ('fresh was installed since', 'newer is 2.0 now. arospkg 0.8 will list 1.0', 'local was removed since'):
+        for said in ('fresh was installed after the import', 'newer is now 2.0. arospkg 0.8 will list 1.0', 'local was removed after the import'):
             self.assertIn(said, r.stdout)
         self.assertNotIn('same', r.stdout)
         # The advice it gives leads to a clean return, but for the removed one.

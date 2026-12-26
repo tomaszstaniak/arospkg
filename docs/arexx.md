@@ -1,34 +1,28 @@
 # Controlling PkgManager from ARexx
 
-While PkgManager is running, any ARexx script can use its catalogue and its installer. A script does not have to read `apkg` output or install anything itself; it sends a command to the port `PKGMANAGER` and gets an answer.
+While PkgManager is running, ARexx scripts can query its catalogue and start operations through the port `PKGMANAGER`.
 
 ## What you can do with it
 
-- **Check whether a program is installed**, and which version, before a
-  script relies on it.
-- **Open a program's details in PkgManager**, so the user sees what it is,
-  what it needs from the machine and how big the download is, and can decide
-  there.
-- **Install or remove a program, and find out what really happened.** The
-  command starts the job and answers with its number. The job then runs in
-  PkgManager's own worker, as if the button had been pressed, and the script
-  asks for the outcome.
-- **Show progress and offer a cancel** while a download runs.
-- **Ask for an upgrade or a rollback.** PkgManager shows its plan and the
-  user confirms it in the window. A script cannot answer for the user. The
-  same happens when an install or a removal would change other packages too.
+- Check whether a program is installed, and in which version.
+- Show a program's details in the PkgManager window.
+- Install or remove a program. The command returns a job number, and the
+  script uses it to query progress and the result, or to cancel the job.
+- Request an upgrade or a rollback. PkgManager shows the plan and the user
+  confirms it in the window; a script cannot confirm it. The same applies to an
+  install or a removal that also changes other packages.
 
-Everything goes through the same code the window uses. The same rules apply to a script: one operation at a time, and the same checks on the ABI, the system requirements, the root lock, conflicts with changed files and recovery of an interrupted operation. A script cannot skip any of them.
+Scripts are subject to the same checks as the window: one operation at a time, ABI and system requirements, the root lock, conflicts with changed files and recovery of interrupted operations.
 
 ## The examples
 
-`examples/arexx/` has five scripts that run as they are:
+`examples/arexx/` has five ready-to-run scripts:
 
 | script | what it does | needs someone at the window? |
 |---|---|---|
 | `IsInstalled.rexx <package>` | prints whether the package is installed and which version; returns 0 if installed, 5 if not, 10 on error | no |
 | `ShowPackage.rexx <package>` | brings PkgManager to the front with the package selected | no |
-| `Install.rexx <package>` | installs and waits for the real outcome; returns 0 only when installed | only when it brings other packages along |
+| `Install.rexx <package>` | installs, waits for the result and returns 0 only when installed | only when it brings other packages along |
 | `InstallWatch.rexx <package> [seconds]` | installs, prints progress every second, and after `seconds` asks for a cancel if the job still allows it | only when it brings other packages along |
 | `Upgrade.rexx <package>` | asks for an upgrade and waits while the user confirms or cancels it in the window | **yes** |
 
@@ -40,7 +34,7 @@ job 3: installing cls
 cls is installed
 ```
 
-When a script ends with a return code other than 0, `rx` adds a line such as `Error executing script 5/0`. That is `rx` reporting the code, which a Shell script can test with `If WARN`; nothing went wrong.
+When a script ends with a return code other than 0, `rx` adds a line such as `Error executing script 5/0`. This is only the return code, which a Shell script can test with `If WARN`.
 
 Each example has its own `ask` procedure of six lines, which you can copy into your own scripts. [Results and errors](#results-and-errors) explains how it works.
 
@@ -55,8 +49,8 @@ Each example has its own `ask` procedure of six lines, which you can copy into y
   "PkgManager (no ARexx port)", so scripts always reach the first one. When
   the first quits, the name is free again for the next PkgManager started.
 - **Without ARexx**, for example when `rexxsyslib.library` cannot be opened,
-  PkgManager works as before with the same title note. The window and `apkg`
-  never depend on ARexx.
+  PkgManager works normally and shows the same title. The window and `apkg` do
+  not need ARexx.
 - **Which interface:** `VERSION` answers
   `PkgManager 1.1.0 ARexx 2 sha256 <hash of the running binary>`. The fourth
   word is the interface version. It changes only when an existing command
@@ -77,7 +71,7 @@ Names are not case-sensitive and must be written in full. Arguments follow Amiga
 | `SOURCES` | | the software sources, one line each | |
 | `SOURCE` | `<name> ON\|OFF` | turns a source on or off | `NOTFOUND`, `BADARGS` |
 | `DOWNLOAD` | `<package> TO <drawer>` | job number; saves an archive of AROS Archives | `NOTFOUND`, `BUSY`, `CLOSING` |
-| `EXTRACT` | `<package> TO <drawer>` | job number; unpacks an archive of AROS Archives into a new drawer | `NOTFOUND`, `BUSY`, `CLOSING` |
+| `EXTRACT` | `<package> TO <drawer>` | job number; extracts an archive of AROS Archives to a new drawer | `NOTFOUND`, `BUSY`, `CLOSING` |
 | `INFO` | `<package> [FIELD <name>]` | one `name value` line per field, or only the value of `FIELD` | `NOTFOUND`, `BADARGS` (unknown field) |
 | `REQUIREMENTS` | `<package>` | one line per requirement, probed now: `crt.library: satisfied (already open, version 5)`; empty when none | `NOTFOUND` |
 | `SHOW` | `<package>` | empty; the window comes to the front with the package selected | `NOTFOUND` |
@@ -86,7 +80,7 @@ Names are not case-sensitive and must be written in full. Arguments follow Amiga
 | `REMOVE` | `<package>` | job number; the user confirms the plan in the window when it changes other packages too | `NOTFOUND`, `BUSY`, `CLOSING`; the job fails with `REQUIRED` when another package needs it |
 | `UPGRADE` | `<package>` | job number; the user confirms the plan in the window | `NOTFOUND`, `BUSY`, `CLOSING` |
 | `ROLLBACK` | `<package>` | job number; the user confirms the plan in the window | `NOTFOUND`, `BUSY`, `CLOSING` |
-| `UPGRADEALL` | | job number (`op` is `upgrade-all`); the user confirms the list in the window. The job is `done` when every package was upgraded or there was nothing to upgrade, `failed` when any failed (`error` is the first failure's), `cancelled` when it was stopped; `message` has the counts | `BUSY`, `CLOSING` |
+| `UPGRADEALL` | | job number (`op` is `upgrade-all`); the user confirms the list in the window. Unsigned updates from AROS Archives are not included; `message` names them, and `UPGRADE <package>` starts one. The job is `done` when every package was upgraded or there was nothing to upgrade, `failed` when any failed (`error` is the first failure's), `cancelled` when it was stopped; `message` has the counts | `BUSY`, `CLOSING` |
 | `JOB` | `[<job>] [FIELD <name>]` | the job's fields (below); the latest job when no number is given | `NOJOB` |
 | `WAIT` | `[<job>] [FIELD <name>]` | the same, but only once the job has ended | `NOJOB` |
 | `CANCEL` | `[<job>]` | `requested`, or `declined` for a job waiting for confirmation | `NOTCANCELLABLE`, `FINISHED`, `NOJOB` |
@@ -94,15 +88,15 @@ Names are not case-sensitive and must be written in full. Arguments follow Amiga
 | `LASTERROR` | | why this script's last command failed: `CODE text`; empty after a success. Ask right after the failure | |
 | `RUN` | `<package>` | job number; the job's `message` says what was started, as the Run button does. Starting needs the package's description (see [using arospkg](guide/using.md#start-a-program)); a Shell program gets a console window of its own | `NOTFOUND`, `BUSY`, `CLOSING`; the job fails with `CANNOTRUN`, `REQUIRES` or `CONFLICT` (another CPU or ABI) |
 | `VERIFY` | `<package>` | job number; the job's `message` gives the counts (as installed, changed locally, missing, not the package's) | `NOTFOUND`, `BUSY`, `CLOSING` |
-| `OUTDATED` | `[SHOW] [FIELD <name>]` | the updates of installed packages, one `name value` line each: `catalogue` (`ok`, `missing`, `unreadable`), `updated`, `stale`, `installed`, `newer`, `ready`, `blocked`, and `packages` with the ids that have something newer. `SHOW` also brings the window forward on the Updates list. `FIELD count` answers only the number of updates the window lists, `FIELD names` only their ids | |
+| `OUTDATED` | `[SHOW] [FIELD <name>]` | the updates of installed packages, one `name value` line each: `catalogue` (`ok`, `missing`, `unreadable`), `updated`, `stale`, `installed`, `newer`, `ready`, `blocked`, and `packages` with the ids that have something newer, updates from AROS Archives included. `SHOW` also brings the window forward on the Updates list. `FIELD count` answers only the number of updates the window lists, `FIELD names` only their ids | |
 
-One operation runs at a time. The window lets its user line up more of them; scripts cannot add to that queue, so a command that starts a job answers `BUSY` while something runs. `WAIT` for the job and send the command again.
+One operation runs at a time. The window has a queue, but scripts cannot add to it: a command that starts a job answers `BUSY` while another operation runs. `WAIT` for the job and send the command again.
 
-`INFO` fields: `id version revision state installedversion installedrevision summary category arch abi kind size requires canupgrade canrollback compatibility requirements`. `compatibility` is `native`, `incompatible` or `undetermined`: whether the package's declared CPU and ABI match this machine. It is a judgement from the catalogue, not a test that the program runs. `requirements` is what this machine's check of the package's requirements found just now: `satisfied`, `missing`, `undetermined`, `none` (it states none), or `not checked` (the package is not compatible). Both are the same verdicts `apkg show` prints. `INFO` describes a package built for another target too; `LIST` leaves such packages out. `state` is `installed` or `available`. `requires` lists the machine requirements as the catalogue names them. `canupgrade` and `canrollback` are `1` or `0`, answered as the window's buttons are.
+`INFO` fields: `id version revision state installedversion installedrevision summary category arch abi kind size requires canupgrade canrollback compatibility requirements`. `compatibility` is `native`, `incompatible` or `undetermined`: whether the package's declared CPU and ABI match this machine. It is based on the catalogue entry only. `requirements` is the result of checking the package's requirements on this machine: `satisfied`, `missing`, `undetermined`, `none` (it states none), or `not checked` (the package is not compatible). `apkg show` prints the same results. `INFO` describes a package built for another target too; `LIST` leaves such packages out. `state` is `installed` or `available`. `requires` lists the machine requirements as the catalogue names them. `canupgrade` and `canrollback` are `1` or `0`, answered as the window's buttons are.
 
-After these `INFO` has fields that come with several software sources: `name` (the id again), `source` (which source offers it), `publisher` (its key), `offer` (what the sources offer compared with what is installed: `install`, `upgrade`, `current`, `older`, `other-authority`, `conflict`, `unavailable` or `system`), `action` (the word on the window's button), `installed` (`yes` or `no`) and `location` (the drawer that holds the drawer of an installed package, `SYS:Packages` for most). `file` and `uploaded` are the file name and day of an archive of AROS Archives, empty for others. `maturity` is `stable`, `testing`, `experimental` or `unknown` (an archive states none), and `preview` is a newer release beyond that, as version and level (`13.0 experimental`), or empty. An archive is named `archives/<name>` when a package has its name too. `offer` is `away` for a package on a volume that is not there now: it cannot be changed until the volume is back. For an installed package the fields of `apkg info` follow, such as `license`, `repository` and `signature`.
+After these `INFO` has fields that come with several software sources: `name` (the id again), `source` (which source offers it), `publisher` (its key), `offer` (what the sources offer compared with what is installed: `install`, `upgrade`, `current`, `older`, `other-authority`, `conflict`, `unavailable` or `system`), `action` (the word on the window's button), `installed` (`yes` or `no`) and `location` (the drawer that holds the drawer of an installed package, `SYS:Packages` for most). `file` and `uploaded` are the file name and day of an archive of AROS Archives, empty for others. `maturity` is `stable`, `testing`, `experimental` or `unknown` (an archive states none), and `preview` is a newer release beyond that, as version and level (`13.0 experimental`), or empty. An archive is named `archives/<name>` when a package has its name too. `offer` is `away` for a package on a volume that is not mounted; it cannot be changed until the volume is available. For an installed package the fields of `apkg info` follow, such as `license`, `repository` and `signature`.
 
-`OUTDATED` answers from the same reading of the catalogue and the installed packages as `apkg outdated` and the window's Updates list; it downloads nothing. `newer` counts updates found, `ready` those that can be started now, `blocked` those this machine cannot take. `canupgrade` in `INFO` is the window's Upgrade button: 1 only for an update that can be started now.
+`OUTDATED` uses the same data as `apkg outdated` and the window's Updates list and downloads nothing. `newer` counts updates found, `ready` those that can be started now, `blocked` those this machine cannot take. `canupgrade` in `INFO` is the window's Upgrade button: 1 only for an update that can be started now.
 
 `LIST` reads the catalogue as PkgManager last fetched it. `LIST INSTALLED` reads the record of installed packages, including any the catalogue no longer has; with `MATCH` it searches the catalogue and keeps the installed ones. `INFO` finds a package in the catalogue first and in the record of installed packages after that. None of these commands changes anything.
 
@@ -129,7 +123,7 @@ A command that succeeds sets `RESULT` (with `OPTIONS RESULTS`) and RC 0. A comma
 
 **RC on current AROS distributions.** The Regina interpreter in AROS One
 1.3, and in other ABIv11 systems built before the fix in AROS contrib
-`0258b5de4` (2026-09-18), puts a successful command's result text into RC and leaves RC empty after a failure. A script that tests `IF RC = 0` there misreads every answer. What holds everywhere is that `RESULT` is set after success and dropped after failure. The examples test that, and ask `LASTERROR` for the reason:
+`0258b5de4` (2026-09-18), puts a successful command's result text into RC and leaves RC empty after a failure. A script that tests `IF RC = 0` there misreads every answer. On all versions, `RESULT` is set after success and dropped after failure. The examples test that, and ask `LASTERROR` for the reason:
 
 ```rexx
 ask: PROCEDURE EXPOSE answer error
@@ -147,9 +141,9 @@ PkgManager never sets a variable in the calling script. A version that set `RC2`
 
 ## Jobs
 
-After an update from arospkg 0.8 the applications have to be imported once before they can be changed. ARexx never does that: until the user imports them in the window or in a Shell, a job that would change something fails with `NOTALLOWED`. `LIST`, `INFO`, `RUN`, `VERIFY` and `UPDATE` work as before.
+After an update from arospkg 0.8 the applications have to be imported once before they can be changed. ARexx never does that: until the user imports them in the window or in a Shell, a job that changes something fails with `NOTALLOWED`. `LIST`, `INFO`, `RUN`, `VERIFY` and `UPDATE` work as before.
 
-`UPDATE`, `INSTALL`, `REMOVE`, `UPGRADE` and `ROLLBACK` start a job and answer at once with its number. **Accepting a job does not mean it succeeded.** A job started by pressing a button in the window gets a number too, so a script can follow it.
+`UPDATE`, `INSTALL`, `REMOVE`, `UPGRADE` and `ROLLBACK` start a job and answer at once with its number. The number only means that the job was accepted; use `WAIT` or `JOB` for the result. Jobs started in the window have numbers too, so a script can query them.
 
 `JOB` and `WAIT` answer with these fields: `id op package origin state phase done total cancancel error message`.
 
@@ -185,8 +179,8 @@ After an update from arospkg 0.8 the applications have to be imported once befor
 - **Polling.** A script may ask `JOB` in a loop without any pause: the job
   still finishes and the window keeps answering clicks. PkgManager takes a
   few commands at a time and lets its own input and the worker's messages
-  in between, and the worker runs at the window's priority. A pause of a
-  second, as `InstallWatch.rexx` has, is still kinder to the machine.
+  in between, and the worker runs at the window's priority. `InstallWatch.rexx`
+  pauses for a second between queries, which uses less CPU time.
 - **The script may end** while its job runs. The job continues, and any later
   script can ask for it by number.
 - **Closing the window** by the close gadget or `QUIT` is safe during a
@@ -196,8 +190,8 @@ After an update from arospkg 0.8 the applications have to be imported once befor
 
 ## Limits
 
-- Tested on AROS x86_64 ABIv11 (AROS One 1.3), from a pool machine. Nothing
-  has been run on mainline (ABIv1) or aarch64.
+- Tested on AROS x86_64 ABIv11 (AROS One 1.3). Not
+  tested on mainline (ABIv1) or aarch64.
 - PkgManager has to be running already. A script that needs it can start it
   with `Run >NIL: <drawer>/PkgManager`. Nothing starts it on demand.
 - There is no unattended upgrade or rollback, and no way to skip a

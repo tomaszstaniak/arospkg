@@ -107,7 +107,7 @@ class Discover(unittest.TestCase):
         with index(b'<html>not a list</html>') as (template, seen):
             page = discover('x', '--service', template)
             self.assertEqual(page.returncode, 1, page.stderr)
-            self.assertIn(b'did not answer with a list of projects', page.stderr)
+            self.assertIn(b'did not return a list of projects', page.stderr)
             for bad in (template.replace('{searchTerms}', ''), template + '{searchTerms}',
                         'ftp://example.org/{searchTerms}', template + '#top'):
                 refused = discover('x', '--service', bad)
@@ -168,7 +168,7 @@ class PkgManagerSimilar(unittest.TestCase):
             page = similar(template, 'x')
             self.assertEqual(page.returncode, 0, page.stderr)
             self.assertTrue(page.stdout.startswith(b'status 1\nrefused '), page.stdout)
-            self.assertIn(b'did not answer with a list of projects', page.stdout)
+            self.assertIn(b'did not return a list of projects', page.stdout)
             unset = similar('', 'x')
             self.assertEqual(unset.returncode, 0, unset.stderr)
             self.assertTrue(unset.stdout.startswith(b'status 5\nrefused no project index is set'), unset.stdout)

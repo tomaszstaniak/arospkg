@@ -77,7 +77,7 @@ class Registration(unittest.TestCase):
         before = (self.copy / '.apkg/state').read_bytes()
         result = run('migrate', 'register', self.copy)
         self.assertEqual(result.returncode, 16, result.stderr)
-        self.assertIn('Signature: none (migrated from the classic client, not authenticated)', result.stdout)
+        self.assertIn('Signature: none (migrated from arospkg 0.8, not authenticated)', result.stdout)
         self.assertIn('Publisher: none', result.stdout)
         self.assertNotIn('Signature: verified', result.stdout)
         self.assertEqual((self.copy / '.apkg/state').read_bytes(), before)
@@ -102,7 +102,7 @@ class Registration(unittest.TestCase):
         self.assertEqual(lib['reason'], 'dependency')
         self.assertEqual(mini['descriptor']['body']['relations']['depends'],
                          [dict(authority=ZERO, min_revision='0', min_version='1.0', name='minilib', target=TARGET)])
-        # The record the classic client wrote is the evidence, byte for byte.
+        # The record arospkg 0.8 wrote is the evidence, byte for byte.
         record = (self.copy / '.apkg-legacy/db/installed/mini.json').read_bytes()
         self.assertEqual(bytes.fromhex(mini['adoption']['evidence']['body']['record']), record)
         # The file the user edited is theirs; the one the package never had is unowned.
@@ -124,7 +124,7 @@ class Registration(unittest.TestCase):
         self.assertEqual(run('info', self.copy, 'mini', 'signature').stdout.splitlines()[0], 'none')
         self.assertEqual(run('info', self.copy, 'mini', 'authortrust').stdout.splitlines()[0], 'unknown')
         listing = run('list', self.copy).stdout
-        self.assertIn('Authority: none (migrated from the classic client)', listing)
+        self.assertIn('Authority: none (migrated from arospkg 0.8)', listing)
         self.assertIn('no signature; not authenticated', listing)
         legacy = json.loads(run('legacy', '--root', self.copy, 'info', 'mini').stdout.splitlines()[0])
         self.assertEqual((legacy['signature'], legacy['authortrust'], legacy['kind']),
@@ -134,7 +134,7 @@ class Registration(unittest.TestCase):
         self.registered()
         result = run('verify', self.copy, 'mini')
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('Signature: none (migrated from the classic client, not authenticated)', result.stdout)
+        self.assertIn('Signature: none (migrated from arospkg 0.8, not authenticated)', result.stdout)
         self.assertIn('ok Mini\n', result.stdout)
         self.assertIn('changed Mini.cfg', result.stdout)
         self.assertIn('unknown notes.txt', result.stdout)

@@ -650,14 +650,14 @@ static apkg_status install_named(apkg_ctx *c, const apkg_snapshot *s,
         } else if (beyond)
             code = ak_fail(e, APKG_POLICY,
                            beyond == APKG_LEVEL_TESTING
-                               ? "only a Testing release of it is offered; it is installed when you ask for one"
-                               : "only an Experimental release of it is offered; it is installed when you ask for one",
+                               ? "only a Testing release is available; it must be requested explicitly"
+                               : "only an Experimental release is available; it must be requested explicitly",
                            name);
         else if (other_authority)
             /* The installed package's authority is pinned: a build signed
              * by another authority is never a silent replacement. */
             code = ak_fail(e, APKG_CONFLICT,
-                           "the installed package comes from another authority (publisher) than this source's build; remove it first to install this one",
+                           "the installed package comes from another publisher; remove it first to install this one",
                            rows ? rows[other_k].name : name);
         else if (system)
             code = ak_fail(e, APKG_POLICY,
@@ -672,8 +672,7 @@ static apkg_status install_named(apkg_ctx *c, const apkg_snapshot *s,
     }
     if (!code && best && kept_only && kept_only[best_k])
         code = ak_fail(e, APKG_NETWORK,
-                       "the source offering this build cannot be reached; "
-                       "only its kept index was read",
+                       "the source offering this build cannot be reached; only its saved index is available",
                        rows[best_k].name);
     if (!code && best) {
         c->applies = 1;
@@ -793,8 +792,7 @@ apkg_status ak_client_source_install(const char *root, const char *name,
             apkg_channel_free(kept);
             if (e && unreachable(code))
                 ak_fail(e, code,
-                        "a listed source cannot be read and has no kept "
-                        "index; refresh it or disable it",
+                        "a listed source cannot be read and has no saved index; refresh it or disable it",
                         rows[k].name);
             else if (e && detail) {
                 *e = detail;

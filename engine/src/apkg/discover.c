@@ -224,25 +224,24 @@ apkg_status apkg_client_discover(const char *service, const char *words,
     *out = NULL;
     if (!service || !*service)
         return ak_fail(e, APKG_NOT_FOUND,
-                       "no project index is set: name one with --service, or "
-                       "in the APKG_DISCOVER variable, as a URL holding "
+                       "no project index is set: use --service or the APKG_DISCOVER variable, with a URL containing "
                        DISCOVER_TOKEN,
                        "");
     token = strstr(service, DISCOVER_TOKEN);
     if (!token || strstr(token + 1, DISCOVER_TOKEN))
         return ak_fail(e, APKG_INVALID,
-                       "the project index must be a URL holding "
+                       "the project index must be a URL containing "
                        DISCOVER_TOKEN " once",
                        service);
     if (!words || !words[strspn(words, " ")])
-        return ak_fail(e, APKG_INVALID, "say what to look for", "");
+        return ak_fail(e, APKG_INVALID, "no search words given", "");
     url.max = AK_PATH;
     ak_buf_add(&url, "%.*s", (int)(token - service), service);
     code = encode(words, &url);
     if (code)
         ak_fail(e, code,
-                code == APKG_LIMIT ? "too many words to send"
-                                   : "the words hold a control character",
+                code == APKG_LIMIT ? "too many search words"
+                                   : "the search words contain a control character",
                 words);
     else {
         ak_buf_add(&url, "%s", token + strlen(DISCOVER_TOKEN));
@@ -258,12 +257,11 @@ apkg_status apkg_client_discover(const char *service, const char *words,
             ak_fail(e, code,
                     code == APKG_NOT_FOUND ? "the project index has no such "
                                              "address"
-                    : code == APKG_LIMIT ? "the project index answered with "
-                                           "more than 1 MiB"
+                    : code == APKG_LIMIT ? "the project index returned more than 1 MiB"
                     : code == APKG_UNSUPPORTED
                         ? "no HTTP transport on this system (a host needs "
                           "curl)"
-                        : "the project index did not answer",
+                        : "the project index did not respond",
                     service);
     }
     if (!code) {
@@ -276,14 +274,12 @@ apkg_status apkg_client_discover(const char *service, const char *words,
             code = ak_fail(e, APKG_NOMEM, "out of memory", "");
         else if (parsed || !list || list->type != '[')
             code = ak_fail(e, APKG_INVALID,
-                           "the project index did not answer with a list of "
-                           "projects",
+                           "the project index did not return a list of projects",
                            service);
         else if ((code = rows_read(list, d)))
             ak_fail(e, code,
                     code == APKG_NOMEM ? "out of memory"
-                                       : "the project index did not answer "
-                                         "with a list of projects",
+                                       : "the project index did not return a list of projects",
                     service);
     }
     if (code)

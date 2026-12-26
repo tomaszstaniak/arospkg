@@ -1,9 +1,10 @@
 apkg @VERSION@ for @SYSTEM@
 @RULE@
 
-apkg installs, updates and removes software on AROS. PkgManager does the
-same in a window. This archive holds both, for @SYSTEM@,
-and sets them up with AROS Packages, the shared catalogue of AROS software.
+apkg installs, updates and removes software on AROS from the Shell.
+PkgManager does the same in a window. This archive contains both, for
+@SYSTEM@. Install also adds AROS Packages, the
+shared catalogue of AROS software.
 
 Built from: @ENGINE@
 @FOR@
@@ -40,15 +41,13 @@ Install
 4. Start PkgManager: double-click it in SYS:Tools/PackageManager, or in a
    Shell: Run SYS:Tools/PackageManager/PkgManager
 
-PkgManager shows the catalogue of AROS Packages. You do not need to type
-any addresses, keys or channel names. Install puts:
+Install creates or updates:
 
   C:apkg                          the apkg command
   SYS:Tools/PackageManager/       PkgManager, this README, Install.log,
                                   the guide (Docs) and ARexx examples
-  SYS:Packages/                   the applications you install and apkg's
-                                  records of them; AROS Packages is its
-                                  software source
+  SYS:Packages/                   installed applications and their records;
+                                  AROS Packages is its software source
 
 What Install does depends on the system:
 
@@ -61,8 +60,8 @@ What Install does depends on the system:
   distribution or a registered    so Install does not replace it. It
   snapshot)                       installs PkgManager only if the system
                                   has none.
-  arospkg 0.8 installed           Shows what moving to this apkg does and
-  (SYS:Packages/db exists)        asks first (see below).
+  arospkg 0.8 installed           Asks whether to import its applications
+  (SYS:Packages/db exists)        (see below).
 
 Install.log in SYS:Tools/PackageManager lists what Install did.
 
@@ -70,20 +69,18 @@ Install.log in SYS:Tools/PackageManager lists what Install did.
 Using apkg in a Shell
 ---------------------
 
-  apkg update            download the list of available software
+  apkg update            refresh the package catalogue
   apkg search eza        find a program
   apkg install eza       install it
   apkg list              installed programs
   apkg upgrade --all     install all updates
-  apkg rollback eza      return it to the version before the update
+  apkg rollback eza      restore the previous version
   apkg remove eza        remove a program
   apkg --help            all commands
 
-Applications go into their own drawers in SYS:Packages. PkgManager does the
-same from its window: Install, Update, Update all, Remove.
-
-To have a program elsewhere, for example on Work:, name the drawer when you
-install it, or make a rule:
+Each application is installed in its own drawer in SYS:Packages. To use
+another location, give the drawer when installing, or set a rule for a program
+or a category:
 
   apkg install wordcraft --to Work:Text
   apkg place --category office Work:Office
@@ -98,22 +95,22 @@ AROS Archives
 
 apkg can also list the programs of AROS Archives
 (https://archives.arosworld.org). This source is off until you enable it in
-PkgManager's Settings > Preferences..., or in a Shell:
+PkgManager with Settings > Preferences..., or in a Shell:
 
   apkg sources enable "AROS Archives"
   apkg update
 
-Its archives are not signed, and apkg asks before it installs one. Archives
-with their own installer or with files for system drawers can only be
-downloaded or extracted. "apkg upgrade --all" leaves programs from this
-source alone; update one by name: apkg upgrade <name>
+Its archives are not signed, so apkg cannot verify their authors and asks
+before installing one. Archives with their own installer or with files for
+system drawers can only be downloaded or extracted. Updates are listed with
+all others; "apkg upgrade --all" asks about each unsigned one separately.
 
 
 Testing and Experimental releases
 ---------------------------------
 
-An author can mark a release as Testing or Experimental. It is installed only
-when you ask for it:
+Authors can mark a release as Testing or Experimental. Such a release is
+installed only on request:
 
   apkg install <name> --experimental
 
@@ -127,38 +124,34 @@ as above. Your applications, their settings and the software sources are
 kept.
 
 On a system managed by apkg, C:apkg is part of the system and is updated with
-it (from a newer boot ISO, or from the system's update source). To have a newer
-one before that, install it like a program: apkg install apkg. The system's
-apkg and PkgManager then start the newer one, until the system brings one that
-is newer still.
+it (from a newer boot ISO, or from the system's update source). To use a newer
+version before that, install it as an application: apkg install apkg. The
+system's apkg and PkgManager then start whichever version is newer.
 
 If the self-update of arospkg 0.8 replaced a C:apkg that belongs to the
-system, PkgManager offers to put it back. In a Shell:
+system, PkgManager offers to restore it. In a Shell:
 apkg self-update --repair
 
 
 Coming from arospkg 0.8
 -----------------------
 
-Install finds the applications of arospkg 0.8 in SYS:Packages and asks. If
-you answer y, apkg goes on managing them where they are:
+Install asks whether to import the applications that arospkg 0.8 installed in
+SYS:Packages:
 
-- No program, setting or icon is moved, and nothing is downloaded. Each
-  program keeps its version until you update it.
-- The version that arospkg 0.8 kept before its last update is still there
-  for Roll back.
-- PkgManager and apkg do the same without Install when they are the ones you
-  start first: PkgManager shows Import, and a Shell command that changes
-  something asks. "Not now" keeps arospkg 0.8 in charge.
+- They stay in their drawers with their settings and icons, and nothing is
+  downloaded.
+- The previous versions saved by arospkg 0.8 remain available for rollback.
+- PkgManager, and any Shell command that changes something, also offer the
+  import. Until you accept it, arospkg 0.8 keeps managing them.
 
 This also works when SYS: is a FAT32 volume, as on the Raspberry Pi. If the
-import is cut off by a power cut, run Install again: it goes on where it
-stopped.
+import is interrupted, for example by a power cut, run Install again to finish
+it.
 
 To go back, double-click SYS:Tools/PackageManager/Back-to-0.8. arospkg 0.8
-gets its records and its C:apkg back. The programs stay as they are now, so
-it first lists what you installed, updated or removed since, with what
-arospkg 0.8 will make of each, and asks.
+gets its records and its C:apkg back. Programs installed, updated or removed
+after the import are not reverted; Back-to-0.8 lists them and asks first.
 
 
 Known limitations

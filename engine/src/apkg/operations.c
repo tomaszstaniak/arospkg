@@ -1035,7 +1035,8 @@ static apkg_status one(apkg_ctx *c, const apkg_snapshot *s, apkg_text name,
                     free(entries.data);
                     return ak_fail(
                         e, APKG_POLICY,
-                        "the package was taken over from arospkg 0.8, and apkg has no copy of its original files, so it cannot be repaired",
+                        "the package was imported from arospkg 0.8, and apkg has no copy of its original files, so "
+                        "it cannot be repaired",
                         key);
                 }
                 ak_buf_add(&entries, "%s%s", entries.size > 1 ? "," : "",

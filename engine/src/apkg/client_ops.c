@@ -339,7 +339,7 @@ apkg_status apkg_client_query(const char *root, const char *match, char **out,
                    "qualification: unknown\n",
                    r->name.value.data, r->version.value.data, r->revision.value,
                    ak_authority_reserved(r->authority.value.data)
-                       ? "none (migrated from the classic client)"
+                       ? "none (migrated from arospkg 0.8)"
                        : r->authority.value.data,
                    r->target.value.data,
                    r->reason == APKG_REASON_DEPENDENCY       ? "dependency"
@@ -588,9 +588,8 @@ apkg_status ak_changes_format(const apkg_plan *p, char **out) {
         } else if (unsigned_entry)
             ak_buf_add(&b,
                        "\nSelected: %s %s revision %" PRIu64
-                       "\nPublisher: none\nTarget: %s\nSignature: none "
-                       "(migrated from the classic client, not "
-                       "authenticated)\n",
+                       "\nPublisher: none\nTarget: %s\n"
+                       "Signature: none (migrated from arospkg 0.8, not authenticated)\n",
                        name, version, revision, target);
         else
             ak_buf_add(&b,

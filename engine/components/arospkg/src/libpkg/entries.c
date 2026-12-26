@@ -452,15 +452,14 @@ int entry_from_registry(const char *json, size_t len, pkg_entry *e)
 void pkg_review_text(const pkg_details *d, char *out, size_t n)
 {
     if (!strcmp(d->review, "reviewed"))
-        snprintf(out, n, "Reviewed -- the catalogue's automatic checks passed for this archive "
-                 "(suite %d, %s): %s%s%s", d->review_suite, d->review_date[0] ? d->review_date : "date unknown",
+        snprintf(out, n, "Reviewed: the catalogue's automatic checks passed for this archive (suite %d, %s): %s%s%s", d->review_suite, d->review_date[0] ? d->review_date : "date unknown",
                  d->review_checked, d->review_unchecked[0] ? ". Not decidable from the files: " : "",
                  d->review_unchecked);
     else if (!strcmp(d->review, "listed"))
-        snprintf(out, n, "Listed -- published without the automatic review; the download is still "
-                 "checked against its size and SHA-256");
+        snprintf(out, n, "Listed: published without the automatic review; the download is still checked against its "
+                         "size and SHA-256");
     else
-        snprintf(out, n, "not stated -- this catalogue carries no review records");
+        snprintf(out, n, "not stated: this catalogue carries no review records");
 }
 
 void pkg_added_text(const pkg_details *d, char *out, size_t n)

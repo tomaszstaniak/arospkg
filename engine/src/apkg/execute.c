@@ -184,7 +184,7 @@ static apkg_status journal_home(apkg_ctx *c, const char *record, apkg_error **e)
                        "identity; give it its own with apkg root-renew",
                        c->root);
     if (code)
-        return ak_fail(e, code, "the data drawer of this root cannot be made", L.home);
+        return ak_fail(e, code, "the data drawer of this root cannot be created", L.home);
     c->data_known = 2;
     strcpy(c->data_cache, *L.adopt ? L.adopt : L.data);
     return APKG_OK;

@@ -185,7 +185,7 @@ pkg_status pkg_recent(pkg_ctx *c, const char *index_path, const pkg_recent_opts 
     char *idx; size_t len; int rc;
     memset(out, 0, sizeof *out);
     if (!(idx = u_read_all(index_path, &len)))
-        return pkg_fail(e, PKG_E_NOT_FOUND, "no catalogue -- run apkg update first", "", index_path);
+        return pkg_fail(e, PKG_E_NOT_FOUND, "no catalogue; run apkg update first", "", index_path);
     rc = news_recent(idx, len, pkg_arch(), my_abi(), o, out);
     free(idx);
     if (rc != 0) return index_unreadable(e, rc, index_path);

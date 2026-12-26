@@ -141,7 +141,7 @@ int main(int argc, char **argv)
     if ((lock = Lock((CONST_STRPTR)target, SHARED_LOCK)) || (lock = Lock((CONST_STRPTR)icon, SHARED_LOCK))) {
         UnLock(lock);
         snprintf(text, sizeof text, "%s already exists. Nothing was written.\n"
-                 "Rename or delete it, or unpack somewhere else (TO <drawer>).", target);
+                 "Rename or delete it, or use another drawer (TO <drawer>).", target);
         rc = 10;
         goto out;
     }

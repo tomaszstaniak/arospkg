@@ -75,7 +75,7 @@ static const char *home_words(const su_install *in, char *buf, size_t n)
         snprintf(buf, n, "%s (package arospkg %s in %s)", in->drawer,
                  in->managed_version[0] ? in->managed_version : "?", in->root);
     else if (in->home == SU_HOME_DRAWER) snprintf(buf, n, "%s", in->drawer);
-    else snprintf(buf, n, "none: apkg on its own, without PkgManager");
+    else snprintf(buf, n, "none (apkg only, without PkgManager)");
     return buf;
 }
 
@@ -252,7 +252,7 @@ int apkg_self_update(const char *current, const char *root, const su_opts *o)
         printf("%s belongs to the package %s and is not updated here.\n\n", self, in.self.owner);
     else if (w.record && !o->check) {
         if (su_record(self, w.kind == SU_WHERE_ALONE ? "" : w.drawer, &e) != PKG_OK) return fail_e(&e);
-        printf("Recorded: %s %s.\n\n", self, w.kind == SU_WHERE_ALONE ? "is used on its own"
+        printf("Recorded: %s %s.\n\n", self, w.kind == SU_WHERE_ALONE ? "is standalone"
                                                                        : "belongs to that installation");
     }
     if (o->record) return 0;
@@ -270,7 +270,7 @@ int apkg_self_update(const char *current, const char *root, const su_opts *o)
                     return 10;
                 }
                 if (y && su_add_copy(&in, cp) != 0) return fail("cannot read the copy", cp);
-                printf("Recorded: %s %s.\n\n", cp, y ? "belongs to this installation" : "is used on its own");
+                printf("Recorded: %s %s.\n\n", cp, y ? "belongs to this installation" : "is standalone");
             } else
                 printf("It was not updated. To choose, run this command in a Shell window, or add the copy with\n"
                        "  \"%s\" self-update --drawer \"%s\"\n\n", cp, in.drawer);

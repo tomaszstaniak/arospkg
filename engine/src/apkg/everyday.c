@@ -869,7 +869,7 @@ int apkg_client_import_postponed(const char *root) {
 }
 apkg_status apkg_client_import_postpone(const char *root, int on, apkg_error **e) {
     static const char text[] = "The applications in this drawer stay with arospkg 0.8 until they are\n"
-                               "imported: apkg import, or Import in PkgManager.\n";
+                               "imported with: apkg import\n";
     char path[AK_PATH];
     if (e)
         *e = NULL;

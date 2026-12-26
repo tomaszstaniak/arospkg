@@ -335,7 +335,7 @@ apkg_status ak_root_export(apkg_ctx *c, const char *home, const char *state_out,
     if ((mkdir(home, 0755) && errno != EEXIST) ||
         (mkdir(roots, 0755) && errno != EEXIST)) {
         code = ak_layout_errno_status(APKG_IO);
-        ak_fail(e, code, "the destination drawer cannot be made", home);
+        ak_fail(e, code, "the destination drawer cannot be created", home);
         goto done;
     }
     /* A part left by an export cut off earlier is this command's own. */
@@ -346,7 +346,7 @@ apkg_status ak_root_export(apkg_ctx *c, const char *home, const char *state_out,
     }
     if (mkdir(part, 0755) || ak_path(store, part, "objects") || mkdir(store, 0755)) {
         code = ak_layout_errno_status(APKG_IO);
-        ak_fail(e, code, "the destination drawer cannot be made", part);
+        ak_fail(e, code, "the destination drawer cannot be created", part);
         goto done;
     }
     if (ak_exists(marker) == 0 &&

@@ -1,7 +1,7 @@
 # Where applications are installed
 
-An application is installed in `SYS:Packages` unless the user wants it
-elsewhere. The first of these that applies decides:
+Applications are installed in `SYS:Packages` by default. The location is chosen
+in this order:
 
 1. the drawer named with this installation: `apkg install wordcraft --to Work:Text`;
 2. the user's rule for the application: `apkg place wordcraft Work:Text`;
@@ -10,25 +10,24 @@ elsewhere. The first of these that applies decides:
 4. the rule for all others: `apkg place --default Work:Programs`;
 5. the main drawer, `SYS:Packages`.
 
-`apkg place` alone shows the places in use and the rules. `--remember` with
-`--to` makes the choice the rule for that application. `--forget` takes a rule
-back. The path names the drawer that will hold the application's drawer:
+`apkg place` alone lists the locations in use and the rules. `--remember` with
+`--to` saves the choice as the rule for that application. `--forget` removes a
+rule. The path names the drawer that will hold the application's drawer:
 wordcraft in `Work:Text` is `Work:Text/wordcraft`.
 
-In PkgManager, **Package > Install in...** says where the selected application
-would go and why, and takes another drawer for this time, for the application,
-for its category or for all others. **Settings > Install locations...** shows the
-places and the rules. The ARexx command is `INSTALL wordcraft TO Work:Text`.
+In PkgManager, **Package > Install in...** shows the location for the selected
+application and the rule that chose it. Another drawer can be used once, for the
+application, for its category or as the default. **Settings > Install
+locations...** lists the locations and the rules. The ARexx command is `INSTALL wordcraft TO Work:Text`.
 Without `TO` it follows the rules.
 
 With `--root` the rules are not used: the command names its drawer.
-`--dry-run` shows the place and what chose it and makes nothing.
+`--dry-run` shows the location and the rule that chose it.
 
-## What a rule does not do
+## Installed applications
 
-A rule is for new installations. An application that is installed stays where
-it is when a rule changes and when it is upgraded, verified, rolled back or
-removed. To move one, remove it and install it again; the files it keeps for
+Rules apply to new installations only. Changing a rule, upgrading or rolling back
+does not move an installed application. To move one, remove it and install it again; the files it keeps for
 you stay in the old drawer.
 
 The package manager itself (`apkg`) and system packages are not placed.
@@ -61,14 +60,14 @@ the same applications, whatever their own rules are. It is a list of where to
 look: the records are in the places. It is written after each change, and a
 change that was cut off before that is noted by the next one.
 
-## A volume that is not there
+## Volumes that are not available
 
-An application on a volume that is not available is not taken for one that is
-not installed. Commands that name it say where it is and change nothing, and it
-is not installed a second time. `apkg place` and `apkg doctor` list the place as
+An application on a volume that is not available still counts as installed.
+Commands that name it report its location and change nothing, and it is not
+installed a second time. `apkg place` and `apkg doctor` list the place as
 not available; the other applications are managed as before. AROS does not ask
 for the disk.
 
-When the volume is gone for good, `apkg place --leave Work:Text` takes the
-place off the list. Nothing in it is touched. Installing something there again
-brings its applications back into the list.
+If the volume no longer exists, `apkg place --leave Work:Text` removes the
+location from the list without changing any files. Installing something there
+again lists its applications again.

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Tomasz Staniak
-"""Software Sources: enabled state, kept indexes, search, limits,
+"""Software Sources: enabled state, saved indexes, search, limits,
 distribution defaults and the separate system source."""
 import json
 import re
@@ -171,7 +171,7 @@ class KeptIndexes(unittest.TestCase):
             self.assertNotIn('client', by_name(cli('source-search', s.root, 'client')))
             refused = cli('source-install', s.root, 'client')
             self.assertNotEqual(refused.returncode, 0)
-            self.assertIn('no kept index', refused.stderr)
+            self.assertIn('no saved index', refused.stderr)
 
     def test_older_or_forked_snapshots_never_replace_the_kept_one(self):
         with tempfile.TemporaryDirectory() as d:
@@ -231,7 +231,7 @@ class Search(unittest.TestCase):
             before = (s.root / '.apkg/state').read_bytes()
             refused = cli('source-install', s.root, 'client')
             self.assertEqual(refused.returncode, CONFLICT, refused.stdout + refused.stderr)
-            self.assertIn('another authority', refused.stderr)
+            self.assertIn('another publisher', refused.stderr)
             self.assertEqual((s.root / '.apkg/state').read_bytes(), before)
             self.assertEqual((s.root / 'client/program').read_bytes(), b'one')
 
