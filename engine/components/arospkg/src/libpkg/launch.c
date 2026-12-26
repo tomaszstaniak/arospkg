@@ -40,6 +40,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 /* How long a Workbench start may take to show a process. Folio's 40 MB
    binary took several seconds to load under QEMU TCG; a program that has

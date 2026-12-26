@@ -160,7 +160,7 @@ def cycle(app,work):
             result=run(worker,roots[1],endpoint+'/stored','1','7','/'.join((channelids['stored'],baseline,digest)))
             assert 'status=0 outcome=1; message ownership balanced' in result,result
             for root in roots:
-                drawer=root/'fusion-loop/Demo'
+                drawer=root/'fusion-loop'
                 assert run(sys.executable,drawer/'App.py').strip()=='fusion-loop 1.0'
                 assert (drawer/'Empty').is_dir()
                 (drawer/'.hidden').write_bytes(b'personal configuration\n')
@@ -181,8 +181,8 @@ def cycle(app,work):
             result=run(worker,roots[1],endpoint+'/stored','1','7','/'.join((channelids['stored'],snapshot,digest)))
             assert 'status=0 outcome=1' in result,result
             for root in roots:
-                assert run(sys.executable,root/'fusion-loop/Demo/App.py').strip()=='fusion-loop 2.0'
-                assert (root/'fusion-loop/Demo/.hidden').read_bytes()==b'personal configuration\n'
+                assert run(sys.executable,root/'fusion-loop/App.py').strip()=='fusion-loop 2.0'
+                assert (root/'fusion-loop/.hidden').read_bytes()==b'personal configuration\n'
                 assert 'missing 0' in run(engine,'verify',root,'fusion-loop')
             assert state(roots[0])['installed']==state(roots[1])['installed']
             assert len(list((data/'channels/linked/archives').glob('*.pkg')))==0
@@ -196,7 +196,7 @@ def cycle(app,work):
             retained=history(engine,root)
             if index==0:approved(engine,'rollback',root,retained)
             else:assert 'status=0 outcome=1' in run(worker,root,retained,'1','4')
-            drawer=root/'fusion-loop/Demo'
+            drawer=root/'fusion-loop'
             assert run(sys.executable,drawer/'App.py').strip()=='fusion-loop 1.0'
             (drawer/'App.py').write_bytes(b'corrupted program')
             if index==0:approved(engine,'repair',root,'fusion-loop')
@@ -208,7 +208,7 @@ def cycle(app,work):
             assert state(root)['installed']==[]
             package=root/'fusion-loop'
             leftovers={path.relative_to(package).as_posix():path.read_bytes() for path in package.rglob('*') if path.is_file()}
-            assert leftovers=={'Demo/.hidden':b'personal configuration\n','Demo/Personal.txt':b'personal file\n'},leftovers
+            assert leftovers=={'.hidden':b'personal configuration\n','Personal.txt':b'personal file\n'},leftovers
             assert not (drawer/'Empty').exists()
             assert no_transaction(engine,root)
         restored=work/'restored-data'

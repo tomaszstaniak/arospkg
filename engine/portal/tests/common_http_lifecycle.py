@@ -86,7 +86,7 @@ if phase == 'install':
         record = body(root)['installed'][0]['descriptor']['body']
         assert record['authority'] == authority
         assert record['revision'] == str(2**64 - 1)
-        drawer = root / 'same-name/Drawer1'
+        drawer = root / 'same-name'
         assert (drawer / '.hidden').read_bytes() == b'configuration'
         assert (drawer / 'Empty').is_dir()
         assert list((drawer / 'Empty').iterdir()) == []
@@ -110,10 +110,10 @@ elif phase == 'remove':
         package = root / 'same-name'
         remaining = {p.relative_to(package).as_posix(): p.read_bytes()
                      for p in package.rglob('*') if p.is_file()}
-        assert remaining == {'Drawer1/.hidden': b'personal configuration',
-                             'Drawer1/Personal.txt': b'personal file'}, remaining
+        assert remaining == {'.hidden': b'personal configuration',
+                             'Personal.txt': b'personal file'}, remaining
         assert no_transaction(engine, root)
-        assert not (package / 'Drawer1/Empty').exists()
+        assert not (package / 'Empty').exists()
     print('Offline removal passed; exact preserved files, empty registry and no pending preparation/transaction')
 else:
     raise AssertionError('unknown lifecycle phase')

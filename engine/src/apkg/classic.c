@@ -1798,7 +1798,7 @@ static int one(int argc, char **argv)
     int group_rc = -1, shown = 0;    /* upgrade --all: its own exit status; errors already shown */
     int expect = -1, retry = 0, json = 0, dry = 0, fetch = 0, plain = 0, color = PR_COLOR_AUTO, check = 0, all = 0;
     int later = 0;
-    int level = APKG_STABLE;         /* --testing, --experimental */
+    int level = APKG_LEVEL_STABLE;         /* --testing, --experimental */
     const char *only = NULL;         /* --maturity */
     int limit = -1, days = -1, builds = 0, added_only = 0, last_update = 0, rc_dry = 0;
     const char *since = NULL;
@@ -1838,8 +1838,8 @@ static int one(int argc, char **argv)
         else if (!strcmp(argv[i], "--clear")) clear = 1;
         else if (!strcmp(argv[i], "--builds")) builds = 1;
         else if (!strcmp(argv[i], "--added")) added_only = 1;
-        else if (!strcmp(argv[i], "--testing")) level = APKG_TESTING;
-        else if (!strcmp(argv[i], "--experimental")) level = APKG_EXPERIMENTAL;
+        else if (!strcmp(argv[i], "--testing")) level = APKG_LEVEL_TESTING;
+        else if (!strcmp(argv[i], "--experimental")) level = APKG_LEVEL_EXPERIMENTAL;
         else if (!strcmp(argv[i], "--maturity") && i + 1 < argc) only = argv[++i];
         else if (!strcmp(argv[i], "--yes")) assume_yes = 1;
         else if (!strcmp(argv[i], "--since-last-update")) last_update = 1;
@@ -2320,8 +2320,8 @@ static int one(int argc, char **argv)
             char hint[PKG_MAXPATH + 80], words[PKG_MAXID + 24];
             pkg_err none; memset(&none, 0, sizeof none);
             if (d && !index && pkg_details_get(c, NULL, arg, d, &none) == PKG_OK && !d->e.installed
-                && ((level < APKG_TESTING && !strcmp(d->e.maturity, "testing"))
-                    || (level < APKG_EXPERIMENTAL && !strcmp(d->e.maturity, "experimental")))) {
+                && ((level < APKG_LEVEL_TESTING && !strcmp(d->e.maturity, "testing"))
+                    || (level < APKG_LEVEL_EXPERIMENTAL && !strcmp(d->e.maturity, "experimental")))) {
                 snprintf(e.summary, sizeof e.summary, "%s %s is %s", arg, d->e.version,
                          !strcmp(d->e.maturity, "testing") ? "a Testing release" : "an Experimental release");
                 snprintf(words, sizeof words, "install --%s %s", d->e.maturity, arg);

@@ -498,7 +498,7 @@ pkg_status pm_common_install(job *j, pkg_err *error) {
                                                        ask, j, &observer, &result, &detail)
                          : apkg_client_source_install(j->root, j->id, 0, ask, j,
                                                       &observer, &result, &detail);
-        apkg_client_maturity(APKG_STABLE);
+        apkg_client_maturity(APKG_LEVEL_STABLE);
     } else if (j->kind == JOB_COMMON_SELF_UPDATE || j->kind == JOB_CHECK_RELEASE) {
         /* common_package: endpoint, common_pool: channel id, common_action:
          * 1 checks only. The report becomes the window's record. */

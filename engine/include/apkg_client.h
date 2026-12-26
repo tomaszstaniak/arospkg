@@ -574,7 +574,7 @@ const char *apkg_client_rejected(void);
  * Experimental builds only after apkg_client_maturity said so, for this
  * operation; an installed one gets later builds up to its own level, and a
  * Stable one never becomes anything else by an update. */
-enum { APKG_STABLE, APKG_TESTING, APKG_EXPERIMENTAL };
+enum { APKG_LEVEL_STABLE, APKG_LEVEL_TESTING, APKG_LEVEL_EXPERIMENTAL };
 void apkg_client_maturity(int most);
 const char *apkg_maturity_word(int level); /* "stable", "testing", "experimental" */
 /* Places (src/apkg/places.c): drawers besides `main` that hold applications of

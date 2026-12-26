@@ -649,7 +649,7 @@ static apkg_status install_named(apkg_ctx *c, const apkg_snapshot *s,
             }
         } else if (beyond)
             code = ak_fail(e, APKG_POLICY,
-                           beyond == APKG_TESTING
+                           beyond == APKG_LEVEL_TESTING
                                ? "only a Testing release of it is offered; it is installed when you ask for one"
                                : "only an Experimental release of it is offered; it is installed when you ask for one",
                            name);

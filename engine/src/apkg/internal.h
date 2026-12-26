@@ -851,7 +851,7 @@ apkg_status ak_plan_heads(apkg_ctx *, const apkg_snapshot *, const char *, const
 int ak_cancelled(const apkg_observer *);
 int ak_descriptor(const ak_json *);
 int ak_presentation_valid(const ak_json *, int);
-/* APKG_STABLE, APKG_TESTING or APKG_EXPERIMENTAL (presentation.c): of a build,
+/* APKG_LEVEL_STABLE, _TESTING or _EXPERIMENTAL (presentation.c): of a build,
  * of the installed one, and as the operation was asked for. */
 int ak_maturity(apkg_bytes presentation);
 int ak_maturity_have(const apkg_snapshot *, apkg_text name);

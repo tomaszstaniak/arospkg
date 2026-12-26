@@ -178,7 +178,7 @@ class RawBytes(unittest.TestCase):
    with self.subTest(part=part),tempfile.TemporaryDirectory() as d:
     root,_=clients.Clients().setup_root_package(d,'root');demo=root/'demo';commit=Lifecycle.commit;newer={**files,b'n\xf6w':b'x'}
     commit(self,'install',root,archive(Path(d)/'1.pkg',versioned(rows(files),'1.0')));self.assertEqual(on_disk(demo),files)
-    Path(os.fsdecode(os.fsencode(demo)+b'/m\xefne')).write_bytes(b'personal');victim=sorted(files)[-1];Path(os.fsdecode(os.fsencode(demo)+b'/'+victim)).write_bytes(b'damage')
+    Path(os.fsdecode(os.fsencode(demo)+b'/m\xefne')).write_bytes(b'personal');victim=[n for n in sorted(files) if not n.endswith(b'.info')][-1];Path(os.fsdecode(os.fsencode(demo)+b'/'+victim)).write_bytes(b'damage')
     self.assertIn('unknown m\\xefne',cli('verify',root,'demo').stdout);commit(self,'repair',root,'demo');self.assertEqual(on_disk(demo),{**files,b'm\xefne':b'personal'})
     commit(self,'upgrade',root,archive(Path(d)/'2.pkg',versioned(rows(newer),'2.0')));self.assertEqual(on_disk(demo),{**newer,b'm\xefne':b'personal'})
     commit(self,'rollback-last',root,'demo');commit(self,'remove',root,'demo');self.assertEqual(on_disk(demo),{b'm\xefne':b'personal'})
