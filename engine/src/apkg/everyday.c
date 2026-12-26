@@ -218,8 +218,8 @@ static apkg_status offer(ak_buf *b, const ak_offer *o, const loose *x, int first
     if (parsed)
         return parsed == -2 ? APKG_NOMEM : APKG_INVALID;
     int body = ak_member(&j, 0, "body"), relations = ak_member(&j, body, "relations");
-    snprintf(name, sizeof name, "%.*s", (int)r->name.size, r->name.data);
-    snprintf(version, sizeof version, "%.*s", (int)r->version.size, r->version.data);
+    ak_text_into(name, sizeof name, r->name);
+    ak_text_into(version, sizeof version, r->version);
     int el = loose_find(x, name, t.cpu, t.abi), same = 0;
     if (el >= 0) {
         long long rev = js_long(x->raw, x->t, js_member(x->raw, x->t, x->n, el, "revision"), 1);
@@ -367,8 +367,8 @@ static apkg_status record(const char *root, const apkg_snapshot *s, size_t i, un
         return code;
     const apkg_inspection_view *v = apkg_inspection_get(in);
     b.max = INDEX_MAX;
-    snprintf(name, sizeof name, "%.*s", (int)v->name.size, v->name.data);
-    snprintf(version, sizeof version, "%.*s", (int)v->version.size, v->version.data);
+    ak_text_into(name, sizeof name, v->name);
+    ak_text_into(version, sizeof version, v->version);
     if (target_parse(v->target, &t))
         code = APKG_TARGET;
     if (!code)

@@ -225,6 +225,7 @@ int ak_held(const char *tree, char *held, size_t size);
 int ak_in_use_object(const char *path);
 /* 1 when root is the SYS: of the running system. */
 int ak_running_system(const char *root);
+void ak_text_into(char *out, size_t n, apkg_text text);
 char *ak_copy(const void *, size_t);
 int ak_path(char *, const char *, const char *);
 int ak_read(const char *, unsigned char **, size_t *, size_t);

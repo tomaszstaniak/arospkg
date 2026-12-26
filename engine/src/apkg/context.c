@@ -15,6 +15,15 @@
 #include <string.h>
 #include <unistd.h>
 
+/* Text of a known length, cut to n - 1 bytes. printf's "%.*s" would do, but
+ * AROS measures such a string to its terminator first, and a name in a signed
+ * catalogue is followed by the rest of the catalogue: megabytes for each. */
+void ak_text_into(char *out, size_t n, apkg_text text) {
+    size_t size = text.size < n ? text.size : n - 1;
+    if (size)
+        memcpy(out, text.data, size);
+    out[size] = 0;
+}
 char *ak_copy(const void *v, size_t n) {
     char *p;
     if (n == SIZE_MAX || (!v && n))
