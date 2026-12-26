@@ -295,7 +295,7 @@ const char *pm_state_text(const char *state)
     if (!strcmp(state, "archive")) return "Not signed: nothing confirms who made the archive.";
     if (!strcmp(state, "archive-current")) return "Up to date with AROS Archives. It is not signed.";
     if (!strcmp(state, "archive-update"))
-        return "A newer version is in AROS Archives. It is not signed, so Update all leaves it out.";
+        return "Update available from AROS Archives. It is not signed.";
     if (!strcmp(state, "archive-later"))
         return "AROS Archives has a later upload. Its version cannot be compared with the installed one.";
     if (!strcmp(state, "archive-newer")) return "The installed version is newer than the one in AROS Archives.";

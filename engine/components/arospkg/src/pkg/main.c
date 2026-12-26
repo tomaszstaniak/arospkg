@@ -646,6 +646,7 @@ static const char *state_text(pkg_upd_state s)
     case PKG_UPD_NOT_IN_INDEX:    return "not in the catalogue";
     case PKG_UPD_OTHER_TARGET:    return "no build for this target";
     case PKG_UPD_NO_CATALOGUE:    return "no catalogue";
+    case PKG_UPD_CONFIRM:         return "update available";
     }
     return "?";
 }

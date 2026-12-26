@@ -1089,9 +1089,11 @@ static void catalogue_read(void)
             if (bad[0] && k < sizeof cat_line) k += (size_t)snprintf(cat_line + k, sizeof cat_line - k, "\33b%s\33n ", bad);
             if (k >= sizeof cat_line) k = sizeof cat_line - 1;
         }
-        if (!apps.updates) k += (size_t)snprintf(cat_line + k, sizeof cat_line - k, "Installed applications are up to date.");
-        else k += (size_t)snprintf(cat_line + k, sizeof cat_line - k, "\33b%d update%s available\33n: Update all installs %s.",
-                                   apps.updates, apps.updates == 1 ? "" : "s", apps.updates == 1 ? "it" : "them");
+        if (!apps.updates && !apps.archive_updates) k += (size_t)snprintf(cat_line + k, sizeof cat_line - k, "Installed applications are up to date.");
+        else {
+            int all = apps.updates + apps.archive_updates;
+            k += (size_t)snprintf(cat_line + k, sizeof cat_line - k, "\33b%d update%s available.\33n", all, all == 1 ? "" : "s");
+        }
         if (apps.restarts && k < sizeof cat_line)
             snprintf(cat_line + k, sizeof cat_line - k, " \33b%d system update%s available:\33n boot from a newer AROS ISO.", apps.restarts,
                      apps.restarts == 1 ? "" : "s");
@@ -1099,9 +1101,6 @@ static void catalogue_read(void)
     if (arch_src.enabled) {
         size_t k = strlen(cat_line);
         if (!arch_src.has_index) snprintf(cat_line + k, sizeof cat_line - k, " AROS Archives has not been read yet: choose Refresh.");
-        else if (apps.archive_updates)
-            snprintf(cat_line + k, sizeof cat_line - k, " \33b%d newer in AROS Archives:\33n update %s by name.", apps.archive_updates,
-                     apps.archive_updates == 1 ? "it" : "each");
     }
     if (ic != APKG_OK && ic != APKG_NOT_FOUND && !strcmp(apps_state, "ready")) {
         size_t k = strlen(cat_line);
@@ -1267,9 +1266,9 @@ static void show_actions(int off)
     DoMethod(menus, MUIM_SetUData, ID_UNPACK,   MUIA_Menuitem_Enabled, !off && can.fetch);
     DoMethod(menus, MUIM_SetUData, ID_PREVIEW,  MUIA_Menuitem_Enabled, !off && can.preview);
     DoMethod(menus, MUIM_SetUData, ID_UPDATE,   MUIA_Menuitem_Enabled, !off);
-    SetAttrs(btn_upall,  MUIA_ShowMe, apps.updates > 0, MUIA_Disabled, off, TAG_DONE);
+    SetAttrs(btn_upall,  MUIA_ShowMe, apps.updates + apps.archive_updates > 0, MUIA_Disabled, off, TAG_DONE);
     SetAttrs(btn_update, MUIA_Disabled, off, TAG_DONE);
-    DoMethod(menus, MUIM_SetUData, ID_UPGRADEALL, MUIA_Menuitem_Enabled, !off && apps.updates > 0);
+    DoMethod(menus, MUIM_SetUData, ID_UPGRADEALL, MUIA_Menuitem_Enabled, !off && apps.updates + apps.archive_updates > 0);
 }
 
 static const char *page_titles[] = { "About", "Details", NULL };
@@ -2066,6 +2065,28 @@ static void similar_open(const char *words, int go)
     if (go) similar_go("start");
 }
 
+/* The updates that come from AROS Archives. They are not signed, so none is
+ * part of the one confirmation of Update all: in the window each follows
+ * with a question of its own, by the queue; a script is told the names. */
+static void upall_queue_archives(void)
+{
+    int i;
+    for (i = 0; i < apps.n; i++)
+        if (apps.v[i].action == PM_ACT_UPDATE && apps.v[i].archive)
+            pm_queue_add(&queue, PM_Q_UPDATE, &apps.v[i], pm_app_title(&apps.v[i]), NULL);
+    logline("update all: %d from AROS Archives follow", queue.n);
+}
+static const char *upall_archives(int alone)
+{
+    static char text[400];
+    size_t k = (size_t)snprintf(text, sizeof text, "%sNot signed, each to be confirmed by itself:", alone ? "" : " ");
+    int i;
+    for (i = 0; i < apps.n && k < sizeof text; i++)
+        if (apps.v[i].action == PM_ACT_UPDATE && apps.v[i].archive)
+            k += (size_t)snprintf(text + k, sizeof text - k, " %s", apps.v[i].name);
+    return text;
+}
+
 /* Update all: the names of the rows with an update. Their plans are made
  * by the worker, shown together once, and carried out name by name
  * (common_worker.c). System updates are not among them: they wait for a
@@ -2076,11 +2097,11 @@ static int upgrade_all_gate(rx_job *j)
     int i;
     for (i = 0; i < apps.n; i++) if (apps.v[i].action == PM_ACT_UPDATE && !apps.v[i].archive) cap += strlen(apps.v[i].name) + 1;
     if (!apps.updates) {
-        const char *why = apps.restarts ? "No application updates. System updates require a newer AROS ISO."
+        const char *why = apps.archive_updates ? upall_archives(1) : apps.restarts ? "No application updates. System updates require a newer AROS ISO."
                                         : "All applications are up to date.";
         finish(j, RXJ_DONE, "", why);
         status(why);
-        if (apps.restarts && !auto_yes && strcmp(j->origin, "arexx"))
+        if (apps.restarts && !apps.archive_updates && !auto_yes && strcmp(j->origin, "arexx"))
             MUI_Request(app, win, 0, (STRPTR)"Update all", (STRPTR)"OK",
                         (STRPTR)"All applications are up to date.\n\n%s",
                         (IPTR)system_update_words());
@@ -2361,7 +2382,15 @@ static void confirm_build(void)
     if (cur.common_maturity) c.release = cur.common_maturity == 2 ? "Experimental" : "Testing";
     else if (a && cur.kind == JOB_COMMON_SOURCE_INSTALL && pm_maturity_level(a->maturity)) c.release = pm_maturity_word(a->maturity);
     k = pm_plan_format(&plan_shown, &c, confirm_readable, cap);
-    /* Update all: what waits for a restart, said where the list is. */
+    /* Update all: what is asked about next, and what waits for a restart,
+       said where the list is. */
+    if (cur.kind == JOB_COMMON_UPGRADE_ALL && apps.archive_updates && k < cap) {
+        k += (size_t)snprintf(confirm_readable + k, cap - k, "\n\33bFrom AROS Archives, each confirmed separately\33n\n");
+        for (i = 0; i < apps.n && k < cap; i++)
+            if (apps.v[i].action == PM_ACT_UPDATE && apps.v[i].archive)
+                k += (size_t)snprintf(confirm_readable + k, cap - k, "  %s %s -> %s\n",
+                                      pm_app_title(&apps.v[i]), apps.v[i].installed_version, apps.v[i].version);
+    }
     if (cur.kind == JOB_COMMON_UPGRADE_ALL && apps.restarts && k < cap) {
         k += (size_t)snprintf(confirm_readable + k, cap - k, "\n\33bSystem updates, not included\33n\n");
         for (i = 0; i < apps.n && k < cap; i++)
@@ -3576,6 +3605,10 @@ static int on_message(pm_msg *m)
                 k += (size_t)snprintf(line + k, sizeof line - k, "; stopped, the others were not changed");
             if (m->note[0] && !m->all_report[0] && k < sizeof line) snprintf(line + k, sizeof line - k, " (%s)", m->note);
             if (!declined && m->all_report[0]) logline("update all: %s", m->all_report);
+            /* A no to the list, or a stop, is one to what would follow it. */
+            if (declined || m->all_stopped) queue.n = 0;
+            if (!from_window && !declined && apps.archive_updates && k < sizeof line)
+                snprintf(line + k, sizeof line - k, ".%s", upall_archives(0));
             ok = !m->all_failed;
             if (m->all_stopped || declined) todo[0] = 0;
         } else if (kind == JOB_COMMON_SELF_UPDATE) {
@@ -4022,11 +4055,11 @@ static void rx_outdated(rexx_msg *m, const rx_req *r)
         if (rc) rx_fail(m, rc, "%s", rxout); else rx_ok(m, rxout);
         return;
     }
-    if (count) { snprintf(rxout, sizeof rxout, "%d", apps.updates); rx_ok(m, rxout); return; }
+    if (count) { snprintf(rxout, sizeof rxout, "%d", apps.updates + apps.archive_updates); rx_ok(m, rxout); return; }
     rxout[0] = 0;
     for (i = 0; i < apps.n; i++) {
         size_t n = strlen(apps.v[i].name);
-        if (apps.v[i].action != PM_ACT_UPDATE || apps.v[i].archive) continue;
+        if (apps.v[i].action != PM_ACT_UPDATE) continue;
         if (k + n + 2 > sizeof rxout) { rx_fail(m, RX_RC_ERROR, "TOOLONG the answer does not fit in one ARexx result"); return; }
         if (k) rxout[k++] = ' ';
         memcpy(rxout + k, apps.v[i].name, n + 1); k += n;
@@ -4925,7 +4958,11 @@ static int real_main(int argc, char **argv)
         case ID_BACK:    page_close(); break;
         case ID_MAIN:    if (main_action) DoMethod(app, MUIM_Application_ReturnID, main_action); break;
         case ID_UPDATE:  if (!busy_now()) begin(JOB_COMMON_SOURCES_REFRESH, NULL, "window"); break;
-        case ID_UPGRADEALL: if (!busy_now()) begin(JOB_COMMON_UPGRADE_ALL, NULL, "window"); break;
+        case ID_UPGRADEALL:
+            if (busy_now()) break;
+            if (apps.archive_updates) upall_queue_archives();
+            if (apps.updates) begin(JOB_COMMON_UPGRADE_ALL, NULL, "window");
+            break;
         case ID_INSTALL: { pm_app *a = selected(); if (a && can.install) ask_for(PM_Q_INSTALL, a, NULL); } break;
         case ID_INSTALL_IN: install_in(); break;
         case ID_GET: archive_get(JOB_ARCHIVE_DOWNLOAD); break;

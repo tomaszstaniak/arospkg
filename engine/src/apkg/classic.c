@@ -630,7 +630,7 @@ static int plan_confirmed(void)
 }
 
 /* An archive nobody signed is installed on the user's word only. */
-static int archive_confirmed(void)
+static int archive_confirmed(const char *verb)
 {
     char ans[16];
     if (assume_yes) return 1;
@@ -639,7 +639,7 @@ static int archive_confirmed(void)
         pr_text("Nothing confirms who made this archive. Run it again with --yes to install it. Nothing was changed.", 0);
         return 0;
     }
-    printf("Nothing confirms who made it. Install it? [y/N] ");
+    printf("Nothing confirms who made it. %s it? [y/N] ", verb);
     fflush(stdout);
     if (!fgets(ans, sizeof ans, stdin) || (ans[0] != 'y' && ans[0] != 'Y')) {
         pr_text("Nothing was changed.", 0);
@@ -713,6 +713,7 @@ static const char *state_text(pkg_upd_state s)
     case PKG_UPD_NOT_IN_INDEX:    return "not in the catalogue";
     case PKG_UPD_OTHER_TARGET:    return "no build for this target";
     case PKG_UPD_NO_CATALOGUE:    return "no catalogue";
+    case PKG_UPD_CONFIRM:         return "update available";
     }
     return "?";
 }
@@ -743,7 +744,7 @@ static void updates_summary(const pkg_ctx *c, const pkg_updates *u, const char *
         return;
     }
     cmd_hint(cmd, sizeof cmd, root, "outdated");
-    if (!u->ready)
+    if (!u->ready && !u->confirm)
         snprintf(line, sizeof line, "%d update%s for installed packages, none of which can be installed now. See why: %s",
                  u->newer, u->newer == 1 ? "" : "s", cmd);
     else if (u->blocked)
@@ -999,7 +1000,7 @@ static int outdated(pkg_ctx *c, const char *index, const char *root, int all, in
     }
     for (i = 0; i < u.n; i++) {
         const pkg_update_row *r = &u.rows[i];
-        int col = r->state == PKG_UPD_AVAILABLE ? PR_GREEN : r->state == PKG_UPD_BLOCKED ? PR_YELLOW :
+        int col = r->state == PKG_UPD_AVAILABLE || r->state == PKG_UPD_CONFIRM ? PR_GREEN : r->state == PKG_UPD_BLOCKED ? PR_YELLOW :
                   r->state == PKG_UPD_CURRENT ? -1 : PR_YELLOW;
         if (!all && !r->newer) continue;
         if (!shown++)
@@ -1017,12 +1018,12 @@ static int outdated(pkg_ctx *c, const char *index, const char *root, int all, in
     }
     if (shown) putchar('\n');
     updates_summary(c, &u, root);
-    if (u.ready) {
+    if (u.ready || u.confirm) {
         cmd_hint(cmd, sizeof cmd, root, "upgrade <id>");
         snprintf(line, sizeof line, "Upgrade one: %s", cmd);
         pr_text(line, 0);
         cmd_hint(cmd, sizeof cmd, root, "upgrade --all");
-        snprintf(line, sizeof line, "Upgrade all that can be: %s", cmd);
+        snprintf(line, sizeof line, "Upgrade all%s: %s", u.confirm ? ", with a question for each that is not signed" : " that can be", cmd);
         pr_text(line, 0);
     }
     if (!all) {
@@ -1044,15 +1045,17 @@ static int outdated(pkg_ctx *c, const char *index, const char *root, int all, in
 /* `upgrade --all`: every package that can be upgraded now, one after the
  * other. Each is its own transaction with its own preview, protection of
  * changed files, rollback record and recovery, exactly as `apkg upgrade <id>`;
- * the group is not atomic, and the report says what happened to each. A
+ * the group is not atomic, and the report says what happened to each. An
+ * unsigned one is asked about by itself, after the signed ones; --yes is no
+ * answer for it, so a script leaves it and is told its name. A
  * Ctrl-C stops before the next package, never inside a transaction. */
 static volatile int stop_group;
 
 static int upgrade_all(pkg_ctx *c, const char *index, const char *root, pkg_stop stop, int *failed,
                        int *stopped, pkg_status *last)
 {
-    pkg_updates u; pkg_err e; int i, done = 0, n = 0;
-    char a[80], b[80], line[900];
+    pkg_updates u; pkg_err e; int i, k, done = 0, n = 0, left = 0, ask = interactive() && !assume_yes;
+    char a[80], b[80], line[900], names[400] = "";
     memset(&e, 0, sizeof e);
     *failed = 0; *stopped = 0; *last = PKG_OK;
     if ((*last = pkg_updates_get(c, index, 1, &u, &e)) != PKG_OK) { show(&e); return -1; }
@@ -1068,12 +1071,21 @@ static int upgrade_all(pkg_ctx *c, const char *index, const char *root, pkg_stop
         ver_cell(a, sizeof a, r->installed_version, r->installed_revision);
         ver_cell(b, sizeof b, r->available_version, r->available_revision);
         if (r->state == PKG_UPD_AVAILABLE) { n++; snprintf(line, sizeof line, "%s %s -> %s", r->id, a, b); }
+        else if (r->state == PKG_UPD_CONFIRM) {
+            size_t used = strlen(names);
+            if (ask) n++; else left++;
+            if (used + strlen(r->id) + 2 < sizeof names) snprintf(names + used, sizeof names - used, " %s", r->id);
+            snprintf(line, sizeof line, "%s %s -> %s: %s%s", r->id, a, b, r->why, ask ? "" : "; not included");
+        }
         else snprintf(line, sizeof line, "%s %s -> %s: skipped, %s", r->id, a, b, r->why);
         pr_text(line, 2);
     }
     if (!n) {
         int gone = say_away(c);
-        pr_text(u.newer ? "Nothing can be upgraded now." :
+        if (left) {
+            snprintf(line, sizeof line, "Not signed, so each is upgraded by name: apkg upgrade%s", names);
+            pr_text(line, 0);
+        } else pr_text(u.newer ? "Nothing can be upgraded now." :
                 gone ? "No updates for the other packages." : "No updates: everything installed is current.", 0);
         pkg_updates_free(&u);
         return 0;
@@ -1081,10 +1093,10 @@ static int upgrade_all(pkg_ctx *c, const char *index, const char *root, pkg_stop
     snprintf(line, sizeof line, "%d package%s, one at a time. Each one is checked against the files you "
              "changed before it is touched; one that fails leaves the others as they are.", n, n == 1 ? "" : "s");
     pr_text(line, 0);
-    for (i = 0; i < u.n; i++) {
-        const pkg_update_row *r = &u.rows[i];
+    for (k = 0; k < 2 * u.n; k++) {
+        const pkg_update_row *r = &u.rows[i = k % u.n];
         pkg_status st;
-        if (r->state != PKG_UPD_AVAILABLE) continue;
+        if (r->state != (k < u.n ? PKG_UPD_AVAILABLE : PKG_UPD_CONFIRM) || (k >= u.n && !ask)) continue;
         /* A Ctrl-C that came while the previous package was changing files
            was consumed there and could not stop it; it still ends the group. */
         if (stop_group || stop_requested_late || ctrl_c()) {
@@ -1094,12 +1106,19 @@ static int upgrade_all(pkg_ctx *c, const char *index, const char *root, pkg_stop
             break;
         }
         /* An earlier one may have brought this one along. */
-        if (!strcmp(view_state(c, r->id), "current")) { done++; continue; }
+        if (r->state == PKG_UPD_AVAILABLE && !strcmp(view_state(c, r->id), "current")) { done++; continue; }
         putchar('\n');
         snprintf(doing, sizeof doing, "upgrade %s", r->id);
         doing_id = r->id; cancel_noun = "Upgrade";
         memset(&e, 0, sizeof e);
         declined = 0;
+        if (r->state == PKG_UPD_CONFIRM) {
+            ver_cell(a, sizeof a, r->installed_version, r->installed_revision);
+            ver_cell(b, sizeof b, r->available_version, r->available_revision);
+            snprintf(line, sizeof line, "%s %s -> %s, from %s.", r->id, a, b, APKG_ARCHIVES_NAME);
+            pr_text(line, 0);
+            if (!archive_confirmed("Upgrade")) { declined = 0; left++; n--; continue; }
+        }
         st = pkg_upgrade(c, index, r->id, stop, &e);
         pr_end_line();
         if (st == PKG_OK) { done++; print_installed(c, index, r->id, "Upgraded"); }
@@ -1109,7 +1128,7 @@ static int upgrade_all(pkg_ctx *c, const char *index, const char *root, pkg_stop
             /* One package's fault is its own; these say that the drawer, the
                download or this machine cannot be relied on. */
             if (st == PKG_E_VERIFY || st == PKG_E_UNRESOLVED_TXN || st == PKG_E_LOCKED || st == PKG_E_NOMEM) {
-                if (i + 1 < u.n) pr_text("The rest were not tried because of this error.", 0);
+                if (done + *failed < n) pr_text("The rest were not tried because of this error.", 0);
                 *stopped = 1;
                 break;
             }
@@ -1121,11 +1140,15 @@ static int upgrade_all(pkg_ctx *c, const char *index, const char *root, pkg_stop
     if (!*failed && *stopped) snprintf(line, sizeof line, "Upgraded %d of %d; stopped.", done, n);
     else if (!*failed) snprintf(line, sizeof line, "Upgraded %d of %d.", done, n);
     pr_text(line, 0);
+    if (!ask && left) {
+        snprintf(line, sizeof line, "Not signed, so each is upgraded by name: apkg upgrade%s", names);
+        pr_text(line, 0);
+    }
     {
         char cmd[PKG_MAXPATH + 40];
         cmd_hint(cmd, sizeof cmd, root, "outdated");
         snprintf(line, sizeof line, "What is left: %s", cmd);
-        if (done < n) pr_text(line, 0);
+        if (done < n || (ask && left)) pr_text(line, 0);
     }
     pkg_updates_free(&u);
     return done;
@@ -2190,6 +2213,11 @@ static int one(int argc, char **argv)
             if (st == PKG_OK) {
                 for (k = 0; k < u.n; k++) {
                     char *out = NULL; pkg_err e4; memset(&e4, 0, sizeof e4);
+                    if (u.rows[k].state == PKG_UPD_CONFIRM) {
+                        printf("%s %s -> %s: %s; asked about separately\n", u.rows[k].id, u.rows[k].installed_version,
+                               u.rows[k].available_version, u.rows[k].why);
+                        any = 1;
+                    }
                     if (u.rows[k].state != PKG_UPD_AVAILABLE) continue;
                     any = 1;
                     if (pkg_dry_run(c, index, "upgrade", u.rows[k].id, fetch, &out, &e4) == PKG_OK) fputs(out, stdout);
@@ -2303,7 +2331,7 @@ static int one(int argc, char **argv)
             pr_text(l, 0);
         }
         if (a && !assume_yes && json) { printf("{ \"ok\": false, \"refusal\": \"it is not signed; --yes installs it\" }\n"); pkg_close(c); return 5; }
-        if (a && !archive_confirmed()) { pkg_close(c); return 5; }
+        if (a && !archive_confirmed("Install")) { pkg_close(c); return 5; }
         st = view_archive_install(c, arg, &e);
         pr_end_line();
         if (st == PKG_OK && remember) (void)place_ruled("app", name, view_to);

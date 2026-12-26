@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import time
+import test_client as clients
 import unittest
 from pathlib import Path
 from test_archives import Archives as Base, NAME, packed
@@ -107,9 +108,16 @@ class Life(Install):
         self.offer('1.1', b'2', '20260202-03.04')
         rows = {x['id']: x for x in json.loads(self.run_('outdated', '--json'))['packages']}
         self.assertIn('not signed', json.dumps(rows['viewer']))
-        # All at once is for what is signed.
-        self.run_('upgrade', '--all')
-        self.assertEqual((d / 'Readme').read_bytes(), b'about 1')
+        self.assertEqual((rows['viewer']['state'], rows['viewer']['newer'], rows['viewer']['available_version']), ('confirm', True, '1.1'))
+        self.assertIn('viewer', self.run_('outdated'))
+        # All at once tells of it and leaves it; --yes is no answer for it.
+        for yes in ([], ['--yes'], ['--dry-run']):
+            said = ' '.join(self.run_(*yes, 'upgrade', '--all').split())
+            self.assertIn('viewer 1.0 -> 1.1', said)
+            self.assertIn('not signed', said)
+            if yes != ['--dry-run']:
+                self.assertIn('apkg upgrade viewer', said)
+            self.assertEqual((d / 'Readme').read_bytes(), b'about 1')
         self.run_('upgrade', 'viewer')
         self.assertEqual((d / 'Readme').read_bytes(), b'about 2')
         self.assertEqual((d / 'mine').read_bytes(), b'mine')
@@ -120,12 +128,54 @@ class Life(Install):
         self.run_('remove', 'viewer')
         self.assertEqual(sorted(p.name for p in d.rglob('*') if p.is_file()), ['mine', 'table'])
 
+    def test_all_at_once_asks_about_each_unsigned_one(self):
+        self.run_('install', 'tool')
+        self.offer()
+        self.install()
+        self.offer(name='second')
+        self.install('second')
+        self.offer('1.1', b'2', '20260202-03.04')
+        self.offer('1.1', b'2', '20260202-03.04', name='second')
+        self.s.offer(self.s.extra, 'tool', '2.0', b'newer')
+        self.on()
+        counts = json.loads(self.run_('outdated', '--json'))
+        self.assertEqual([counts[k] for k in ('newer', 'ready', 'blocked', 'confirm')], [3, 1, 0, 2])
+        said, code = self.typed('n\ny\n', 'upgrade', '--all')
+        self.assertEqual(code, 0, said)
+        # The signed one without a question, then one question for each.
+        self.assertLess(said.index('Upgraded tool'), said.index('Upgrade it? [y/N]'))
+        self.assertEqual(said.count('Upgrade it? [y/N]'), 2)
+        self.assertEqual((self.root / 'second/Readme').read_bytes(), b'about 1')
+        self.assertEqual((self.root / 'viewer/Readme').read_bytes(), b'about 2')
+        self.assertIn('What is left', said)
+        self.assertEqual([x['id'] for x in json.loads(self.run_('outdated', '--json'))['packages'] if x['newer']], ['second'])
+
+    def typed(self, answers, *args):
+        """At a console, with what the user types."""
+        import pty
+        ours, theirs = pty.openpty()
+        p = subprocess.Popen([str(clients.CLI), '--root', str(self.root), *args], stdin=theirs, stdout=theirs, stderr=theirs)
+        os.close(theirs)
+        os.write(ours, answers.encode())
+        out = b''
+        while True:
+            try:
+                part = os.read(ours, 4096)
+            except OSError:
+                break
+            if not part:
+                break
+            out += part
+        os.close(ours)
+        return out.decode('utf-8', 'replace'), p.wait()
+
     def test_a_version_without_order_is_taken_by_name_only(self):
         self.offer('02/2026')
         self.install()
         self.offer('March', b'2', '20260302-03.04')
         rows = {x['id']: x for x in json.loads(self.run_('outdated', '--json'))['packages']}
-        self.assertIn('no order', json.dumps(rows['viewer']))
+        self.assertIn('cannot be compared', json.dumps(rows['viewer']))
+        self.assertEqual((rows['viewer']['state'], rows['viewer']['newer']), ('confirm', True))
         self.run_('upgrade', 'viewer')
         self.assertEqual((self.root / 'viewer/Readme').read_bytes(), b'about 2')
 

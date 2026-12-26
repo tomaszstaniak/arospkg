@@ -931,7 +931,14 @@ static pkg_status updates_of(pkg_ctx *top, pkg_ctx *c, const char *index_path, i
         return pkg_fail(e, PKG_E_NOMEM, "out of memory", "", "");
     }
     if (!index_path && !d->legacy) {
-        out->newer = out->ready = out->blocked = 0;
+        /* With nothing installed but archives the signed catalogue is not
+         * what decides. */
+        int others = 0;
+        for (int i = 0; i < out->n; i++)
+            others += !from_archives(c, out->rows[i].id);
+        if (out->catalogue == PKG_CAT_MISSING && out->n && !others && archives(top)->n)
+            out->catalogue = PKG_CAT_OK;
+        out->newer = out->ready = out->blocked = out->confirm = 0;
         for (int i = 0; i < out->n; i++) {
             if (out->catalogue == PKG_CAT_OK)
                 engine_says(d, &out->rows[i]);
@@ -939,6 +946,7 @@ static pkg_status updates_of(pkg_ctx *top, pkg_ctx *c, const char *index_path, i
             out->newer += out->rows[i].newer;
             out->ready += out->rows[i].state == PKG_UPD_AVAILABLE;
             out->blocked += out->rows[i].state == PKG_UPD_BLOCKED;
+            out->confirm += out->rows[i].state == PKG_UPD_CONFIRM;
         }
     }
     out->pending = c->pending;
@@ -973,6 +981,7 @@ pkg_status pkg_updates_get(pkg_ctx *c, const char *index_path, int probe, pkg_up
             out->newer += more.newer;
             out->ready += more.ready;
             out->blocked += more.blocked;
+            out->confirm += more.confirm;
             qsort(rows, (size_t)out->n, sizeof *rows, row_order);
         }
         pkg_updates_free(&more);
@@ -1566,11 +1575,11 @@ static pkg_upd_state archive_state(pkg_ctx *c, const char *text, const ak_archiv
     ak_archive_version(a, version);
     int order = ak_version_compare(have, version), later = a->date > strtoull(uploaded, NULL, 10);
     if (order == -1 || (!order && later)) {
-        snprintf(why, n, "it is not signed, so it is taken by name only: apkg upgrade %s", a->id);
-        return PKG_UPD_BLOCKED;
+        snprintf(why, n, "from AROS Archives, not signed");
+        return PKG_UPD_CONFIRM;
     }
     if (order == 2 && later) {
-        snprintf(why, n, "a later upload whose version has no order with this one; apkg upgrade %s takes it", a->id);
+        snprintf(why, n, "from AROS Archives, not signed; a later upload, but the two versions cannot be compared");
         return PKG_UPD_INCOMPARABLE;
     }
     return order == 1 ? PKG_UPD_NEWER_INSTALLED : PKG_UPD_CURRENT;
@@ -1582,7 +1591,9 @@ static void archives_say(pkg_ctx *top, pkg_ctx *c, pkg_update_row *r) {
     const ak_archive *a = ak_archives_find(archives(top), r->id);
     r->why[0] = 0;
     r->state = archive_state(c, txt, a, r->why, sizeof r->why);
-    r->newer = r->state == PKG_UPD_BLOCKED;
+    if (r->state == PKG_UPD_INCOMPARABLE)
+        r->state = PKG_UPD_CONFIRM;
+    r->newer = r->state == PKG_UPD_CONFIRM;
     r->available_revision = 0;
     r->available_version[0] = 0;
     if (a) {
@@ -1618,7 +1629,7 @@ static void archive_row(ak_buf *b, pkg_ctx *top, const char *id, const ak_archiv
     if (ours) {
         record_text(txt, "version", have, sizeof have);
         pkg_upd_state s = archive_state(c, txt, a, why, sizeof why);
-        state = s == PKG_UPD_BLOCKED ? "archive-update" : s == PKG_UPD_INCOMPARABLE ? "archive-later"
+        state = s == PKG_UPD_CONFIRM ? "archive-update" : s == PKG_UPD_INCOMPARABLE ? "archive-later"
               : s == PKG_UPD_NEWER_INSTALLED ? "archive-newer" : s == PKG_UPD_NOT_IN_INDEX ? "archive-gone" : "archive-current";
     } else
         state = a->compat == AK_COMPAT_DATA ? "archive-data" : a->compat != AK_COMPAT_YES ? "archive-unavailable" : txt ? "archive-other"
@@ -1689,7 +1700,7 @@ pkg_status view_archive_install(pkg_ctx *c, const char *id, pkg_err *e) {
                         "To change to the one of AROS Archives, remove the installed one first; files you changed or added stay.", name);
     if (txt) {
         pkg_upd_state state = archive_state(c, txt, a, why, sizeof why);
-        if (state != PKG_UPD_BLOCKED && state != PKG_UPD_INCOMPARABLE)
+        if (state != PKG_UPD_CONFIRM && state != PKG_UPD_INCOMPARABLE)
             return pkg_fail(e, PKG_E_CONFLICT, "nothing to upgrade to",
                             state == PKG_UPD_CURRENT ? "AROS Archives has what is installed." : "The installed one is newer.", name);
     } else {

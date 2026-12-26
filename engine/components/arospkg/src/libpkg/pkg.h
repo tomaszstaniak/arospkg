@@ -577,7 +577,8 @@ typedef enum {
     PKG_UPD_AMBIGUOUS,       /* several entries for the installed target        */
     PKG_UPD_NOT_IN_INDEX,    /* the catalogue does not list the id               */
     PKG_UPD_OTHER_TARGET,    /* listed, but not for the installed CPU and ABI    */
-    PKG_UPD_NO_CATALOGUE     /* no catalogue, or one that cannot be read        */
+    PKG_UPD_NO_CATALOGUE,    /* no catalogue, or one that cannot be read        */
+    PKG_UPD_CONFIRM          /* newer, from an unsigned archive: each is asked about */
 } pkg_upd_state;
 
 typedef struct {
@@ -587,7 +588,7 @@ typedef struct {
     char available_version[64]; long available_revision;  /* "" when none */
     long size;                         /* download bytes of the catalogue entry, or -1 */
     pkg_upd_state state;
-    int  newer;                        /* AVAILABLE or BLOCKED */
+    int  newer;                        /* AVAILABLE, BLOCKED or CONFIRM */
     char requirements[16];             /* "satisfied", "missing", "undetermined",
                                           "none", "not checked" */
     char why[240];                     /* the reason, in the user's words */
@@ -609,7 +610,7 @@ typedef struct {
     char catalogue_when[24];           /* "2026-10-11 10:25" */
     int  catalogue_stale;
     int  installed;                    /* registry entries read */
-    int  newer, ready, blocked;        /* counts over rows */
+    int  newer, ready, blocked, confirm; /* counts over rows */
     int  pending;                      /* uncommitted transactions (pkg_updates_get only) */
     pkg_update_row *rows; int n, cap;  /* one per installed package, by id */
 } pkg_updates;

@@ -28,6 +28,7 @@ const char *pkg_upd_word(pkg_upd_state s)
     case PKG_UPD_NOT_IN_INDEX:    return "not-in-catalogue";
     case PKG_UPD_OTHER_TARGET:    return "other-target";
     case PKG_UPD_NO_CATALOGUE:    return "no-catalogue";
+    case PKG_UPD_CONFIRM:         return "confirm";
     }
     return "unknown";
 }
@@ -260,6 +261,7 @@ char *pkg_updates_json(const pkg_updates *u)
     js_raw(&o, ", "); jk(&o, "newer"); js_vlong(&o, u->newer);
     js_raw(&o, ", "); jk(&o, "ready"); js_vlong(&o, u->ready);
     js_raw(&o, ", "); jk(&o, "blocked"); js_vlong(&o, u->blocked);
+    js_raw(&o, ", "); jk(&o, "confirm"); js_vlong(&o, u->confirm);
     js_raw(&o, ", "); jk(&o, "pending_transactions"); js_vlong(&o, u->pending);
     js_raw(&o, ",\n  "); jk(&o, "packages"); js_raw(&o, "[");
     for (i = 0; i < u->n; i++) {
