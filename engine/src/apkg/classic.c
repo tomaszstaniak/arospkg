@@ -2218,6 +2218,18 @@ static int one(int argc, char **argv)
                        !strcmp(cmd, "upgrade") || !strcmp(cmd, "rollback"))) {
         char *out = NULL;
         if (!arg) { printf("apkg %s: which package?\n", cmd); pkg_close(c); return 5; }
+        if (!strcmp(cmd, "install") && !index && view_archive(c, arg)) {
+            const ak_archive *a = view_archive(c, arg);
+            char l[600];
+            snprintf(l, sizeof l, "It would download %s (%llu KB) from %s and unpack it into a drawer of its own. "
+                     "What is in it, and whether it can be installed, is known after the download: "
+                     "apkg extract %.80s shows it. Nothing was changed.", a->file,
+                     (unsigned long long)(a->size + 1023) / 1024, APKG_ARCHIVES_NAME, arg);
+            if (json) printf("{ \"ok\": false, \"refusal\": \"an archive is known only after its download\" }\n");
+            else pr_text(l, 0);
+            pkg_close(c);
+            return json ? 10 : 0;
+        }
         if (!strcmp(cmd, "install")) {
             /* The relations plan, as install would make it; then the files
                of the package itself. */

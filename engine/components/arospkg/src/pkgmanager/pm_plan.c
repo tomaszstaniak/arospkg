@@ -534,7 +534,7 @@ pm_restart pm_explain(int status, const char *message, const char *subject, cons
             r = PM_RESTART_SYSTEM;
             t = "System files cannot be replaced while AROS is running from them. Nothing was changed. "
                 "To update the system, boot from a newer AROS ISO and run S:apkg-update-system.";
-        } else t = "This is not supported on this system. Nothing was changed.";
+        } else t = has(m, "archive") ? "Nothing was changed." : "This is not supported on this system. Nothing was changed.";
         break;
     case APKG_BUSY:
         if (has(m, "could not finish")) {

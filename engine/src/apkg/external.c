@@ -22,12 +22,14 @@
 #include "pkg_application.h"
 #include "pkg_fs.h"
 #include "pkg_target.h"
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <strings.h>
 #include <unistd.h>
 
@@ -446,6 +448,21 @@ static apkg_status refused(const ak_archive *a, const apkg_snapshot *s, const ch
         }
     return APKG_OK;
 }
+/* What an operation that was cut off left, a day later: no operation takes
+ * that long, so none is using it. */
+static void sweep(const char *dir) {
+    DIR *d = opendir(dir);
+    struct dirent *item;
+    struct stat st;
+    char path[AK_PATH];
+    time_t now = time(NULL);
+    while (d && (item = readdir(d)))
+        if (!strncmp(item->d_name, "work-", 5) && !ak_path(path, dir, item->d_name) && !stat(path, &st) &&
+            S_ISDIR(st.st_mode) && now - st.st_mtime > 86400)
+            ak_remove_tree(path);
+    if (d)
+        closedir(d);
+}
 apkg_status ak_archive_install(const char *root, const ak_archive *a, apkg_confirm_fn confirm, void *user,
                                const apkg_observer *observer, apkg_result **out, apkg_error **e) {
     int (*unpack)(const char *, const char *, char[160]) = ak_client_unpacker();
@@ -485,6 +502,7 @@ apkg_status ak_archive_install(const char *root, const ak_archive *a, apkg_confi
         code = ak_fail(e, APKG_IO, "there is no drawer to unpack in", root);
         goto done;
     }
+    sweep(dir);
     ak_tohex(random, sizeof random, hex);
     snprintf(leaf, sizeof leaf, "work-%s", hex);
     if (ak_path(work, dir, leaf) || ak_path(packed, work, "archive") || ak_path(tree, work, "files") || mkdir(work, 0700) ||

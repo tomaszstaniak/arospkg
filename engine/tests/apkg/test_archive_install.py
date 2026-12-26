@@ -2,7 +2,9 @@
 # Copyright (c) 2026 Tomasz Staniak
 """Installing an archive of AROS Archives: the whole life of the application."""
 import json
+import os
 import subprocess
+import time
 import unittest
 from pathlib import Path
 from test_archives import Archives as Base, NAME, packed
@@ -79,6 +81,21 @@ class Life(Install):
         self.assertEqual(self.there(), [])
         self.install()
         self.assertTrue((d / 'Viewer').is_file())
+
+    def test_a_dry_run_changes_nothing_and_an_old_leftover_goes(self):
+        self.offer()
+        before = self.state()
+        r = cli('--root', self.root, '--plain', '--dry-run', 'install', 'viewer')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('Nothing was changed', ' '.join(r.stdout.split()))
+        self.assertEqual(self.state(), before)
+        base = self.root.with_name('root.apkg-sources')
+        for name, age in (('work-0011223344556677', 90000), ('work-8899aabbccddeeff', 60)):
+            (base / name / 'files').mkdir(parents=True)
+            (base / name / 'files/x').write_bytes(b'x')
+            os.utime(base / name, (time.time() - age,) * 2)
+        self.install()
+        self.assertEqual([p.name for p in base.glob('work-*')], ['work-8899aabbccddeeff'])
 
     def test_the_users_files_stay_through_update_rollback_and_remove(self):
         self.offer()
