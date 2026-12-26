@@ -683,7 +683,7 @@ static int apkg_main(int argc, char **argv) {
     }
 #endif
     if (argc == 3 && !strcmp(argv[1], "--version") && !strcmp(argv[2], "--details")) {
-        printf("apkg %s (apkg-fusion common engine, build %s, contract %u)\n", APKG_RELEASE, APKG_COMMIT,
+        printf("apkg %s (build %s, API contract %u)\n", APKG_RELEASE, APKG_COMMIT,
                APKG_CONTRACT_VERSION);
         return APKG_OK;
     }

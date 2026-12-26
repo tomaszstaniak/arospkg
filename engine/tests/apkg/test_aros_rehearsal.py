@@ -57,7 +57,7 @@ class RehearsalEvidence(unittest.TestCase):
         info = dict(name='trial', version='1.2', revision=1, arch='aarch64',
                     abi='v1', signature='verified', authortrust='accepted', installed=True)
         rows = [
-            ('version', 0, 'apkg 1.0.0 (apkg-fusion common engine, build d0e7329, contract 2)'),
+            ('version', 0, 'apkg 1.0.0 (build d0e7329, API contract 2)'),
             ('info-v1', 0, json.dumps(info)), ('refuse-tamper', 10, ''),
             ('still-v1', 0, json.dumps(info)),
             ('info-v2', 0, json.dumps(dict(info, version='2.0'))),
@@ -96,7 +96,7 @@ class RehearsalEvidence(unittest.TestCase):
                          ('personal-configuration', 'default-configuration'),
                          ('nothing installed', 'trial'),
                          ('missing 0', 'missing 1'),
-                         ("apkg-fusion common engine, build", "inherited engine, build")]:
+                         ("(build d0e7329", "(inherited engine, build d0e7329")]:
             with self.subTest(field=old), self.assertRaises(ValueError):
                 verify(prepared, report.replace(old, new))
 

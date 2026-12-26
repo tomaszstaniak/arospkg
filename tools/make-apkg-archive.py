@@ -170,8 +170,8 @@ def main():
 
     engine_commit = git(a.engine_source, 'rev-parse', 'HEAD')
     arospkg_commit = git(HERE, 'rev-parse', 'HEAD')
-    if git(HERE, 'status', '--porcelain', '--', 'engine', 'release', 'tools'):
-        sys.exit('engine/, release/ or tools/ has uncommitted changes: the archive would not match its commit')
+    if git(HERE, 'status', '--porcelain', '--', 'engine', 'release', 'tools', 'docs', 'examples'):
+        sys.exit('engine/, release/, tools/, docs/ or examples/ has uncommitted changes: the archive would not match its commit')
     # The programs must come from this commit and say this release: the
     # build passes the short commit as PKG_BUILD_ID (tools/build-apkg.sh).
     short = git(HERE, 'rev-parse', '--short', 'HEAD').encode()
@@ -206,8 +206,27 @@ def main():
     if CHANNEL not in install:
         sys.exit('the Install script names another channel')
 
+    # The guide for reading on AROS: links to files that are not in Docs lead
+    # to the repository.
+    docs = {}
+    for leaf in ('guide/using.md', 'arexx.md', 'self-update.md'):
+        def link(m, leaf=leaf):
+            path, _, anchor = m.group(1).partition('#')
+            anchor = '#' + anchor if anchor else ''
+            if not path or '://' in path:
+                return m.group(0)
+            full = os.path.normpath(os.path.join('docs', os.path.dirname(leaf), path))
+            if full in ('docs/guide/using.md', 'docs/arexx.md', 'docs/self-update.md'):
+                return f']({os.path.basename(full)}{anchor})'
+            return f'](https://github.com/tomaszstaniak/arospkg/blob/main/{full}{anchor})'
+        text = re.sub(r'\]\(([^)]*)\)', link, (HERE / 'docs' / leaf).read_text())
+        docs['Docs/' + os.path.basename(leaf)] = text.encode()
+    for example in sorted((HERE / 'examples/arexx').glob('*.rexx')):
+        docs['ARexx/' + example.name] = example.read_bytes()
+
     lic = a.engine_source
     files = {
+        **docs,
         'Install': install.encode(),
         'Install.info': icon('project', 'C:IconX', ['WINDOW=CON:20/40/600/320/Install apkg/AUTO/WAIT/CLOSE',
                                                    'STACK=65536']),

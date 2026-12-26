@@ -163,6 +163,13 @@ const char *su_state_word(const su_file *f, const char *release)
     return c < 0 ? "older" : c == 0 ? "current" : "newer";
 }
 
+const char *su_verdict(int older, int current, int newer)
+{
+    if (newer && (older || current)) return "The installed versions of apkg and PkgManager do not match.";
+    if (newer) return "A newer version is installed.";
+    return older ? "Update available." : "Up to date.";
+}
+
 int su_all_current(const su_install *in, const char *release)
 {
     int i, programs = 0;

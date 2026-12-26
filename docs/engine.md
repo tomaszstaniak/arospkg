@@ -127,7 +127,7 @@ apkg --version
 apkg 1.1.0
 
 apkg --version --details
-apkg 1.1.0 (apkg-fusion common engine, build <id>, contract 2)
+apkg 1.1.0 (build <id>, API contract 2)
 ```
 
 `--version` is for people; `--version --details` adds the build and the

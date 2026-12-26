@@ -191,7 +191,7 @@ void pm_takeover_text(const char *report, const char *root, const char *lead, ch
 int pm_su_check_text(const su_job *s, const pkg_release *r, const char *version, char *out, size_t n)
 {
     const su_install *in = &s->in;
-    int older = 0, newer = 0, i, shown = 0;
+    int older = 0, current = 0, newer = 0, i, shown = 0;
     size_t k;
     if (r->found != 1) {
         snprintf(out, n, "The latest release (%s) is not available for %s.\nInstalled: PkgManager %s",
@@ -227,6 +227,7 @@ int pm_su_check_text(const su_job *s, const pkg_release *r, const char *version,
             w = su_state_word(f, r->version);
             if (!(pkg_current && !f->copy)) {
                 if (!strcmp(w, "older") || !strcmp(w, "unknown")) older++;
+                if (!strcmp(w, "current")) current++;
                 if (!strcmp(w, "newer")) newer++;
             }
             if (k < n)
@@ -240,8 +241,7 @@ int pm_su_check_text(const su_job *s, const pkg_release *r, const char *version,
     } else if (r->cmp < 0) older++;
     else if (r->cmp > 0) newer++;
     if (k < n)
-        snprintf(out + k, n - k, "\n%s", newer ? "Part of this installation is newer than the latest release."
-                 : older ? "Update available." : "Up to date.");
+        snprintf(out + k, n - k, "\n%s", su_verdict(older, current, newer));
     return !newer && older > 0;
 }
 

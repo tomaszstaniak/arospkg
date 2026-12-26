@@ -45,7 +45,7 @@ jobs:
           sh tools/build-apkg.sh host | tee version.txt
           test "$(head -n 1 version.txt)" = "apkg $release"
           engine/build/apkg --version --details | tee details.txt
-          grep -E "^apkg $release \(apkg-fusion common engine, build [0-9a-f]{7,}, contract 2\)$" details.txt
+          grep -E "^apkg $release \(build [0-9a-f]{7,}, API contract 2\)$" details.txt
       # The suites of tools/build-apkg.sh test, one step each so every result
       # shows.
       - name: Common engine suites
@@ -154,7 +154,7 @@ jobs:
           build=$(git rev-parse --short HEAD)
           release=$(sed -n 's/^#define APKG_RELEASE "\(.*\)"$/\1/p' engine/include/apkg_release.h)
           grep -aq "apkg $release, build $build" "$ROOT/out/PkgManager"
-          grep -aq "apkg %s (apkg-fusion common engine, build %s, contract %u)" "$ROOT/out/apkg"
+          grep -aq "apkg %s (build %s, API contract %u)" "$ROOT/out/apkg"
           grep -aq "$build" "$ROOT/out/apkg"
           (cd "$ROOT/out" && sha256sum apkg PkgManager | tee SHA256SUMS) >> "$GITHUB_STEP_SUMMARY"
 

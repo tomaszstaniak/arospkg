@@ -299,14 +299,15 @@ int apkg_self_update(const char *current, const char *root, const su_opts *o)
                             : "the latest stable release has no archive for this CPU and ABI", r.target);
     }
     if (o->check) {
-        int older = su_managed_behind(&in, r.version), newer = 0;
+        int older = su_managed_behind(&in, r.version), current = 0, newer = 0;
         for (i = 0; i < in.n; i++) {
             const char *s = su_state_word(&in.f[i], r.version);
             if (in.f[i].role != SU_APKG && in.f[i].role != SU_PKGMANAGER) continue;
             if (!strcmp(s, "older") || !strcmp(s, "unknown")) older++;
+            if (!strcmp(s, "current")) current++;
             if (!strcmp(s, "newer")) newer++;
         }
-        if (newer) printf("This installation is newer than the latest release.\n");
+        if (newer) printf("%s\n", su_verdict(older, current, newer));
         else if (older) printf("Update available. Install it with: apkg self-update\n");
         else { pr_word(PR_GREEN, "Up to date"); putchar('\n'); }
         return 0;

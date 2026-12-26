@@ -46,6 +46,9 @@ static void where(void)
     f = facts(); strcpy(f.started, "Work:Packages/arospkg/apkg"); strcpy(f.dir, "Work:Packages/arospkg");
     f.dir_managed = f.dir_is_home = 1; strcpy(f.dir_root, "Work:Packages");
     su_decide_where(&f, &w);
+    CHECK(!strcmp(su_verdict(0, 0, 2), "A newer version is installed."), "both programs newer than the release");
+    CHECK(strstr(su_verdict(0, 1, 1), "do not match") && strstr(su_verdict(1, 0, 1), "do not match"), "mixed versions are named as such");
+    CHECK(!strcmp(su_verdict(1, 1, 0), "Update available.") && !strcmp(su_verdict(0, 2, 0), "Up to date."), "older and current as before");
     CHECK(w.kind == SU_WHERE_HOME && w.home == SU_HOME_MANAGED && !strcmp(w.root, "Work:Packages"), "managed home: its root");
 
     f = facts(); strcpy(f.dir, "Work:My Apps/arospkg-0.6.0"); f.dir_is_home = 1;

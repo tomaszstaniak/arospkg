@@ -44,7 +44,8 @@ PkgManager shows the catalogue of AROS Packages. You do not need to type
 any addresses, keys or channel names. Install puts:
 
   C:apkg                          the apkg command
-  SYS:Tools/PackageManager/       PkgManager, this README, Install.log
+  SYS:Tools/PackageManager/       PkgManager, this README, Install.log,
+                                  the guide (Docs) and ARexx examples
   SYS:Packages/                   the applications you install and apkg's
                                   records of them; AROS Packages is its
                                   software source
@@ -88,6 +89,33 @@ install it, or make a rule:
   apkg place --category office Work:Office
 
 In PkgManager: Package > Install in... and Settings > Install locations...
+
+Docs/using.md is the full guide, Docs/arexx.md describes the ARexx port.
+
+
+AROS Archives
+-------------
+
+apkg can also list the programs of AROS Archives
+(https://archives.arosworld.org). This source is off until you enable it in
+PkgManager's Settings > Preferences..., or in a Shell:
+
+  apkg sources enable "AROS Archives"
+  apkg update
+
+Its archives are not signed, and apkg asks before it installs one. Archives
+with their own installer or with files for system drawers can only be
+downloaded or extracted. "apkg upgrade --all" leaves programs from this
+source alone; update one by name: apkg upgrade <name>
+
+
+Testing and Experimental releases
+---------------------------------
+
+An author can mark a release as Testing or Experimental. It is installed only
+when you ask for it:
+
+  apkg install <name> --experimental
 
 
 Updating apkg and PkgManager

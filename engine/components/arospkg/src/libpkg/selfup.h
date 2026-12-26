@@ -176,6 +176,9 @@ int su_owned_restore(int now, int is_packages, int old_is_packages);
    "older", "newer" or "unknown" against the release's version, or "system"
    and "package" for one that is not this update's to replace. */
 const char *su_state_word(const su_file *, const char *release);
+/* What the counts of --check add up to, in words: every program newer than the
+   release, or versions that do not match each other. */
+const char *su_verdict(int older, int current, int newer);
 /* Every program already says the release's version, and a managed home's
    record does too: nothing to download. */
 int su_all_current(const su_install *, const char *release);
