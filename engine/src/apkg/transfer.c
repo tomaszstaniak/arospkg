@@ -461,8 +461,7 @@ static apkg_status channel_document(apkg_ctx *ctx, const char *endpoint,
                                     const apkg_observer *observer,
                                     unsigned char **document, size_t *size) {
     char path[AK_PATH], member[128];
-    unsigned char *reference = NULL;
-    size_t rn = 0;
+    char reference[65];
     ak_import_progress progress = {0};
     apkg_status code;
     progress.observer = observer;
@@ -470,35 +469,18 @@ static apkg_status channel_document(apkg_ctx *ctx, const char *endpoint,
     progress.total = (uint64_t)ctx->object_max + 130;
     if (observer && pkg_fs_random(progress.operation_id.bytes, 16))
         return APKG_IO;
-    if (ak_http_url(endpoint)) {
-        code = ak_http_path(endpoint, "current", path);
-        if (!code)
-            code = ak_http_get(path, 65, -1, &reference, &rn, &progress);
-    } else
-        code = ak_path(path, endpoint, "current")
-                   ? APKG_LIMIT
-                   : ak_read(path, &reference, &rn, 65) ? APKG_NOT_FOUND
-                                                         : APKG_OK;
-    if (!code && (rn != 65 || reference[64] != '\n'))
-        code = APKG_INVALID;
-    if (!code) {
-        unsigned char digest[32];
-        reference[64] = 0;
-        if (ak_hex((char *)reference, digest, 32))
-            code = APKG_INVALID;
-    }
+    code = ak_channel_reference(endpoint, ak_http_url(endpoint), reference, &progress);
     if (!code) {
         snprintf(member, sizeof member, "snapshots/%s/channel.json",
-                 (char *)reference);
+                 reference);
         if (ak_http_url(endpoint)) {
-            code = ak_snapshot_get(endpoint, (char *)reference, 0,
+            code = ak_snapshot_get(endpoint, reference, 0,
                                    ctx->object_max, document, size, &progress);
         } else if (ak_path(path, endpoint, member))
             code = APKG_LIMIT;
         else if (ak_read(path, document, size, ctx->object_max))
             code = errno == ENOMEM ? APKG_NOMEM : APKG_NOT_FOUND;
     }
-    free(reference);
     return code;
 }
 /* Make every object of one approved descriptor present and whole again: a

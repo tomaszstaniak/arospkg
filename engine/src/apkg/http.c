@@ -128,12 +128,17 @@ static char ak_why[240];
 const char *ak_http_why(void) { return ak_why; }
 static unsigned transfers;
 unsigned ak_http_transfers(void) { return transfers; }
+/* The last transfer ended with an answer that the server has no such file
+ * for us: 404 or 410, or the 403 a storage service gives for a missing one. */
+static int absent;
+int ak_http_absent(void) { return absent; }
 /* typed: a URL a person typed (apkg fetch), with no fixed duration; only a
  * stalled transfer ends. Channel reads keep their strict URL and time bound. */
 static apkg_status http_get(const char *url, uint64_t maximum, int output,
                             unsigned char **bytes, size_t *size,
                             ak_import_progress *progress, int typed) {
     ak_why[0] = 0;
+    absent = 0;
     transfers++;
 #ifdef AK_HTTP_CLIENT
     /* The inherited client bounds connection and idle time itself. */
@@ -162,6 +167,7 @@ static apkg_status http_get(const char *url, uint64_t maximum, int output,
     ak_transfer.stopped = APKG_OK;
     pkg_net_on_body = ak_transfer_body;
     fetched = pkg_net_get(url, path, ak_why, sizeof ak_why);
+    absent = fetched == 1 || strstr(ak_why, " answered HTTP 403 ") != NULL;
     if (!fetched || ak_transfer.stopped)
         ak_why[0] = 0;
     pkg_net_on_body = NULL;
@@ -470,6 +476,7 @@ done:
         }
     }
     if (!WIFEXITED(status) || WEXITSTATUS(status) || http != 200) {
+        absent = http == 404 || http == 410 || http == 403;
         code = http == 404                                      ? APKG_NOT_FOUND
                : WIFEXITED(status) && WEXITSTATUS(status) == 63 ? APKG_LIMIT
                                                                 : APKG_NETWORK;

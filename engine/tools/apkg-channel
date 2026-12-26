@@ -136,7 +136,14 @@ def writer_lock(endpoint):
     finally:
         os.close(fd)
 
+# mkchannel.py writes this beside current when it makes a channel for apkg 1.0
+# and for 1.1 and later in one run; 1.1 reads it first.
+CURRENT_FULL = 'current-1.1'
+
 def current(endpoint):
+    if (endpoint / CURRENT_FULL).exists():
+        raise Refusal(f'this channel also has {CURRENT_FULL}, which apkg 1.1 reads: mkchannel.py made it, '
+                      'and only it keeps the two in step')
     path = endpoint / 'current'
     try:
         data = read_small(path, 65)

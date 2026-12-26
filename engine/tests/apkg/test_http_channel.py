@@ -111,17 +111,19 @@ class HttpChannels(unittest.TestCase):
  def test_an_address_that_sends_every_file_on_is_asked_once(self):
   with tempfile.TemporaryDirectory() as d:
    d=Path(d);package,endpoint,published=fixture(d);root=d/'root';state(root,policy=seed());code,c=open_ctx(root,1)
+   # As AROS Packages is published: with the list apkg 1.1 asks for first.
+   full=endpoint/'current-1.1';full.write_bytes((endpoint/'current').read_bytes())
    with serve(endpoint) as (url,server):
     server.mode='moved';server.address=url;server.prefix='/channel'
     code,ch=http_open(c,url);self.assertEqual(code,0)
-    own=[p for p in server.requests if not p.startswith('/channel/')];self.assertEqual(own,['/current']);self.assertEqual(len(server.requests),5)
+    own=[p for p in server.requests if not p.startswith('/channel/')];self.assertEqual(own,['/current-1.1']);self.assertEqual(len(server.requests),5)
     # The files move while the program runs: the address says where to.
     server.prefix='/elsewhere';del server.requests[:]
     code,obj=fetch(c,ch);self.assertEqual(code,0);lib.apkg_package_free(obj)
     self.assertTrue(any(p.startswith('/elsewhere/') for p in server.requests))
     # Not there at either: said once the address was asked too.
-    lib.apkg_channel_free(ch);(endpoint/'current').unlink();del server.requests[:]
-    self.assertEqual(http_open(c,url)[0],5);self.assertEqual(server.requests,['/elsewhere/current','/current']);lib.apkg_close(c)
+    lib.apkg_channel_free(ch);(endpoint/'current').unlink();full.unlink();del server.requests[:]
+    self.assertEqual(http_open(c,url)[0],5);self.assertEqual(server.requests,['/elsewhere/current-1.1','/current-1.1','/elsewhere/current','/current']);lib.apkg_close(c)
  @unittest.skipUnless('client' in os.environ.get('APKG_TEST_LIBRARY',''),'the inherited client only')
  def test_what_the_server_still_has_is_not_downloaded_again(self):
   class Condition(C.Structure):_fields_=[('known',C.c_char*200),('now',C.c_char*200),('same',C.c_int)]

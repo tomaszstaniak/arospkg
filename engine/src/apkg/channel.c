@@ -649,12 +649,12 @@ apkg_status apkg_channel_compare(const apkg_snapshot *s, const apkg_channel *c,
     out->state = APKG_CANDIDATE_NOT_INSTALLED;
     return APKG_OK;
 }
-static apkg_status current_ref(const char *directory, char digest[65]) {
+static apkg_status reference_read(const char *directory, const char *leaf, char digest[65]) {
     char path[AK_PATH];
     unsigned char *raw = NULL;
     size_t size = 0;
     apkg_status code = APKG_INVALID;
-    if (ak_path(path, directory, "current"))
+    if (ak_path(path, directory, leaf))
         return APKG_LIMIT;
     if (ak_read(path, &raw, &size, 65))
         return errno == ENOMEM   ? APKG_NOMEM
@@ -672,6 +672,10 @@ static apkg_status current_ref(const char *directory, char digest[65]) {
     free(raw);
     return code;
 }
+static apkg_status current_ref(const char *directory, char digest[65]) {
+    apkg_status code = reference_read(directory, AK_CURRENT_FULL, digest);
+    return code == APKG_NOT_FOUND ? reference_read(directory, "current", digest) : code;
+}
 #define SNAPSHOTS_KEPT 4
 static struct {
     char *endpoint, digest[65];
@@ -685,7 +689,7 @@ static void kept_free(unsigned i) {
     free(kept[i].bytes[1]);
     memset(&kept[i], 0, sizeof kept[i]);
 }
-/* What "current" of a remote channel says. One step of an operation ends and
+/* What a remote channel names as its snapshot. One step of an operation ends and
  * the next begins by asking; with no transfer in between and within five
  * seconds that is the same question, and it is sent once. After anything was
  * downloaded it is asked again, so a channel that moved on is still seen. */
@@ -694,8 +698,40 @@ static struct {
     long long at;
     unsigned transfers;
 } asked;
-static apkg_status current_get(const char *base, unsigned char **bytes, size_t *size, ak_import_progress *progress) {
+/* 64 hex digits and a newline. */
+static int reference_formed(const unsigned char *bytes, size_t size) {
+    unsigned char digest[32];
+    char text[65];
+    if (size != 65 || bytes[64] != '\n')
+        return 0;
+    memcpy(text, bytes, 64);
+    text[64] = 0;
+    return !ak_hex(text, digest, 32);
+}
+/* A server without the full list says so, or answers any name with a page of
+ * its own; "current" decides then. A server that did not answer, or failed,
+ * is an error: taking the shorter list for it would hide what the channel
+ * has. Nothing rests on this file: the snapshot it names is signed, and one
+ * older than the root has accepted is refused whoever names it. */
+static apkg_status reference_get(const char *base, unsigned char **bytes, size_t *size, ak_import_progress *progress) {
     char url[AK_PATH];
+    apkg_status code = ak_http_path(base, AK_CURRENT_FULL, url);
+    if (code)
+        return code;
+    code = ak_http_get(url, 65, -1, bytes, size, progress);
+    if (!code && reference_formed(*bytes, *size))
+        return APKG_OK;
+    if (code && code != APKG_LIMIT && !ak_http_absent())
+        return code;
+    if (!code) {
+        free(*bytes);
+        *bytes = NULL;
+        *size = 0;
+    }
+    code = ak_http_path(base, "current", url);
+    return code ? code : ak_http_get(url, 65, -1, bytes, size, progress);
+}
+static apkg_status current_get(const char *base, unsigned char **bytes, size_t *size, ak_import_progress *progress) {
     long long now = pkg_fs_now_ms();
     if (asked.endpoint[0] && !strcmp(asked.endpoint, base) && asked.transfers == ak_http_transfers() &&
         now >= asked.at && now - asked.at < 5000) {
@@ -703,16 +739,30 @@ static apkg_status current_get(const char *base, unsigned char **bytes, size_t *
         *size = 65;
         return *bytes ? APKG_OK : APKG_NOMEM;
     }
-    apkg_status code = ak_http_path(base, "current", url);
     asked.endpoint[0] = 0;
-    if (!code)
-        code = ak_http_get(url, 65, -1, bytes, size, progress);
+    apkg_status code = reference_get(base, bytes, size, progress);
     if (!code && *size == 65) {
         strcpy(asked.endpoint, base);
         memcpy(asked.text, *bytes, 65);
         asked.at = pkg_fs_now_ms();
         asked.transfers = ak_http_transfers();
     }
+    return code;
+}
+apkg_status ak_channel_reference(const char *endpoint, int remote, char digest[65],
+                                 ak_import_progress *progress) {
+    unsigned char *bytes = NULL;
+    size_t size = 0;
+    if (!remote)
+        return current_ref(endpoint, digest);
+    apkg_status code = current_get(endpoint, &bytes, &size, progress);
+    if (!code && !reference_formed(bytes, size))
+        code = APKG_INVALID;
+    if (!code) {
+        memcpy(digest, bytes, 64);
+        digest[64] = 0;
+    }
+    free(bytes);
     return code;
 }
 void ak_snapshots_forget(void) {

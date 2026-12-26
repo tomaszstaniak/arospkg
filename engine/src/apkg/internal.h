@@ -181,6 +181,16 @@ apkg_status ak_channel_still(const char *endpoint, const char *digest, const apk
                              int *same, apkg_error **);
 /* How many transfers this process began. */
 unsigned ak_http_transfers(void);
+/* 1 when the server answered the last transfer that it has no such file. */
+int ak_http_absent(void);
+/* Which snapshot a channel names now, 64 hex digits, in a drawer or at an
+ * address. A channel can name two: AK_CURRENT_FULL lists its Testing and
+ * Experimental releases too and is read first; "current" is the one apkg 1.0
+ * reads, and the only one most channels have. Both are the same channel: one
+ * identity, one key, one sequence. */
+#define AK_CURRENT_FULL "current-1.1"
+apkg_status ak_channel_reference(const char *endpoint, int remote, char digest[65],
+                                 ak_import_progress *);
 /* One snapshot document (channel.json or its signature) of an HTTP channel.
  * One operation asks for the same snapshot at every step, and a snapshot never
  * changes: its name is its digest. Those read and verified in this operation
