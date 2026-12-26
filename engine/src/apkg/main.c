@@ -242,6 +242,7 @@ void apkg_classic_drawer_help(FILE *out) {
             "  source-enable|source-disable ROOT NAME\n"
             "  source-refresh ROOT [NAME] [--json]\n"
             "  source-search ROOT TEXT [--json]\n"
+            "  archives-search ROOT TEXT [--all]\n"
             "  setup [ROOT] [--target TARGET] [--policy FILE] [--address URL] [--yes]\n"
             "  root-status ROOT [--json]\n"
             "  root-data ROOT\n"
@@ -830,6 +831,18 @@ static int apkg_main(int argc, char **argv) {
                    : apkg_client_source_list_format(argv[2], json, &list, &e);
         if (list)
             printf(json ? "%s\n" : "%s", list);
+        apkg_client_text_free(list);
+        goto done;
+    }
+    if (!strcmp(argv[1], "archives-search")) {
+        /* The rows of AROS Archives, always as JSON. */
+        char *list = NULL;
+        int all = argc == 5 && !strcmp(argv[4], "--all");
+        if (argc != 4 + all)
+            return APKG_INVALID;
+        code = apkg_client_archives_search(argv[2], argv[3], all, &list, &e);
+        if (list)
+            puts(list);
         apkg_client_text_free(list);
         goto done;
     }

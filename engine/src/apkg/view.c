@@ -52,6 +52,8 @@ typedef struct {
     pkg_ctx *dest;     /* where the plan made last installs */
     pkg_ctx *last;     /* the view the last change was made in */
     char where_why[160];
+    ak_archives archives;
+    int archives_read;
 } view;
 #define V(c) ((view *)(c))
 static int same_id(const char *, const char *);
@@ -331,6 +333,7 @@ void pkg_close(pkg_ctx *c) {
         pkg_close(V(c)->others[i]);
     free(V(c)->others);
     apkg_client_text_free(V(c)->places);
+    ak_archives_free(&V(c)->archives);
     ak_day_free(&V(c)->day);
     free(V(c)->file);
     free(c);
@@ -340,6 +343,8 @@ apkg_status view_refresh(pkg_ctx *c, const char *root, int json, int *same, char
 }
 void view_reload(pkg_ctx *c) {
     apkg_error *err = NULL;
+    ak_archives_free(&V(c)->archives);
+    V(c)->archives_read = 0;
     load(V(c), AK_DAY_INDEX | AK_DAY_CONTENTS, &err);
     apkg_error_free(err);
 }
@@ -488,6 +493,103 @@ pkg_status pkg_query(pkg_ctx *c, const char *index_path, const char *term, pkg_e
             out->v[i].installed_revision = r.installed_revision;
         }
     }
+    return PKG_OK;
+}
+/* ---- AROS Archives (archives.c) ------------------------------------------- */
+
+static ak_archives *archives(pkg_ctx *c) {
+    view *v = V(c);
+    if (!v->archives_read && !v->day.legacy && !v->pending_root) {
+        v->archives_read = 1;
+        (void)ak_archives_read(c->root, v->day.target, &v->archives);
+    }
+    return &v->archives;
+}
+static int offered_signed(pkg_ctx *c, const char *id) {
+    const ak_day *d = &V(c)->day;
+    for (size_t i = 0; i < d->noffers; i++)
+        if (same_id(d->offers[i].name, id))
+            return 1;
+    return 0;
+}
+void view_archive_name(pkg_ctx *c, const ak_archive *a, char *out, size_t size) {
+    /* A plain name is the signed source's where both have it. */
+    snprintf(out, size, "%s%s", offered_signed(c, a->id) ? ARCHIVES_PREFIX : "", a->id);
+}
+const ak_archive *view_archive(pkg_ctx *c, const char *id) {
+    if (strncmp(id, ARCHIVES_PREFIX, sizeof ARCHIVES_PREFIX - 1) && (offered_signed(c, id) || recorded(at(c, id), id, NULL)))
+        return NULL;
+    return ak_archives_find(archives(c), id);
+}
+int view_archive_known(pkg_ctx *c, const char *id) {
+    return ak_archives_find(archives(c), id) != NULL;
+}
+pkg_status view_archive_get(pkg_ctx *c, const char *id, int unpack, const char *directory, char *path, size_t size,
+                            char sha256[65], pkg_err *e) {
+    apkg_error *err = NULL;
+    apkg_digest digest;
+    char where[AK_PATH];
+    const ak_archive *a = ak_archives_find(archives(c), id);
+    if (!a)
+        return pkg_fail(e, PKG_E_NOT_FOUND, ak_archives_enabled(c->root) ? "AROS Archives has no archive of this name"
+                                                                       : "AROS Archives is not turned on",
+                        ak_archives_enabled(c->root) ? "Look for it with: apkg search"
+                                                     : "Turn it on with: apkg sources enable \"" APKG_ARCHIVES_NAME "\"", id);
+    apkg_status code = unpack ? ak_archive_extract(a, directory, where, &digest, &err)
+                              : ak_archive_download(a, directory, where, &digest, &err);
+    if (code) {
+        /* No root is touched here, so there is nothing to recover. */
+        char what[300] = "it failed", about[AK_PATH] = "";
+        const apkg_error_view *v = err ? apkg_error_get(err) : NULL;
+        if (v && v->message.size)
+            snprintf(what, sizeof what, "%.*s", (int)v->message.size, v->message.data);
+        if (v && v->subject.size)
+            snprintf(about, sizeof about, "%.*s", (int)v->subject.size, v->subject.data);
+        apkg_error_free(err);
+        return pkg_fail(e, code == APKG_NETWORK ? PKG_E_NETWORK : code == APKG_CANCELLED ? PKG_E_CANCELLED : PKG_E_IO, what,
+                        *about ? about : "", id);
+    }
+    snprintf(path, size, "%s", where);
+    ak_tohex(digest.bytes, 32, sha256);
+    return PKG_OK;
+}
+pkg_status view_search(pkg_ctx *c, const char *index_path, const char *term, pkg_entries *out, int *hidden, pkg_err *e) {
+    pkg_err none;
+    ak_archives *l = index_path ? NULL : archives(c);
+    memset(&none, 0, sizeof none);
+    pkg_status st = pkg_query(c, index_path, term, out, hidden, &none);
+    if (st == PKG_E_NOT_FOUND && l && l->n)
+        st = PKG_OK; /* the archives alone */
+    if (st != PKG_OK) {
+        *e = none;
+        return st;
+    }
+    for (size_t i = 0; l && i < l->n; i++) {
+        const ak_archive *a = &l->v[i];
+        pkg_entry p;
+        if (!ak_archive_first(l, i) || !ak_archive_matches(a, term))
+            continue;
+        if (a->compat != AK_COMPAT_YES && !pkg_abi_show_all()) {
+            (*hidden)++;
+            continue;
+        }
+        memset(&p, 0, sizeof p);
+        view_archive_name(c, a, p.id, sizeof p.id);
+        snprintf(p.version, sizeof p.version, "%s", strcmp(a->version, "0") ? a->version : "");
+        snprintf(p.summary, sizeof p.summary, "%s", a->summary);
+        snprintf(p.category, sizeof p.category, "%s", a->category);
+        snprintf(p.arch, sizeof p.arch, "%s", a->cpu);
+        snprintf(p.abi, sizeof p.abi, "%s", a->abi);
+        strcpy(p.kind, VIEW_ARCHIVE);
+        p.size = a->size > 2147483647u ? -1 : (long)a->size;
+        p.ours = a->compat == AK_COMPAT_YES;
+        if (entries_push(out, &p)) {
+            pkg_entries_free(out);
+            return pkg_fail(e, PKG_E_NOMEM, "out of memory", "", "");
+        }
+    }
+    if (l && l->n)
+        entries_sort(out);
     return PKG_OK;
 }
 static int entry_order(const void *a, const void *b) {
@@ -641,7 +743,7 @@ pkg_status pkg_search(pkg_ctx *c, const char *index_path, const char *term,
     int hidden = 0, i;
     size_t cap = 16384, olen = 0;
     char *buf;
-    pkg_status st = pkg_query(c, index_path, term, &es, &hidden, e);
+    pkg_status st = view_search(c, index_path, term, &es, &hidden, e);
     if (st != PKG_OK) return st;
 
     buf = (char *)malloc(cap);
@@ -655,8 +757,9 @@ pkg_status pkg_search(pkg_ctx *c, const char *index_path, const char *term,
         const char *tag = p->ours ? ""
             : (*pkg_arch() && p->arch[0] && strcmp(p->arch, pkg_arch())) ? "[other CPU] "
             : !pkg_abi_known(p->abi) ? "[unknown ABI] " : "[other ABI] ";
-        olen += (size_t)sprintf(buf + olen, "%-20s %-10s %-9s %s%s\n",
-                                p->id, p->version, p->arch, tag, p->summary);
+        olen += (size_t)sprintf(buf + olen, "%-20s %-10s %-9s %s%s%s\n",
+                                p->id, *p->version ? p->version : "-", *p->arch ? p->arch : "-",
+                                strcmp(p->kind, VIEW_ARCHIVE) ? "" : "[" APKG_ARCHIVES_NAME "] ", tag, p->summary);
     }
     if (!es.n) olen += (size_t)sprintf(buf + olen, "nothing matches\n");
     if (hidden)

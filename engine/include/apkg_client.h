@@ -55,6 +55,13 @@ void apkg_discovery_free(apkg_discovery *);
 typedef int (*apkg_unpack_fn)(const char *archive, const char *directory,
                               char why[160]);
 apkg_status apkg_client_unpacker(apkg_unpack_fn);
+/* AROS Archives: a built-in source of archives without manifests and
+ * signatures, off until apkg_client_source_enable turns it on under this
+ * name. The answer is JSON: the newest archive of each name and platform that
+ * matches text; those for other or unnamed platforms only with all. No
+ * network: apkg_client_source_refresh renews the kept index. */
+#define APKG_ARCHIVES_NAME "AROS Archives"
+apkg_status apkg_client_archives_search(const char *root, const char *text, int all, char **json, apkg_error **);
 /* Compare a source-install proposal across earlier commits in one batch.
  * Require the exact plan on the original snapshot. After a successful item,
  * require its predicted after digest as the next before digest, and the same

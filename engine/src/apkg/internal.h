@@ -281,6 +281,10 @@ apkg_status ak_resolve_metadata(apkg_ctx *, const apkg_snapshot *,
                                 ak_resolution *, apkg_error **);
 void ak_resolution_free(ak_resolution *);
 int ak_version_compare(const char *, const char *);
+/* fetch.c: a whole file replaced, and a list renewed from its address. */
+int ak_replace_file(const char *path, const char *data, size_t);
+apkg_status ak_fetch_list(const char *url, const char *path, uint64_t maximum, int (*good)(const char *), int *changed,
+                          apkg_error **);
 /* Root-owned ordered source list (sources.c). A list holds at most
  * AK_SOURCES entries and its canonical encoding at most AK_SOURCES_BYTES. */
 #define AK_SOURCES 256u

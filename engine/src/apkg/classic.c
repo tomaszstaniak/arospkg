@@ -289,6 +289,30 @@ static pkg_status show_package(pkg_ctx *c, const char *index, const char *id, pk
     return PKG_OK;
 }
 
+/* An archive says less than a package: what its line in the index has. */
+static void show_archive(pkg_ctx *c, const ak_archive *a)
+{
+    char name[ARCHIVES_ID + 12], day[11], url[AK_PATH + 160];
+    view_archive_name(c, a, name, sizeof name);
+    ak_archive_date(a, day);
+    ak_archive_url(a, url, sizeof url);
+    printf("%s%s%s\n", name, *a->version && strcmp(a->version, "0") ? " " : "", strcmp(a->version, "0") ? a->version : "");
+    if (*a->summary) printf("  %s\n", a->summary);
+    printf("  source:       %s\n", APKG_ARCHIVES_NAME);
+    printf("  category:     %s\n", a->category);
+    if (*a->cpu) printf("  built for:    %s%s%s\n", a->cpu, *a->abi ? "/" : "", a->abi);
+    printf("  runs here:    %s\n", a->compat == AK_COMPAT_YES ? "yes, by the platform in its file name"
+                                  : a->compat == AK_COMPAT_NO ? "no, it is built for another system"
+                                                              : "not known: its file name does not state a platform");
+    printf("  signature:    none\n");
+    printf("  maturity:     not stated\n");
+    printf("  uploaded:     %s\n", *day ? day : "not known");
+    printf("  archive:      %s, %llu bytes\n", a->file, (unsigned long long)a->size);
+    printf("  address:      %s\n", url);
+    printf("\nDownload it: apkg download %s\n", name);
+    if (a->format != AK_ARCHIVE_OTHER) printf("Unpack it:   apkg extract %s\n", name);
+}
+
 /* Rich search consumes the same rows as JSON. The renderer wraps all fields
  * and switches to blocks when the table cannot fit; no description is lost. */
 static void search_table(const pkg_entries *es, int hidden)
@@ -302,14 +326,18 @@ static void search_table(const pkg_entries *es, int hidden)
     for (i = 0; i < es->n; i++) {
         const pkg_entry *p = &es->v[i];
         char version[80], note[100];
+        int archive = !strcmp(p->kind, VIEW_ARCHIVE);
         snprintf(note, sizeof note, "%s/%s", p->arch, p->abi);
-        if (!p->ours) {
+        if (archive && !*p->arch) snprintf(note, sizeof note, "platform not stated");
+        else if (!p->ours) {
             const char *why = (*pkg_arch() && *p->arch && strcmp(p->arch, pkg_arch())) ? "other CPU" :
                               !pkg_abi_known(p->abi) ? "unknown ABI" : "other ABI";
             snprintf(note, sizeof note, "%s: %s/%s", why, p->arch, p->abi);
         }
-        rev_label(version, sizeof version, p->version, p->revision);
-        pr_search_row(p->id, version, p->installed ? "installed" : "not installed", p->summary, note);
+        if (archive) snprintf(note + strlen(note), sizeof note - strlen(note), ", %s", APKG_ARCHIVES_NAME);
+        if (*p->version) rev_label(version, sizeof version, p->version, p->revision);
+        else strcpy(version, "-");
+        pr_search_row(p->id, version, archive ? "available" : p->installed ? "installed" : "not installed", p->summary, note);
     }
     if (hidden) {
         snprintf(text, sizeof text, "%d hidden: other CPU/ABI or unknown compatibility. Use --all-abi to list them.", hidden);
@@ -371,7 +399,7 @@ static void jstr(const char *v)
     putchar('"');
 }
 
-static void print_rows(const pkg_entries *es, int hidden)
+static void print_rows(pkg_ctx *c, const pkg_entries *es, int hidden)
 {
     int i;
     printf("{ \"rows\": [");
@@ -384,6 +412,8 @@ static void print_rows(const pkg_entries *es, int hidden)
         printf(", \"arch\": ");                       jstr(p->arch);
         printf(", \"abi\": ");                        jstr(p->abi);
         printf(", \"kind\": ");                       jstr(p->kind);
+        printf(", \"source\": ");
+        jstr(!strcmp(p->kind, VIEW_ARCHIVE) ? APKG_ARCHIVES_NAME : view_source(c, p->id));
         printf(", \"size\": %ld, \"ours\": %s, \"installed\": %s }",
                p->size, p->ours ? "true" : "false", p->installed ? "true" : "false");
     }
@@ -1114,6 +1144,11 @@ void apkg_classic_usage(void)
            "  remove <id>...    Remove packages; keep locally modified files\n"
            "  verify <id>       Check installed files for changes\n"
            "  info <id>         Show the installed package record\n"
+           "  sources           List the software sources\n"
+           "  sources enable <name>   Use a source, for example \"AROS Archives\"\n"
+           "  sources disable <name>  Stop using it; what is installed stays\n"
+           "  download <id>     Save an archive of AROS Archives in the current drawer\n"
+           "  extract <id>      Unpack it there, into a new drawer\n"
            "  discover <words>  Ask a project index you chose for similar projects\n"
            "  doctor            Report installation and recovery problems\n"
            "  run <id> [file]   Start an installed application (optionally with a file)\n"
@@ -1131,7 +1166,8 @@ void apkg_classic_usage(void)
            "                              by arospkg 0.8 replaced it\n\n"
            "Options:\n"
            "  --root <dir>      Package directory (default: SYS:Packages)\n"
-           "  --to <dir>        With install: put it in this drawer, for example Work:Programs\n"
+           "  --to <dir>        With install: put it in this drawer, for example Work:Programs;\n"
+           "                    with download and extract: use it instead of the current one\n"
            "  --remember        With install --to: and there again whenever it is installed\n"
            "  --plain           Disable formatting and progress output\n"
            "  --color=<mode>    Colour output: auto, always or never\n"
@@ -1203,7 +1239,7 @@ static int takes_word(const char *w)
 static int is_command(const char *w)
 {
     static const char *const commands[] = { "list", "show", "info", "search", "install", "upgrade", "update", "outdated",
-        "recent", "rollback", "remove", "verify", "doctor", "run", "open", "requires", "unlock", "import",
+        "recent", "download", "extract", "sources", "rollback", "remove", "verify", "doctor", "run", "open", "requires", "unlock", "import",
         "assert-hash", "place", "cache", NULL };
     for (int i = 0; commands[i]; i++) if (!strcmp(w, commands[i])) return 1;
     return 0;
@@ -1623,6 +1659,48 @@ static void refresh_places(pkg_ctx *c, const char *root)
     }
 }
 
+/* sources | sources enable NAME | sources disable NAME. The list of signed
+   sources itself changes with source-add and source-remove. */
+static int sources_command(const char *root, const char *const *w, int n, int json)
+{
+    apkg_error *err = NULL;
+    pkg_err e;
+    char *text = NULL;
+    int on = n == 2 && !strcmp(w[0], "enable"), off = n == 2 && !strcmp(w[0], "disable");
+    memset(&e, 0, sizeof e);
+    if (n && !on && !off) {
+        printf("Usage: apkg sources [--json]\n       apkg sources enable <name>\n       apkg sources disable <name>\n");
+        return 5;
+    }
+    snprintf(doing, sizeof doing, n ? "change the software sources" : "list the software sources");
+    apkg_status code = n ? apkg_client_source_enable(root, w[1], on, &err)
+                         : apkg_client_source_list_format(root, json, &text, &err);
+    if (code) {
+        view_error(&e, code, err, n ? w[1] : root, root);
+        if (json) json_error(&e); else show(&e);
+        return 10;
+    }
+    if (n) {
+        printf("%s is %s.%s\n", w[1], on ? "on" : "off", on ? " Read its catalogue with: apkg update" : "");
+        return 0;
+    }
+    if (json) puts(text);
+    else {
+        int archives = 0;
+        for (const char *p = text; *p; p += strcspn(p, "\n"), p += *p == '\n') {
+            /* ORDER NAME CHANNEL ENDPOINT STATE INDEX FETCHED ... */
+            const char *f[7]; int k[7];
+            const char *q = p;
+            for (int i = 0; i < 7; i++) { f[i] = q; k[i] = (int)strcspn(q, "\t\n"); q += k[i]; if (*q == '\t') q++; }
+            archives |= *f[0] == '-';
+            printf("%-20.*s %-4s %-9s %.*s\n", k[1], f[1], *f[4] == 'e' ? "on" : "off",
+                   *f[0] == '-' ? "unsigned" : "signed", k[3], f[3]);
+        }
+        if (!archives) printf("%-20s %-4s %-9s %s\n", APKG_ARCHIVES_NAME, "off", "unsigned", ak_archives_address());
+    }
+    apkg_client_text_free(text);
+    return 0;
+}
 static const char *usual_root(void)
 {
 #ifndef __AROS__
@@ -1753,8 +1831,9 @@ static int one(int argc, char **argv)
         printf("apkg %s: --category, --default, --forget and --leave go with place; see apkg place --help\n", cmd);
         return 5;
     }
-    if (((view_to || remember) && strcmp(cmd, "install")) || (remember && !view_to)) {
-        printf("apkg %s: --to <dir> goes with install, and --remember with --to. Nothing was changed.\n", cmd);
+    if (((view_to || remember) && strcmp(cmd, "install") &&
+         (remember || (strcmp(cmd, "download") && strcmp(cmd, "extract")))) || (remember && !view_to)) {
+        printf("apkg %s: --to <dir> goes with install, download and extract, and --remember with --to. Nothing was changed.\n", cmd);
         return 5;
     }
     /* A drawer named with --root is where the user wants it. */
@@ -1780,12 +1859,12 @@ static int one(int argc, char **argv)
         printf("apkg %s: it takes no name; see apkg --help\n", cmd);
         return 5;
     }
-    if (nrest > 1 && strcmp(cmd, "run") && strcmp(cmd, "assert-hash")) {
+    if (nrest > 1 && strcmp(cmd, "run") && strcmp(cmd, "assert-hash") && strcmp(cmd, "sources")) {
         printf("apkg %s: one name at a time\n", cmd);
         return 5;
     }
     if (!arg && !(all && !strcmp(cmd, "upgrade")) &&
-        (changing || !strcmp(cmd, "show") || !strcmp(cmd, "info") || !strcmp(cmd, "verify") || !strcmp(cmd, "requires") ||
+        (changing || !strcmp(cmd, "show") || !strcmp(cmd, "download") || !strcmp(cmd, "extract") || !strcmp(cmd, "info") || !strcmp(cmd, "verify") || !strcmp(cmd, "requires") ||
          !strcmp(cmd, "open") || !strcmp(cmd, "run"))) {
         printf("apkg %s: which %s?\n", cmd, strcmp(cmd, "run") ? "package" : "application");
         return 5;
@@ -1814,6 +1893,7 @@ static int one(int argc, char **argv)
     }
 
     if (!strcmp(cmd, "import")) return import_command(root, later);
+    if (!strcmp(cmd, "sources")) return sources_command(root, rest, nrest, json);
     if ((i = own_rollback(cmd, arg, root, dry)) >= 0) return i;
 
     /* A drawer given by path needs no package root: the description travels
@@ -1859,7 +1939,7 @@ static int one(int argc, char **argv)
         if (!strcmp(cmd, "list") || !strcmp(cmd, "info") || !strcmp(cmd, "show") ||
             !strcmp(cmd, "search") || !strcmp(cmd, "requires") ||
             !strcmp(cmd, "verify") || !strcmp(cmd, "open") || !strcmp(cmd, "outdated") ||
-            !strcmp(cmd, "recent") ||
+            !strcmp(cmd, "recent") || !strcmp(cmd, "download") || !strcmp(cmd, "extract") ||
             !strcmp(cmd, "run") ||
             dry) mode = PKG_OPEN_READ;   /* a dry run never recovers */
         else if (!strcmp(cmd, "doctor")) mode = retry ? PKG_OPEN_DOCTOR : PKG_OPEN_READ;
@@ -1911,7 +1991,7 @@ static int one(int argc, char **argv)
     if (!strcmp(cmd, "list") && json) {
         pkg_entries es;
         st = pkg_installed(c, index, &es, &e);
-        if (st == PKG_OK) print_rows(&es, 0);
+        if (st == PKG_OK) print_rows(c, &es, 0);
         pkg_entries_free(&es);
     } else if (!strcmp(cmd, "list")) {
         char *out = NULL;
@@ -1921,7 +2001,23 @@ static int one(int argc, char **argv)
         free(out);
     } else if (!strcmp(cmd, "show")) {
         if (!arg) { printf("apkg show: which package?\n"); pkg_close(c); return 5; }
-        st = show_package(c, index, arg, &e);
+        {
+            const ak_archive *a = index ? NULL : view_archive(c, arg);
+            if (a) { show_archive(c, a); st = PKG_OK; }
+            else st = show_package(c, index, arg, &e);
+            if (st == PKG_OK && !a && !index && view_archive_known(c, arg))
+                printf("\nAROS Archives has an archive of this name too: apkg show " ARCHIVES_PREFIX "%s\n", arg);
+        }
+    } else if (!strcmp(cmd, "download") || !strcmp(cmd, "extract")) {
+        char path[AK_PATH], sha[65];
+        int unpack = *cmd == 'e';
+        snprintf(doing, sizeof doing, "%s %.60s", cmd, arg);
+        doing_id = arg;
+        st = view_archive_get(c, arg, unpack, view_to ? view_to : "", path, sizeof path, sha, &e);
+        if (st == PKG_OK) {
+            printf("%s %s\n", unpack ? "Unpacked to" : "Downloaded", path);
+            printf("SHA-256 %s, computed here. The archive is not signed, so nothing confirms who made it.\n", sha);
+        }
     } else if (!strcmp(cmd, "info")) {
         char *out = NULL;
         if (!arg) { printf("apkg info: which package?\n"); pkg_close(c); return 5; }
@@ -2014,12 +2110,12 @@ static int one(int argc, char **argv)
         }
     } else if (!strcmp(cmd, "search") && json) {
         pkg_entries es; int hidden = 0;
-        st = pkg_query(c, index, arg, &es, &hidden, &e);
-        if (st == PKG_OK) print_rows(&es, hidden);
+        st = view_search(c, index, arg, &es, &hidden, &e);
+        if (st == PKG_OK) print_rows(c, &es, hidden);
         pkg_entries_free(&es);
     } else if (!strcmp(cmd, "search") && pr_rich()) {
         pkg_entries es; int hidden = 0;
-        st = pkg_query(c, index, arg, &es, &hidden, &e);
+        st = view_search(c, index, arg, &es, &hidden, &e);
         if (st == PKG_OK) search_table(&es, hidden);
         pkg_entries_free(&es);
     } else if (!strcmp(cmd, "search")) {

@@ -16,6 +16,7 @@
  * nothing: every use reads it again under the root's current policy and
  * replay floor, exactly as a channel fetched now is read. */
 #include "apkg_client.h"
+#include "archives.h"
 #include "internal.h"
 #include "pkg_fs.h"
 #include <ctype.h>
@@ -23,6 +24,7 @@
 #include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 
 #define SETTINGS_MAX (AK_SOURCES * 70u + AK_PATH + 512u)
@@ -424,7 +426,7 @@ static void kept_json(const ak_source_kept_info *k, long long now,
     }
     if (k->present && strcmp(k->published, "-"))
         snprintf(v->published, sizeof v->published, "\"%s\"", k->published);
-    if (k->present)
+    if (k->present && k->sequence) /* an unsigned index has none */
         snprintf(v->sequence, sizeof v->sequence, "\"%" PRIu64 "\"",
                  k->sequence);
 }
@@ -432,7 +434,7 @@ static void kept_text(ak_buf *b, const ak_source_kept_info *k) {
     char fetched[24];
     utc(k->present ? k->fetched : -1, fetched);
     ak_buf_add(b, "%s\t%s\t", fetched, k->present ? k->published : "-");
-    if (k->present)
+    if (k->present && k->sequence)
         ak_buf_add(b, "%" PRIu64, k->sequence);
     else
         ak_buf_add(b, "-");
@@ -471,6 +473,12 @@ apkg_status apkg_client_source_enable(const char *root, const char *name,
             found = 1;
             strcpy(channel, rows[i].id);
         }
+    if (!code && !found && !strcasecmp(name, APKG_ARCHIVES_NAME)) {
+        code = ak_archives_enable(c->root, enabled);
+        if (code)
+            ak_fail(e, code, "the source's local settings cannot be changed", name);
+        goto done;
+    }
     if (!code && !found)
         code = ak_fail(e, APKG_NOT_FOUND, "no source of this name is listed", name);
     if (!code)
@@ -482,11 +490,12 @@ apkg_status apkg_client_source_enable(const char *root, const char *name,
     }
     if (code && e && !*e)
         ak_fail(e, code, "the source's local settings cannot be changed", name);
+done:
     ak_sources_local_free(&local);
     free(rows);
     apkg_snapshot_free(s);
     apkg_close(c);
-    if (!code)
+    if (!code && *channel)
         ak_places_source(root, name, channel, enabled);
     return code;
 }
@@ -523,6 +532,25 @@ static void list_into(apkg_ctx *c, const ak_source *rows, size_t count,
     if (json)
         ak_buf_add(b, "]");
 }
+/* The built-in source has no channel and no place in the signed list. */
+static void archives_into(apkg_ctx *c, int json, ak_buf *b) {
+    ak_source_kept_info k;
+    kept_values v;
+    int enabled = ak_archives_enabled(c->root);
+    ak_archives_facts(c->root, &k);
+    if (json) {
+        kept_json(&k, (long long)time(NULL), &v);
+        ak_buf_add(b, "\"archives\":{\"age_seconds\":%s,\"enabled\":%s,\"endpoint\":\"%s\",\"fetched\":%s,"
+                      "\"index\":\"%s\",\"name\":\"%s\",\"signature\":\"none\"}",
+                   v.age, enabled ? "true" : "false", ak_archives_address(), v.fetched, k.present ? "kept" : "none",
+                   APKG_ARCHIVES_NAME);
+    } else {
+        ak_buf_add(b, "-\t%s\t-\t%s\t%s\t%s\t", APKG_ARCHIVES_NAME, ak_archives_address(),
+                   enabled ? "enabled" : "disabled", k.present ? "kept" : "none");
+        kept_text(b, &k);
+        ak_buf_add(b, "\n");
+    }
+}
 apkg_status apkg_client_source_list_format(const char *root, int json,
                                            char **text, apkg_error **e) {
     apkg_ctx *c = NULL;
@@ -546,9 +574,14 @@ apkg_status apkg_client_source_list_format(const char *root, int json,
     if (!code)
         code = ak_sources_local_read(c->root, &local);
     if (!code) {
-        if (json)
+        if (json) {
             ak_buf_add(&b, "{");
+            archives_into(c, json, &b);
+            ak_buf_add(&b, ",");
+        }
         list_into(c, rows, count, &local, json, &b);
+        if (!json && ak_archives_enabled(c->root))
+            archives_into(c, json, &b);
         if (json) {
             ak_buf_add(&b, ",\"system\":");
             system_json(&b, &local);
@@ -644,6 +677,17 @@ done:
     apkg_channel_free(live);
     return result;
 }
+static refresh_result refresh_archives(apkg_ctx *c, const apkg_observer *observer, ak_source_kept_info *facts,
+                                       apkg_status *status, char detail[160]) {
+    int changed = 0;
+    apkg_status code = ak_cancelled(observer) ? APKG_CANCELLED : ak_archives_refresh(c->root, &changed, detail);
+    ak_archives_facts(c->root, facts);
+    *status = facts->present && code != APKG_CANCELLED && code != APKG_NOMEM ? APKG_OK : code;
+    return !code             ? changed ? R_UPDATED : R_UNCHANGED
+           : !facts->present ? R_NONE
+           : code == APKG_IO || code == APKG_NETWORK || code == APKG_NOT_FOUND ? R_OFFLINE
+                                                                             : R_REFUSED;
+}
 apkg_status apkg_client_source_refresh(const char *root, const char *name,
                                        int json, const apkg_observer *observer,
                                        char **report, apkg_error **e) {
@@ -684,15 +728,24 @@ apkg_status ak_sources_refresh(const char *root, const char *name, int json,
     }
     if (json)
         ak_buf_add(&b, "{\"sources\":[");
-    for (size_t i = 0; i < count && !code; i++) {
-        if (name ? strcmp(rows[i].name, name) != 0
+    int listed = 0;
+    for (size_t i = 0; i < count; i++)
+        listed |= name && !strcmp(rows[i].name, name);
+    /* The built-in source last, unless a listed one has its name. */
+    int archives = !listed && (name ? !strcasecmp(name, APKG_ARCHIVES_NAME) : ak_archives_enabled(c->root));
+    for (size_t i = 0; i < count + (size_t)archives && !code; i++) {
+        int own = i == count;
+        if (own)
+            ;
+        else if (name ? strcmp(rows[i].name, name) != 0
                  : ak_source_disabled(&local, rows[i].name))
             continue;
         ak_source_kept_info facts;
         apkg_status status;
         char detail[160];
-        refresh_result r =
-            refresh_one(c, &rows[i], observer, &facts, &status, detail);
+        const char *called = own ? APKG_ARCHIVES_NAME : rows[i].name;
+        refresh_result r = own ? refresh_archives(c, observer, &facts, &status, detail)
+                               : refresh_one(c, &rows[i], observer, &facts, &status, detail);
         if (status == APKG_CANCELLED || status == APKG_NOMEM)
             code = status;
         other += r != R_UNCHANGED;
@@ -707,10 +760,10 @@ apkg_status ak_sources_refresh(const char *root, const char *name, int json,
             ak_buf_add(&b,
                        ",\"fetched\":%s,\"name\":\"%s\",\"published\":%s,"
                        "\"result\":\"%s\",\"sequence\":%s}",
-                       v.fetched, rows[i].name, v.published, refresh_names[r],
+                       v.fetched, called, v.published, refresh_names[r],
                        v.sequence);
         } else {
-            ak_buf_add(&b, "%s\t%s\t", rows[i].name, refresh_names[r]);
+            ak_buf_add(&b, "%s\t%s\t", called, refresh_names[r]);
             kept_text(&b, &facts);
             ak_buf_add(&b, "\t");
             column(&b, detail, strlen(detail));

@@ -181,3 +181,117 @@ apkg_status apkg_client_fetch(const char *url, const char *output,
         *size = bytes;
     return APKG_OK;
 }
+
+/* ---- lists that are read again and again --------------------------------- */
+
+#define LIST_MAX (16u * 1024u * 1024u)
+int ak_replace_file(const char *path, const char *data, size_t n) {
+    char fresh[AK_PATH];
+    if (snprintf(fresh, sizeof fresh, "%s.new", path) >= (int)sizeof fresh)
+        return -1;
+    unlink(fresh);
+    if (ak_write(fresh, data, n, 0))
+        return -1;
+    if (rename(fresh, path)) {
+        unlink(path); /* a DOS rename does not replace */
+        if (rename(fresh, path))
+            return -1;
+    }
+    return 0;
+}
+static int same_bytes(const char *a, const char *b) {
+    unsigned char *x = NULL, *y = NULL;
+    size_t n = 0, m = 0;
+    int same = !ak_read(a, &x, &n, LIST_MAX) && !ak_read(b, &y, &m, LIST_MAX) && n == m && !memcmp(x, y, n);
+    free(x);
+    free(y);
+    return same;
+}
+/* The server's tag of the list kept at path, in PATH.etag with the SHA-256 of
+ * that list. It is sent only when the list still has this digest, so a list
+ * damaged here is downloaded again. */
+static int tag_digest(const char *path, char hex[65]) {
+    unsigned char *raw = NULL;
+    size_t n = 0;
+    apkg_digest d;
+    if (ak_read(path, &raw, &n, LIST_MAX))
+        return -1;
+    ak_hash(raw, n, &d);
+    free(raw);
+    ak_tohex(d.bytes, 32, hex);
+    return 0;
+}
+static void tag_read(const char *path, char tag[200]) {
+    char file[AK_PATH + 8], hex[65];
+    unsigned char *raw = NULL;
+    size_t n = 0, length;
+    tag[0] = 0;
+    snprintf(file, sizeof file, "%s.etag", path);
+    if (ak_read(file, &raw, &n, 300))
+        return;
+    length = n > 66 ? n - 66 : 0; /* digest, space, tag, line end */
+    if (length && length < 200 && raw[64] == ' ' && raw[n - 1] == '\n' && !tag_digest(path, hex) &&
+        !memcmp(raw, hex, 64)) {
+        size_t i = 0;
+        while (i < length && raw[65 + i] > 32 && raw[65 + i] < 127)
+            i++;
+        if (i == length) {
+            memcpy(tag, raw + 65, length);
+            tag[length] = 0;
+        }
+    }
+    free(raw);
+}
+static void tag_write(const char *path, const char *tag) {
+    char file[AK_PATH + 8], text[300], hex[65];
+    snprintf(file, sizeof file, "%s.etag", path);
+    unlink(file);
+    if (!*tag || strchr(tag, ' ') || tag_digest(path, hex))
+        return;
+    int n = snprintf(text, sizeof text, "%s %s\n", hex, tag);
+    if (n > 0 && (size_t)n < sizeof text)
+        ak_replace_file(file, text, (size_t)n);
+}
+/* The list at path renewed from url: downloaded only when the server has
+ * another one, and put in place only when good() takes it. */
+apkg_status ak_fetch_list(const char *url, const char *path, uint64_t maximum, int (*good)(const char *), int *changed,
+                          apkg_error **e) {
+    char fresh[AK_PATH + 8];
+    struct pkg_net_condition condition;
+    *changed = 0;
+    if (snprintf(fresh, sizeof fresh, "%s.new", path) >= AK_PATH)
+        return ak_fail(e, APKG_LIMIT, "the path is too long", path);
+    unlink(fresh);
+    tag_read(path, condition.known);
+    condition.now[0] = 0;
+    condition.same = 0;
+    pkg_net_condition = &condition;
+    apkg_status code = apkg_client_fetch(url, fresh, NULL, maximum, NULL, NULL, e);
+    pkg_net_condition = NULL;
+    if (code && condition.same && *condition.known) {
+        if (e) {
+            apkg_error_free(*e);
+            *e = NULL;
+        }
+        return APKG_OK;
+    }
+    if (code)
+        return code;
+    if (same_bytes(fresh, path))
+        unlink(fresh);
+    else if (!good(fresh)) {
+        unlink(fresh);
+        return ak_fail(e, APKG_INTEGRITY, "what was downloaded is no such list; the one kept before is still used", url);
+    } else {
+        *changed = 1;
+        if (rename(fresh, path)) {
+            unlink(path);
+            if (rename(fresh, path)) {
+                unlink(fresh);
+                return ak_fail(e, APKG_IO, "the downloaded list cannot be put in place", path);
+            }
+        }
+    }
+    tag_write(path, condition.now);
+    return APKG_OK;
+}

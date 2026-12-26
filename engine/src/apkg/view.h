@@ -52,6 +52,7 @@
 #define pkg_verify view_pkg_verify
 #include "../../components/arospkg/src/libpkg/pkg.h"
 #include "everyday.h"
+#include "archives.h"
 
 /* A plan of the engine that changes more than the one shown: 1 to go on. */
 typedef int (*view_more)(void *user, const char *text);
@@ -69,6 +70,18 @@ const char *view_state(const pkg_ctx *, const char *id);
 apkg_status view_refresh(pkg_ctx *, const char *root, int json, int *same, char **report, apkg_error **);
 void view_reload(pkg_ctx *);
 const char *view_target(const pkg_ctx *);
+/* AROS Archives, when it is on. search is pkg_query with its rows among the
+ * others, of kind VIEW_ARCHIVE. A name that a signed source offers, or that
+ * is installed, means that one; archives/NAME always means the archive. */
+#define VIEW_ARCHIVE "archive"
+pkg_status view_search(pkg_ctx *, const char *index_path, const char *term, pkg_entries *, int *hidden, pkg_err *);
+const ak_archive *view_archive(pkg_ctx *, const char *id);
+int view_archive_known(pkg_ctx *, const char *id);
+void view_archive_name(pkg_ctx *, const ak_archive *, char *out, size_t);
+/* Downloads it to a drawer ("" is the current one), or unpacks it there into
+ * a new drawer of its name. path: what is there now. */
+pkg_status view_archive_get(pkg_ctx *, const char *id, int unpack, const char *directory, char *path, size_t, char sha256[65],
+                            pkg_err *);
 /* An engine status as pkg_err, with what to do about it in the Shell. */
 pkg_status view_error(pkg_err *, apkg_status, apkg_error *, const char *subject, const char *root);
 /* Set before pkg_open for a command that asks only about what is installed.
