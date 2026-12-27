@@ -14,6 +14,7 @@ from support import *
 from test_operations import install, run_plan, payload
 
 lib.pkg_fs_test_replace.argtypes = [C.c_int, C.c_int]
+lib.pkg_fs_test_hold.argtypes = [C.c_int]
 lib.pkg_fs_write_atomic.argtypes = [C.c_char_p, C.c_void_p, C.c_size_t]
 lib.pkg_fs_write_atomic.restype = C.c_int
 lib.pkg_fs_read.argtypes = [C.c_char_p, C.POINTER(C.c_void_p), C.POINTER(C.c_size_t)]
@@ -46,7 +47,7 @@ def plan_install(c, data):
 
 class ReplaceWithoutReplaceObject(unittest.TestCase):
     def setUp(self): lib.pkg_fs_test_replace(1, 0)
-    def tearDown(self): lib.pkg_fs_test_replace(0, 0); lib.apkg_test_fault(0, 0)
+    def tearDown(self): lib.pkg_fs_test_hold(0); lib.pkg_fs_test_replace(0, 0); lib.apkg_test_fault(0, 0)
 
     def test_install_upgrade_remove_leave_no_aside(self):
         with tempfile.TemporaryDirectory() as d:
@@ -59,6 +60,28 @@ class ReplaceWithoutReplaceObject(unittest.TestCase):
             self.assertEqual(run_plan(c, out), (0, 1)); lib.apkg_plan_free(out); lib.apkg_snapshot_free(s)
             self.assertEqual(body(root)['installed'], []); self.assertEqual(asides(root / '.apkg'), [])
             lib.apkg_close(c)
+
+    def test_a_short_reader_of_the_state_does_not_leave_a_pending_change(self):
+        # A launcher or a second Shell reads the state at the moment it is
+        # replaced: the change waits for the reader and ends as usual.
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / 'root'; c = init(root); install(c, descriptor())
+            code, p = plan_upgrade(c, newer()); self.assertEqual(code, 0)
+            lib.pkg_fs_test_hold(-3)
+            self.assertEqual(run_plan(c, p), (0, 1)); lib.apkg_plan_free(p)
+            self.assertEqual(asides(root / '.apkg'), []); self.assertEqual((root / 'demo/hello').read_text(), 'new')
+            lib.apkg_close(c)
+
+    def test_a_reader_that_stays_leaves_a_change_that_recovers(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / 'root'; c = init(root); install(c, descriptor())
+            code, p = plan_upgrade(c, newer()); self.assertEqual(code, 0)
+            lib.pkg_fs_test_hold(1)
+            self.assertNotEqual(run_plan(c, p)[0], 0); lib.apkg_plan_free(p)
+            self.assertEqual(len(asides(root / '.apkg')), 1)
+            lib.pkg_fs_test_hold(0)
+            self.assertEqual(recover(c)[0], 0); self.assertEqual(asides(root / '.apkg'), [])
+            self.assertEqual((root / 'demo/hello').read_text(), 'new'); lib.apkg_close(c)
 
     def interrupted(self, plan, step):
         with tempfile.TemporaryDirectory() as d:

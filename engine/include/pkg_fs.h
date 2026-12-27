@@ -38,6 +38,9 @@ int  pkg_fs_read(const char *path, unsigned char **buf, size_t *len);
 /* Replace the regular file `to` with `from` on the same volume: atomic where
  * the system can, otherwise through the aside name (see above). */
 int  pkg_fs_replace(const char *from, const char *to);
+/* unlink() of a file that another program may be reading: waits up to ten
+ * seconds for it to finish. */
+int  pkg_fs_unlink_read(const char *path);
 int  pkg_fs_write_atomic(const char *path, const void *buf, size_t len);
 /* Writes a file straight under its name, parents made: for a directory only
  * Pkg reads (staging), where no temporary name and rename are needed. */

@@ -446,6 +446,11 @@ int pkg_fs_unlink(const char *path)
     return ok ? 0 : -1;
 }
 
+int pkg_fs_unlink_read(const char *path)
+{
+    return pkg_fs_unlink(path);
+}
+
 static int rmdir_one(const char *path)
 {
     wchar_t *w = wide(path);

@@ -75,11 +75,31 @@ void pkg_fs_test_hold(int held)
     test_hold = held;
 }
 #define ASIDE_STEP(n) do { if (test_crash == (n)) _exit(99); } while (0)
-#define ASIDE_HELD() (test_hold ? (errno = EBUSY, 1) : 0)
+/* 1: held for good; -N: released after N attempts. */
+#define ASIDE_HELD() (test_hold ? (test_hold += test_hold < 0, errno = EBUSY, 1) : 0)
 #else
 #define ASIDE_STEP(n) do { } while (0)
 #define ASIDE_HELD() 0
 #endif
+
+/* Another program may be reading the old contents just now: a launcher that
+ * asks apkg for its list, a second Shell. DOS does not delete an open file,
+ * and such a reader is done in a moment, so wait for it, up to ten seconds. */
+int pkg_fs_unlink_read(const char *path)
+{
+    int tries = 100;
+    for (;;) {
+        if (!ASIDE_HELD() && unlink(path) == 0)
+            return 0;
+        if (errno != EBUSY || --tries == 0)
+            return -1;
+#ifdef __AROS__
+        Delay(5);
+#else
+        usleep(1000);
+#endif
+    }
+}
 
 int pkg_fs_replace_one_step(void)
 {
@@ -144,7 +164,7 @@ static int replace_by_aside(const char *from, const char *to)
          * replacement left after finishing: it is stale. Without the file,
          * the aside holds the last complete contents and stays until the
          * new file is in place. */
-        if (have_aside && unlink(aside) != 0) { free(aside); return -1; }
+        if (have_aside && pkg_fs_unlink_read(aside) != 0) { free(aside); return -1; }
         if (plain_rename(to, aside) != 0) { free(aside); return -1; }
         ASIDE_STEP(1);
     }
@@ -158,7 +178,7 @@ static int replace_by_aside(const char *from, const char *to)
     }
     ASIDE_STEP(2);
     if ((have_to || have_aside) &&
-        (ASIDE_HELD() || (unlink(aside) != 0 && errno != ENOENT))) {
+        pkg_fs_unlink_read(aside) != 0 && errno != ENOENT) {
         free(aside);
         return -1;
     }

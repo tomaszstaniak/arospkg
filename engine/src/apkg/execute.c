@@ -752,7 +752,7 @@ static int aside_clear(const char *state) {
         return present;
     strcpy(meta, state);
     *strrchr(meta, '/') = 0;
-    return unlink(aside) || ak_sync_dir(meta) ? -1 : 0;
+    return pkg_fs_unlink_read(aside) || ak_sync_dir(meta) ? -1 : 0;
 }
 static void result_set(apkg_result *r, apkg_status code, apkg_outcome outcome) {
     r->view.status = code;
