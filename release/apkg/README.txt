@@ -133,7 +133,7 @@ version before that, install it as an application: apkg install apkg. The
 system's apkg and PkgManager then start whichever version is newer.
 If the system's own version is apkg 1.0, type instead
   apkg source-install SYS:Packages apkg --yes
-and use PkgManager and apkg from SYS:Packages/apkg. Once apkg 1.1 has
+and use PkgManager and apkg from SYS:Packages/apkg/apkg-@VERSION@. Once apkg 1.1 has
 changed something in SYS:Packages, apkg 1.0 can no longer read that drawer.
 
 If the self-update of arospkg 0.8 replaced a C:apkg that belongs to the

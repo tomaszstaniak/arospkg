@@ -48,7 +48,7 @@ PkgManager again. `apkg --system <command>` runs the system's own apkg.
 
 If the system's own version is apkg 1.0, type
 `apkg source-install SYS:Packages apkg --yes` instead, and use the PkgManager
-and `apkg` in `SYS:Packages/apkg`: apkg 1.0 does not start them itself. Once
+and `apkg` in `SYS:Packages/apkg/apkg-1.1.0`: apkg 1.0 does not start them itself. Once
 apkg 1.1 has changed something in `SYS:Packages`, apkg 1.0 can no longer read
 that drawer.
 

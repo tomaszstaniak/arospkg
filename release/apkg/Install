@@ -128,7 +128,7 @@ If "$mode" EQ "managed"
   Else
     Echo "To use a newer version now, run:" >>T:apkg-install.log
     Echo "  apkg source-install SYS:Packages apkg --yes" >>T:apkg-install.log
-    Echo "and start PkgManager from SYS:Packages/apkg." >>T:apkg-install.log
+    Echo "and start PkgManager from SYS:Packages/apkg/apkg-@VERSION@." >>T:apkg-install.log
   EndIf
 Else
   If "$mode" EQ "unmanaged"

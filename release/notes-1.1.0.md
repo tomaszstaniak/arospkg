@@ -38,7 +38,7 @@ To return to arospkg 0.8 after **Install**, run `Back-to-0.8` in `SYS:Tools/Pack
 - **Roll back** restores the previous version of one application, regardless of later changes to others.
 - Rows in PkgManager have a **Run** button, and the page of an application gives the reason when it cannot be installed.
 - `apkg prune` removes stored files that are no longer needed and keeps the previous version of each application.
-- On a system that includes apkg, `apkg install apkg` installs a newer version before the next system update. If the system has apkg 1.0, the command is `apkg source-install SYS:Packages apkg --yes`, and the new version is started from `SYS:Packages/apkg`.
+- On a system that includes apkg, `apkg install apkg` installs a newer version before the next system update. If the system has apkg 1.0, the command is `apkg source-install SYS:Packages apkg --yes`, and the new version is started from `SYS:Packages/apkg/apkg-1.1.0`.
 
 AROS Archives, Testing and Experimental releases, install locations and the queue, described above, are new here too.
 
