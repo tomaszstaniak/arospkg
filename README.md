@@ -224,7 +224,7 @@ start whichever version is newer. If the system has apkg 1.0, see
 - **A program is in use.** apkg does not update or remove a program while
   one of its files is open. Close the program and try again. If none is
   running, restart AROS first. A running program does not always keep a file
-  open, on ABIv11 in particular, so close it before you update or remove it.
+  open, so close it before you update or remove it.
 - **An update was interrupted**, for example by a crash or a power cut.
   In a Shell: `apkg recover SYS:Packages`. It completes or undoes the
   interrupted change.

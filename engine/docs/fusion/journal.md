@@ -181,8 +181,10 @@ subject and the text "in use; close the program that uses it and try again. If
 none is running, restart the system". A restart is needed when a library or
 driver still holds the object: on mainline x86_64 a program that opened OpenGL
 leaves files of its drawer in use after it exits. A running program that holds
-no file is not recognised: on ABIv11 Jumpstart, started from its icon, holds
-none, so its package can be removed while it runs. arospkg 0.8 behaves the same.
+no file is not recognised. Jumpstart, started from its icon, was removed while
+it ran on x86_64 ABIv1 and ABIv11; in other runs on ABIv1 the same step was
+refused because Jumpstart.info was held at that moment. arospkg 0.8.8
+removed it in the same way.
 
 The refusal concerns one operation. `upgrade --all` runs each package as an
 operation of its own and continues with the next one.

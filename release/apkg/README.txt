@@ -78,8 +78,8 @@ Using apkg in a Shell
   apkg remove eza        remove a program
   apkg --help            all commands
 
-If a program is in use, apkg does not update or remove it. Close it and try
-again.
+Close a program before you update or remove it. If one of its files is open,
+apkg refuses: close the program and try again.
 
 Each application is installed in its own drawer in SYS:Packages. To use
 another location, give the drawer when installing, or set a rule for a program
