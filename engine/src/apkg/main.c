@@ -6,7 +6,7 @@
 #include "selfupdate.h"
 #include "present.h"
 /* What an update reads to tell this file's version without running it. */
-static const char version_tag[] __attribute__((used)) = "$VER: apkg " APKG_RELEASE " (22.12.2026)";
+static const char version_tag[] __attribute__((used)) = "$VER: apkg " APKG_RELEASE " (27.12.2026)";
 #endif
 #include "apkg_client.h"
 #include "classic.h"
