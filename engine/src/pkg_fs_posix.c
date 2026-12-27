@@ -1569,7 +1569,9 @@ static void nettr(const char *fmt, ...)
 #include <proto/bsdsocket.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
-#include <netinet/tcp.h>
+#ifdef __aarch64__
+#include <netinet/tcp.h>            /* TCP_NODELAY; the ABIv11 header does not stand alone */
+#endif
 #include <netdb.h>
 #include <sys/ioctl.h>
 #include <pthread.h>
