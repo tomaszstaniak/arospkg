@@ -5,10 +5,10 @@ name: Catalogue regression between two tool commits
 #   1. ci_check_index.py over every manifest (--review-all), each writing the
 #      0.8 catalogue files into a directory of its own; the two are compared
 #      file by file.
-#   2. mkchannel.py (the 0.9 channels) with the same throwaway keys and
+#   2. mkchannel.py (the signed channels) with the same throwaway keys and
 #      publication day; the entries of every target are compared (name,
 #      version, revision, descriptor digest, leave_out), with the number of
-#      variants per target.
+#      variants per target. That list is `current`, the one apkg 1.0 reads.
 # Nothing is pushed or published; the keys are made and thrown away here.
 
 on:
@@ -16,16 +16,13 @@ on:
     inputs:
       old:
         description: The tools commit arospkg-index pins today
-        default: 3ea4da3b184c4218ecd8a2f3ea0d45ba20302c50
+        default: 82e9ed584423e442528f05b928d0f5faeecb1c1a
       new:
         description: The candidate tools commit
         required: true
       index_ref:
         description: arospkg-index branch or commit
         default: main
-      engine:
-        description: apkg-fusion commit for the channels
-        default: d0e7329f79917f4f9f13e42e1fb65608ceea7be3
 
 permissions:
   contents: read
@@ -53,11 +50,9 @@ jobs:
         with:
           python-version: "3.12"
       - run: sudo apt-get install -y lhasa zlib1g-dev && pip install pillow==13.0.0
-      - name: Engine
-        run: |
-          git init -q engine && cd engine
-          git fetch -q --depth 1 https://github.com/pomaros/apkg-fusion "${{ inputs.engine }}" && git checkout -q FETCH_HEAD
-          make -s build/apkg
+      # Each with its own engine, as the publication builds it.
+      - name: Engines
+        run: for t in old new; do make -s -C "$t/engine" build/apkg; done
       - name: 0.8 catalogue, old and new tools
         run: |
           for t in old new; do
@@ -68,11 +63,11 @@ jobs:
           done
           { echo '### 0.8 catalogue files'; echo '```'; diff -r out-old out-new && echo "identical: $(ls out-new | tr '\n' ' ')"; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY" || true
           { diff -r review-old review-new > review.diff && echo "- review records identical" || echo "- review records differ ($(wc -l < review.diff) lines)"; } | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: 0.9 channels, old and new tools
+      - name: signed channels, old and new tools
         run: |
-          bash new/tools/make-channel-keys.sh engine keys > /dev/null
+          bash new/tools/make-channel-keys.sh new/engine keys > /dev/null
           for t in old new; do
-            python3 "$t/tools/mkchannel.py" --index index --engine-source engine --keys keys --out "chan-$t" \
+            python3 "$t/tools/mkchannel.py" --index index --engine-source "$t/engine" --keys keys --out "chan-$t" \
               --cache "$RUNNER_TEMP/archives" --published-on 2026-12-18 --report "report-$t.json" > "chan-$t.log" 2>&1
             echo "$t: exit $?" | tee -a "$GITHUB_STEP_SUMMARY"; tail -n 5 "chan-$t.log"
           done
@@ -92,7 +87,7 @@ jobs:
                   out[cur.parent.name] = rows
               return out
           o, n = entries("chan-old"), entries("chan-new")
-          print("### 0.9 channels")
+          print("### signed channels")
           for t in sorted(set(o) | set(n)):
               a, b = o.get(t, set()), n.get(t, set())
               print(f"- {t}: {len(a)} entries old, {len(b)} new; {'identical' if a == b else 'DIFFERENT'}")
