@@ -171,7 +171,7 @@ class KeptIndexes(unittest.TestCase):
             self.assertNotIn('client', by_name(cli('source-search', s.root, 'client')))
             refused = cli('source-install', s.root, 'client')
             self.assertNotEqual(refused.returncode, 0)
-            self.assertIn('no saved index', refused.stderr)
+            self.assertIn('no saved catalogue', refused.stderr)
 
     def test_older_or_forked_snapshots_never_replace_the_kept_one(self):
         with tempfile.TemporaryDirectory() as d:

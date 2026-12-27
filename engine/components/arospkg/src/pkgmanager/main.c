@@ -1120,7 +1120,7 @@ static void catalogue_read(void)
     }
     if (arch_src.enabled) {
         size_t k = strlen(cat_line);
-        if (!arch_src.has_index) snprintf(cat_line + k, sizeof cat_line - k, " The AROS Archives index has not been downloaded. "
+        if (!arch_src.has_index) snprintf(cat_line + k, sizeof cat_line - k, " The AROS Archives catalogue has not been downloaded. "
                                                                              "Choose Refresh.");
     }
     if (ic != APKG_OK && ic != APKG_NOT_FOUND && !strcmp(apps_state, "ready")) {
@@ -2717,7 +2717,7 @@ AROS_UFH3S(void, src_display_func,
     (void)hook;
     if (!s) {
         array[0] = (char *)"\33bOn"; array[1] = (char *)"\33bName";
-        array[2] = (char *)"\33bIndex"; array[3] = (char *)"\33bAddress";
+        array[2] = (char *)"\33bCatalogue"; array[3] = (char *)"\33bAddress";
     } else {
         static char mark[24], fresh[96];
         if (s->enabled && src_on) snprintf(mark, sizeof mark, "\33O[%08lx]", (unsigned long)(IPTR)src_on);
@@ -2750,7 +2750,7 @@ static void src_show(void)
     if (s == &arch_src) {
         snprintf(text, sizeof text, "\33b%s\33n (%s)\n"
                                     "address %s\n"
-                                    "index: %s\n"
+                                    "catalogue: %s\n"
                                     "Archives are not signed. Each installation is confirmed separately.", s->name, s->enabled ? "enabled" : "disabled",
                  s->endpoint, s->has_index ? "kept" : "none");
         lk_show1(LK_PREFS, text);
@@ -4664,7 +4664,7 @@ static int real_main(int argc, char **argv)
                             Child, (btn_src_remove  = help_button("Remove...", "Remove the selected source. Installed "
                                                                                "applications are kept.")),
                             Child, (btn_src_toggle  = help_button("Enable/Disable", "Enable or disable the selected source.")),
-                            Child, (btn_src_refresh = help_button("Refresh", "Download the selected source's index now.")),
+                            Child, (btn_src_refresh = help_button("Refresh", "Download the selected source's catalogue now.")),
                         End),
                     End),
                     Child, (VGroup,
@@ -4812,7 +4812,7 @@ static int real_main(int argc, char **argv)
     NOTIFY_PRESS(btn_upall, ID_UPGRADEALL);
     NOTIFY_PRESS(btn_update, ID_UPDATE);
     SetAttrs(btn_upall,  MUIA_HorizWeight, 0, MUIA_ShortHelp, (IPTR)"Update all installed applications.", TAG_DONE);
-    SetAttrs(btn_update, MUIA_HorizWeight, 0, MUIA_ShortHelp, (IPTR)"Download the current indexes of all enabled sources.", TAG_DONE);
+    SetAttrs(btn_update, MUIA_HorizWeight, 0, MUIA_ShortHelp, (IPTR)"Download the current catalogues of all enabled sources.", TAG_DONE);
     NOTIFY_PRESS(btn_back, ID_BACK);
     NOTIFY_PRESS(btn_cancel, ID_CANCEL);
     NOTIFY_PRESS(btn_proceed, ID_PROCEED);

@@ -672,7 +672,7 @@ static apkg_status install_named(apkg_ctx *c, const apkg_snapshot *s,
     }
     if (!code && best && kept_only && kept_only[best_k])
         code = ak_fail(e, APKG_NETWORK,
-                       "the source offering this build cannot be reached; only its saved index is available",
+                       "the source offering this build cannot be reached; only its saved catalogue is available",
                        rows[best_k].name);
     if (!code && best) {
         c->applies = 1;
@@ -792,7 +792,7 @@ apkg_status ak_client_source_install(const char *root, const char *name,
             apkg_channel_free(kept);
             if (e && unreachable(code))
                 ak_fail(e, code,
-                        "a listed source cannot be read and has no saved index; refresh it or disable it",
+                        "a listed source cannot be read and has no saved catalogue; refresh it or disable it",
                         rows[k].name);
             else if (e && detail) {
                 *e = detail;
@@ -809,7 +809,7 @@ apkg_status ak_client_source_install(const char *root, const char *name,
             /* All indexes are held at once: bounded by working memory. */
             if (bytes > c->memory_max / 2)
                 code = ak_fail(e, APKG_LIMIT,
-                               "the indexes of the enabled sources do not fit in the working memory; disable some sources, or give more with --memory",
+                               "the catalogues of the enabled sources do not fit in the working memory; disable some sources, or give more with --memory",
                                rows[k].name);
         }
     }

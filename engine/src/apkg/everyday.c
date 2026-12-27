@@ -841,11 +841,11 @@ apkg_status ak_day_legacy_refresh(const char *root, const char *url, apkg_error 
     if (!code) {
         if (loose_read(fresh, &x)) {
             unlink(fresh);
-            code = ak_fail(e, APKG_INTEGRITY, "the downloaded index is not a valid index. The one you had is untouched", url);
+            code = ak_fail(e, APKG_INTEGRITY, "the downloaded catalogue is not valid. The previous one was kept", url);
         } else {
             loose_free(&x);
             if (rename(fresh, path) && (unlink(path), rename(fresh, path)))
-                code = ak_fail(e, APKG_IO, "cannot install the downloaded index", path);
+                code = ak_fail(e, APKG_IO, "cannot save the downloaded catalogue", path);
         }
     }
     if (!code && !ak_day_read(root, AK_DAY_INDEX, &now, NULL)) {

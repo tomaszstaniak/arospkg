@@ -560,14 +560,14 @@ pm_restart pm_explain(int status, const char *message, const char *subject, cons
         } else t = "Blocked by this system's package policy.";
         break;
     case APKG_NETWORK:
-        t = has(m, "saved index") ? "The source is not available. Try again later, or choose Refresh."
+        t = has(m, "saved catalogue") ? "The source is not available. Try again later, or choose Refresh."
                                   : "Check the network connection and the source address, then choose Refresh.";
         break;
     case APKG_NOT_FOUND:
         t = has(m, "location is not available") ? "Make its volume available, or choose another location."
           : has(m, "lists no sources") ? "Add a software source in Settings > Preferences."
           : has(m, "disabled") ? "Enable a software source in Settings > Preferences."
-          : has(m, "no saved index") ? "Refresh that source in Settings > Preferences, or disable it."
+          : has(m, "no saved catalogue") ? "Refresh that source in Settings > Preferences, or disable it."
           : "It may have been removed or renamed. Choose Refresh.";
         break;
     case APKG_CONFLICT:

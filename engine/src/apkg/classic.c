@@ -237,9 +237,9 @@ static pkg_status show_package(pkg_ctx *c, const char *index, const char *id, pk
     rev_label(a, sizeof a, d.e.version, d.e.revision);
     printf("%s%s %s%s\n", pr_bold(), d.e.id, a, pr_off());
     if (d.e.summary[0]) printf("  %s\n", d.e.summary);
-    if (*archive_now(c, id, now, sizeof now)) printf("  index:        %s\n", now);
-    else if (d.index_missing) printf("  index:        not downloaded yet; run apkg update\n");
-    else if (!d.in_index) printf("  index:        no longer lists it\n");
+    if (*archive_now(c, id, now, sizeof now)) printf("  catalogue:    %s\n", now);
+    else if (d.index_missing) printf("  catalogue:    not downloaded yet; run apkg update\n");
+    else if (!d.in_index) printf("  catalogue:    no longer lists it\n");
     if (d.ambiguous) printf("  ambiguous:    %d builds match this system, so it cannot be installed\n", d.ambiguous);
     if (d.e.category[0]) printf("  category:     %s\n", d.e.category);
     if (d.e.maturity[0]) printf("  release:      %s\n", maturity_name(d.e.maturity));
