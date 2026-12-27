@@ -50,13 +50,16 @@ typedef long LONG;
 #define ERROR_NOT_IMPLEMENTED 236
 #define ERROR_DISK_FULL 221
 #define ASIDE_STEP(n) do { } while (0)
-#define ASIDE_HELD() 0
+static int held, delays;
+/* Another program reads the aside file for the next `held` attempts. */
+#define ASIDE_HELD() (held > 0 && (held--, errno = EBUSY, 1))
 struct Library { unsigned lib_Version, lib_Revision; } library = {50, 84};
 static struct Library *DOSBase = &library;
 #define __aros_getbase_DOSBase() (DOSBase)
 static LONG ioerr, answer;
 static int packets, renames;
 static LONG IoErr(void) { return ioerr; }
+static void Delay(LONG ticks) { assert(ticks > 0); delays++; }
 static int Rename(CONST_STRPTR from, CONST_STRPTR to) {
     renames++;
     if (rename(from, to) == 0) return 1;
@@ -145,7 +148,11 @@ int main(void) {
     dos(50, 83); aside();
     dos(49, 99); aside();
     DOSBase = NULL; aside();
-    puts("libpkg AROS replacement: PASS replace_object=5 refusals_kept_old=2 aside_fallbacks=5 old_DOS_vector_calls=0");
+    assert(delays == 0);
+
+    dos(50, 83); held = 3; aside();
+    assert(held == 0 && delays == 3);
+    puts("libpkg AROS replacement: PASS replace_object=5 refusals_kept_old=2 aside_fallbacks=5 old_DOS_vector_calls=0 waits_for_reader=3");
     return 0;
 }
 '''
@@ -160,7 +167,8 @@ int main(void) {
 '''
 
 actual = '\n'.join(function(name) for name in (
-    'static int plain_rename(', 'static int replace_by_aside(',
+    'int pkg_fs_unlink_read(', 'static int plain_rename(',
+    'static int replace_by_aside(',
     'static int replace_file(', 'static int open_tmp_beside(',
     'static int write_atomic_mode('))
 if 'malloc' not in actual or 'ReplaceObject(' not in actual:
