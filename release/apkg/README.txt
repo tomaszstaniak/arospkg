@@ -78,6 +78,9 @@ Using apkg in a Shell
   apkg remove eza        remove a program
   apkg --help            all commands
 
+If a program is in use, apkg does not update or remove it. Close it and try
+again.
+
 Each application is installed in its own drawer in SYS:Packages. To use
 another location, give the drawer when installing, or set a rule for a program
 or a category:
@@ -102,7 +105,8 @@ PkgManager with Settings > Preferences..., or in a Shell:
 
 Its archives are not signed, so apkg cannot verify their authors and asks
 before installing one. Archives with their own installer or with files for
-system drawers can only be downloaded or extracted. Updates are listed with
+system drawers are not installed; use "apkg extract" and follow their
+instructions. Updates are listed with
 all others; "apkg upgrade --all" asks about each unsigned one separately.
 
 
@@ -127,6 +131,10 @@ On a system managed by apkg, C:apkg is part of the system and is updated with
 it (from a newer boot ISO, or from the system's update source). To use a newer
 version before that, install it as an application: apkg install apkg. The
 system's apkg and PkgManager then start whichever version is newer.
+If the system's own version is apkg 1.0, type instead
+  apkg source-install SYS:Packages apkg --yes
+and use PkgManager and apkg from SYS:Packages/apkg. Once apkg 1.1 has
+changed something in SYS:Packages, apkg 1.0 can no longer read that drawer.
 
 If the self-update of arospkg 0.8 replaced a C:apkg that belongs to the
 system, PkgManager offers to restore it. In a Shell:
@@ -139,15 +147,27 @@ Coming from arospkg 0.8
 Install asks whether to import the applications that arospkg 0.8 installed in
 SYS:Packages:
 
-- They stay in their drawers with their settings and icons, and nothing is
-  downloaded.
+- They stay in their drawers with their settings and icons, and none is
+  downloaded again.
 - The previous versions saved by arospkg 0.8 remain available for rollback.
-- PkgManager, and any Shell command that changes something, also offer the
-  import. Until you accept it, arospkg 0.8 keeps managing them.
+- If you answer no, Install stops and arospkg 0.8 stays installed. To import
+  them later, run Install again.
+
+If apkg 1.1 was installed by the self-update of arospkg 0.8 instead,
+PkgManager and the first Shell command that changes something ask. You can
+also type: apkg import
+
+Until the import, arospkg 0.8 keeps managing the applications. You can list
+and search them, but not change them.
+
+In a script, add "apkg import" before the first command that changes
+something. Without it, such a command ends with return code 5, also with
+--yes. "apkg import" can be repeated; when there is nothing to import, it
+returns 0.
 
 This also works when SYS: is a FAT32 volume, as on the Raspberry Pi. If the
-import is interrupted, for example by a power cut, run Install again to finish
-it.
+import is interrupted, for example by a power cut, run Install again, or type
+apkg import, to finish it.
 
 To go back, double-click SYS:Tools/PackageManager/Back-to-0.8. arospkg 0.8
 gets its records and its C:apkg back. Programs installed, updated or removed
@@ -167,8 +187,9 @@ Known limitations
 - Applications only: this archive does not allow AROS Packages to change
   system files. AROS itself is updated from a newer boot ISO, or from a
   system update source that a distribution or AROS Snapshots sets up.
-- Network access is needed for the catalogue and for downloads. Programs
-  are downloaded from their authors' servers.
+- Installing and upgrading need a network connection, even if apkg still has
+  the archive from an earlier download. Programs are downloaded from their
+  authors' servers. Rollback and removal work without a network.
 - AROS Packages offers each program in one version at a time.
 
 

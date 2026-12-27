@@ -1,10 +1,8 @@
 # Add apkg to an AROS you build yourself
 
-For people who build AROS their own way and want to keep doing so. You do
-not need our snapshots or the Distribution Kit for the first step, and you
-can stop there.
-
-There are three steps, each optional after the one before it:
+For people who build AROS themselves. There are three steps. You can stop
+after any of them, and the first needs neither AROS Snapshots nor the AROS
+Distribution Kit:
 
 1. [apkg and PkgManager on your system](#1-apkg-and-pkgmanager-on-your-system),
    with applications from AROS Packages.
@@ -16,26 +14,29 @@ There are three steps, each optional after the one before it:
 
 **You need** AROS x86_64 ABIv1 (mainline) from 2026-11-24 or later,
 installed on a disk, and a network connection. Your own build of a
-mainline commit counts; it does not have to be one of our snapshots.
+mainline commit from then on is suitable. For AROS x86_64 ABIv11 and AROS
+Raspberry Pi AArch64 ABIv1, this step is the same with
+[the archive for that system](../README.md#downloads); steps 2 and 3 are for
+AROS x86_64 ABIv1 only.
 
 **Download**
-[apkg-1.0.0-r4-aros-x86_64-abiv1-pc.run](https://github.com/tomaszstaniak/arospkg/releases/download/v1.0.0-r4/apkg-1.0.0-r4-aros-x86_64-abiv1-pc.run)
+[apkg-1.1.0-r1-aros-x86_64-abiv1-pc.run](https://github.com/tomaszstaniak/arospkg/releases/download/v1.1.0-r1/apkg-1.1.0-r1-aros-x86_64-abiv1-pc.run)
 and its icon
-[.run.info](https://github.com/tomaszstaniak/arospkg/releases/download/v1.0.0-r4/apkg-1.0.0-r4-aros-x86_64-abiv1-pc.run.info)
+[.run.info](https://github.com/tomaszstaniak/arospkg/releases/download/v1.1.0-r1/apkg-1.1.0-r1-aros-x86_64-abiv1-pc.run.info)
 into any drawer on AROS.
 
 **Do**
 
-1. Double-click the `.run` icon. It unpacks the drawer `apkg-1.0.0`
+1. Double-click the `.run` icon. It unpacks the drawer `apkg-1.1.0`
    next to itself and offers to run Install.
-2. Answer yes, or double-click **Install** in `apkg-1.0.0`.
+2. Answer yes, or double-click **Install** in `apkg-1.1.0`.
 
 From a Shell instead (if it says the file is not executable, type
-`Protect apkg-1.0.0-r4-aros-x86_64-abiv1-pc.run +e` first):
+`Protect apkg-1.1.0-r1-aros-x86_64-abiv1-pc.run +e` first):
 
 ```text
-apkg-1.0.0-r4-aros-x86_64-abiv1-pc.run
-CD apkg-1.0.0
+apkg-1.1.0-r1-aros-x86_64-abiv1-pc.run
+CD apkg-1.1.0
 Execute Install
 ```
 
@@ -46,7 +47,7 @@ apkg --version
 apkg source-list SYS:Packages
 ```
 
-The first says `apkg 1.0.0`, the second lists AROS Packages at
+The first line of the first command's output is `apkg 1.1.0`. The second lists AROS Packages at
 `https://apkg.cc/packages/x86_64-aros-v1-native`. Start PkgManager from
 `SYS:Tools/PackageManager` and install a program.
 
@@ -55,7 +56,7 @@ and `SYS:Packages` for applications (apkg keeps its records beside it, in
 `SYS:Packages.apkg-*`). Your system files are not registered with apkg;
 you keep updating AROS your way, and the Install of a newer apkg archive
 updates apkg and PkgManager. The [front page](../README.md#install) lists
-the cases where Install changes nothing.
+the systems that Install treats differently.
 
 ### Your own repository next to AROS Packages
 
@@ -75,8 +76,8 @@ apkg source-add SYS:Packages https://example.org/myrepo --yes
 
 In PkgManager, **Settings > Preferences > Add...** takes the same address
 and shows the repository's name, publisher and platform before
-**Add Source**. Adding a source never grants trust: a repository whose key
-`SYS:Packages` does not trust is refused and nothing changes.
+**Add Source**. Adding a source does not make its publisher trusted: a
+repository whose key `SYS:Packages` does not trust is refused.
 
 ## 2. Your ISO with apkg already set up
 
@@ -129,5 +130,4 @@ separately."
 | System updates from your channel (step 3) | no | recommended; by hand also works |
 
 Our snapshots are the easiest base to start from: tested builds of one
-mainline commit, each with its SDK and sources. They are a choice, not a
-requirement.
+mainline commit, each with its SDK and sources.

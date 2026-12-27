@@ -3,9 +3,8 @@
 
 # Installer and pkg: the interface between them
 
-**Status: proposal. Nothing on this page is built yet**, on either side. It
-is written to be agreed with the maintainers of the AROS `Installer` before
-anyone codes it.
+**Status: proposal. The interface on this page is not built**, on either side.
+It has not been agreed with the maintainers of the AROS `Installer`.
 
 The AmigaOS `Installer` runs the scripts that thousands of existing programs
 ship with. pkg fetches, verifies, resolves, records and removes software.
@@ -20,27 +19,32 @@ and undo those changes later.
   - [1. A driven session](#1-a-driven-session)
   - [2. A manifest that can be undone](#2-a-manifest-that-can-be-undone)
   - [3. Return codes that say how it ended](#3-return-codes-that-say-how-it-ended)
-  - [4. A plan in pretend mode](#4-a-plan-in-pretend-mode)
+  - [4. A plan in a dry run](#4-a-plan-in-a-dry-run)
 - [What pkg does with it](#what-pkg-does-with-it)
 - [What stays out of reach](#what-stays-out-of-reach)
 - [Questions for the Installer side](#questions-for-the-installer-side)
 
 ## What Installer offers today
 
-Installer 44.10, the AROS branch that implements the V44 language, gives pkg
-three things to build on:
+The Installer in AROS implements the V44 language (version 44.10). pkg can build
+on two things:
 
-- `MANIFEST/K <file>`: one line per item the script created: a file (`F`),
-  a directory (`D`), an assign (`A`), a `S:User-Startup` section (`S`) or an
-  icon (`T`). File, directory and icon paths are canonical.
-- `PRETEND/S`: a dry run with no question about it.
+- `DRYRUN/S`: a dry run with no question about it.
 - User levels. At novice level the script's defaults are taken without
   asking.
 
-Three things are missing. The manifest lists what was created, but not what
-existed before, so an install cannot be undone. Every page still waits for
-a click. The return code does not tell a finished install from an abandoned
-one.
+Installer does not record what a script changes. An option for that,
+`MANIFEST/K <file>`, was proposed in
+[AROS pull request 1293](https://github.com/aros-development-team/AROS/pull/1293)
+together with `PRETEND/S`. The pull request was closed without being merged.
+Its dry run came into AROS later as `DRYRUN/S`; `MANIFEST` was withdrawn. In
+that proposal the manifest had one line per item the script created: a file
+(`F`), a directory (`D`), an assign (`A`), a `S:User-Startup` section (`S`) or
+an icon (`T`), with canonical paths. The design below extends that format, so
+`MANIFEST` itself also has to be added to Installer.
+
+Two more things are missing. Every page waits for a click, and the return code
+does not tell a finished install from an abandoned one.
 
 ## What pkg needs from Installer
 
@@ -87,8 +91,9 @@ script chose.
 
 ### 2. A manifest that can be undone
 
-The manifest grows a first line, `manifest: 2`, and records the state
-before each change. A new argument, `BACKUP/K <dir>`, names a directory the
+`MANIFEST/K <file>` writes the manifest. Its first line is `manifest: 2`, and
+it records the state before each change, which the format of the withdrawn
+proposal did not; without it an install cannot be undone. A second argument, `BACKUP/K <dir>`, names a directory the
 caller owns. Before Installer replaces, deletes or renames a file, or
 changes its protection bits or icon, it copies the old file there.
 
@@ -139,9 +144,9 @@ backup copy is what matters.
 These follow the AmigaDOS levels, `WARN`, `ERROR` and `FAIL`. A pkg script
 can therefore use `If WARN` and `$RC` on them as it does on pkg's own codes.
 
-### 4. A plan in pretend mode
+### 4. A plan in a dry run
 
-With `PRETEND` and `MANIFEST`, Installer writes the lines the real run would
+With `DRYRUN` and `MANIFEST`, Installer writes the lines the real run would
 write, under a first line `plan: 2` instead of `manifest: 2`. pkg shows that
 plan before anything changes: the files a package would replace, and the
 commands it would run.
@@ -153,7 +158,7 @@ script, signed like any other package. pkg handles it in six steps:
 
 1. It verifies the package, resolves its dependencies, and unpacks the
    payload into a staging directory.
-2. Under `DRYRUN`, it runs the script with `DRIVER PRETEND MANIFEST` and
+2. For pkg's own `DRYRUN`, it runs the script with `DRIVER DRYRUN MANIFEST` and
    reports the plan, including every `R`, `X` and `E` line.
 3. It runs the script for real with `DRIVER MANIFEST BACKUP`. The script's
    questions are answered from the package's configuration, then by the

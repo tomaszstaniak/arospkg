@@ -63,11 +63,14 @@ renames.
 applications of a 0.8 root the engine's where they are. No program, setting or
 icon moves and nothing is downloaded; 0.8's own records are kept in
 `ROOT/.apkg-legacy`. Reading (`list`, `show`, `verify`, `--help`, a preview)
-imports nothing. A command that changes something asks first in a window or Shell
-someone uses, and a script's command imports. "No" is remembered for the Shell,
-ARexx and PkgManager alike (`apkg import --later`), and arospkg 0.8 goes on
-managing the drawer. An import that was agreed to and cut off is finished by the
-next command.
+imports nothing. A command that changes something asks first in a Shell where input
+and output are both interactive, and in PkgManager. In a script, with redirected
+input or output or with `--json` it refuses with exit code 5 until `apkg import`
+has been run; `--yes` does not agree to the import. `apkg import` is the consent
+itself and can be repeated. "No" is remembered for the Shell, ARexx and
+PkgManager alike (`apkg import --later`), and arospkg 0.8 goes on managing the
+drawer. An import that was agreed to and cut off is finished by the next command
+that changes something.
 
 `apkg migrate back ROOT` gives the records back to arospkg 0.8. It does not undo
 what was done to the applications since, so it first lists what was installed,

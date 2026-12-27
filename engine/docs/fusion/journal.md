@@ -77,7 +77,9 @@ ready-before-publication, 1205 active publication before parent flush, 2 ready, 
 5 state published, 6 recovery start, 7 recovery completion before cleanup.
 [System package placement](system-packages.md#recovery) adds 201–209 after the
 decision and, for [objects in use](system-packages.md#objects-in-use), 1304–1307,
-210 to 213. The [in-use check](#a-live-tree-in-use) adds 1301, 1302 and 1303.
+210 to 213. The [in-use check](#a-live-tree-in-use) adds 1301, 1302 and 1303, and
+the [exchange of a held drawer's contents](#a-held-package-drawer) adds 110 to
+115.
 The test build supports injected I/O failure or process termination at these
 points. Production builds have no environment-driven fault injection. Tests
 must cover recovery interrupted again, changed live files, offline recovery,
@@ -135,8 +137,8 @@ only, for `rollback-package`; its files are objects of the store. `apkg prune
 --all` removes these return points too. Removal first renames the journal to a
 draft name (`prepare.<id>`), which rollback does not read, and then deletes it;
 the next prune finishes a removal that was cut short. A journal whose old tree
-something still holds stays until it is free: a program started from a package
-keeps its drawer through the upgrade that moved it into the journal. A journal
+something still holds stays until it is free: a file or drawer of the old
+version can be opened after the change moved it into the journal. A journal
 that cannot be removed does not keep the others, and no failure here fails the
 transaction. Asked for a journal that was removed, rollback answers
 `APKG_STALE`, as it does for one that is present and out of date.
@@ -158,23 +160,30 @@ proof of its contents.
 
 ## A live tree in use
 
-A change renames the live tree of a package into the journal. On AROS a lock
-follows its object through a rename: an assign, a Shell's current directory,
-the `PROGDIR:` of a running program or an open file that names the tree goes
-on naming the old one inside the history archive, and a program that keeps a
-data file open would go on writing there. The executor therefore refuses while
-the tree is held.
+A change moves the live tree of a package into the journal. On AROS a lock
+follows its object through a rename, so anything that names the old tree goes
+on naming it inside the history archive, and a program that keeps a data file
+open would go on writing there. Two cases are treated differently:
+
+- **A file or a drawer inside the package drawer is held.** The change is
+  refused.
+- **Only the package drawer itself is held**, by a Shell's current directory,
+  an assign or the `PROGDIR:` of a running program. Upgrade, rollback, repair
+  and a replacement [exchange its contents](#a-held-package-drawer) and keep
+  the drawer. Remove renames the drawer into the journal; the holder then names
+  an object that no longer has a name in the root.
 
 The test is an exclusive lock, released at once. DOS grants it only when
-nobody else holds a lock on the object. It is tried on the package drawer, on
-every drawer below it and on every file; links are not followed. Nothing is
-changed by it. The refusal is `APKG_BUSY`; its error names the held drawer,
-sub-drawer or file as the subject and says to close what uses it and repeat
-the operation. It adds that when no program using it is running, a library or
-driver may still hold it, and that restarting the system releases it: on
-mainline x86_64 a program that opened OpenGL leaves files of its drawer in use
-after it exits. That is a defect of the system, and archiving a tree something
-still holds would hide it, so the engine refuses there too.
+nobody else holds a lock on the object. It is tried on every file and drawer
+of the package, and on the package drawer; links are not followed. Nothing is
+changed by it. The refusal is `APKG_BUSY`, with the held file or drawer as the
+subject and the text "in use; close the program that uses it and try again. If
+none is running, restart the system". A restart is needed when a library or
+driver still holds the object: on mainline x86_64 a program that opened OpenGL
+leaves files of its drawer in use after it exits.
+
+The refusal concerns one operation. `upgrade --all` runs each package as an
+operation of its own and continues with the next one.
 
 A system package has no tree to rename; its files are asked for one by one,
 see [objects in use](system-packages.md#objects-in-use).
@@ -186,7 +195,7 @@ that was absent before is not, since nothing live is moved.
 | Check | When | A refusal |
 |---|---|---|
 | First | After the stale-plan checks, before the private draft exists | UNCHANGED: no draft, no journal, no archive, nothing to recover |
-| Second | After `ready`, for each participant right before its tree is renamed | Goes through the journal: trees already moved are put back, the result is RESTORED and the attempt is archived like any restored one |
+| Second | After `ready`, for each participant right before its tree is changed. It also decides between the rename and the exchange | Goes through the journal: trees already moved are put back, the result is RESTORED and the attempt is archived like any restored one |
 
 A mutation that finds another operation holding the root (the lock of
 execution, recovery and pruning) refuses with `APKG_BUSY` and the root as the
@@ -194,10 +203,40 @@ subject; so do the work drawer of `system-stage` and `system-boot` and a
 mirror directory held by another call.
 
 The drawer the running client was started from is held by that process for as
-long as it runs. Updating the package that carries the client is an ordinary
-change, so that one lock does not count: when the exclusive lock fails on the
-client's own program drawer, the walk continues below it. Another holder of
-that same drawer is then not seen.
+long as it runs. It is an ordinary case of a held package drawer.
+
+### A held package drawer
+
+If the package drawer is not held, the whole tree is renamed: the live one to
+`old-N`, the staged one from `new-N` to the live name. N is the number of the
+participant. If the drawer is held and the participant has a tree before and
+after the change, its entries are exchanged instead, each with one rename:
+
+| Step | On disk | Fault point |
+|---|---|---|
+| 1 | Marker `swap-N` is written and flushed | 110, after the marker |
+| 2 | Drawer `old-N` is created. Every top-level entry of the live drawer is moved into it, and it gets the attributes of the old drawer | 111, after each move |
+| 3 | Marker `swap-out-N` is written and flushed | 112, after the marker |
+| 4 | Every entry of `new-N` is moved into the live drawer, which gets the attributes of the new version | 113, after each move |
+
+At any point each entry is in exactly one place, and the markers say which way
+the remaining ones go. Before the decision, recovery goes back:
+
+1. If `swap-out-N` exists and `swap-undone-N` does not, the entries of the live
+   drawer are moved back to `new-N` (114), and marker `swap-undone-N` is written.
+2. The entries of `old-N` are moved back into the live drawer (115), which gets
+   its old attributes. The empty `old-N` is removed.
+
+Both steps can be interrupted and repeated. After the decision, recovery rolls
+forward as for a renamed tree. While an exchange is undone, the live drawer is
+recognised by volume and object number. A file that a running program wrote
+into it meanwhile is not an error; undo step 1 moves it to `new-N` with the
+other entries.
+
+A program that holds the drawer keeps the code it has loaded and finds the new
+files under `PROGDIR:`. It uses the new version after a restart.
+
+### Limits, tests and measurements
 
 Limits. The check is a moment, not a hold: a lock taken between the second
 check and the rename is not seen. A handler that answers an exclusive lock
@@ -206,6 +245,10 @@ with anything but success or `ERROR_OBJECT_IN_USE` fails the operation with
 there the refusal and its recovery are exercised through fault points 1301
 (first check), 1302 (second check, first participant) and 1303 (second check,
 a later participant), which stand for the answer "held" or stop the process.
+The variable `APKG_TEST_HELD_DRAWER` names one package drawer that a test build
+treats as held. The tests `HeldDrawer` in `tests/apkg/test_in_use.py` use it:
+they stop the process at 110 to 113 and at the later points of the journal,
+and stop the recovery itself at 114 and 115.
 
 Measured on mainline x86_64 (`dos.library` 50.89, 2026-11-18), with a second
 process holding the file open through `Open()`:
@@ -223,14 +266,13 @@ The same answers came from ABIv11 x86_64 (AROS One, `dos.library` 50.77:
 measured.
 
 On all three systems (`RAM:` everywhere, SFS on both x86_64 systems)
-`upgrade` refused with an assign on a sub-drawer, with a Shell's current
-directory in the package drawer and with a file held open, leaving no draft or
-archive; `remove` refused with an assign on the package drawer; the same
-commands succeeded once the holder was gone, and a client started from inside
-the package drawer removed its package. On mainline and the Pi the error named
-the held object each time; the ABIv11 Shell has no error redirection, so only
-the refusals were recorded there. Repair and rollback take the same path and
-are covered by the host tests only.
+`upgrade` refused with an assign on a sub-drawer and with a file held open,
+leaving no draft or archive, and succeeded once the holder was gone. On
+mainline and the Pi the error named the held object; the ABIv11 Shell has no
+error redirection, so only the refusals were recorded there. These
+measurements are from before the exchange of a held drawer's contents, which
+is covered by the host tests. Repair and rollback take the same path as
+upgrade.
 
 ## Single-root self-update
 
@@ -244,7 +286,7 @@ channel plan, confirmation, journal and recovery: a crash before or after the
 decision recovers to one whole release, and rollback is the ordinary offline
 rollback. A check-only call reports without planning. The running program is
 not claimed updated: the result requires a restart. PkgManager's **Update
-arospkg** runs the same call from its DOS worker, for its own file and the
+apkg** runs the same call from its DOS worker, for its own file and the
 signed source shown in its window; the plan appears in the usual confirmation
 window, and other PkgManagers running from the same drawer refuse the update.
 

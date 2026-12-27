@@ -1,6 +1,6 @@
 # Updating apkg
 
-For apkg 1.1 and arospkg 0.8, which update the same way; an update of arospkg 0.8.x leads to apkg 1.1. To get from apkg 1.0 to 1.1, run **Install** of the 1.1 archive once. Where the system brought apkg, see [Files that belong to the AROS system](#files-that-belong-to-the-aros-system).
+`apkg self-update` updates apkg and PkgManager to the latest stable release. This page is for apkg 1.1 and arospkg 0.8; arospkg 0.8 is updated to apkg 1.1. apkg 1.0 has no self-update: run **Install** from the 1.1 archive once. If apkg came with your AROS system, see [Files that belong to the AROS system](#files-that-belong-to-the-aros-system).
 
 In the Shell:
 
@@ -11,18 +11,18 @@ apkg self-update
 
 In PkgManager: **About...** in the Project menu, then **Update apkg**. In arospkg 0.8 it is **Check for a newer version**, then **Update arospkg** ([screenshots](screenshots/0.7.1/README.md)).
 
-Both update apkg and the PkgManager of the same installation to the same release. Your packages, the catalogue, your package root and your icons stay as they are.
+Both ways update apkg and the PkgManager of the same installation to the same release. Your applications, software sources and icons are kept. After an update from arospkg 0.8, your applications must be [imported](../README.md#coming-from-arospkg-08) before apkg 1.1 can change them.
 
 arospkg 0.6.0 and earlier update apkg only; see [From 0.6.0 and earlier](#from-060-and-earlier).
 
 ## What is updated
 
-Where arospkg is installed decides what is replaced:
+What is replaced depends on the installation:
 
 | Installation | What is updated |
 |---|---|
 | The release archive, unpacked into a drawer | `apkg`, `PkgManager`, `BUILD.txt` and `application.json` in that drawer, where they are |
-| Installed by apkg as the package `arospkg` | the whole package, as `apkg upgrade` would; `apkg verify arospkg` stays clean |
+| Installed by apkg as the package `arospkg` | the whole package, as with `apkg upgrade` |
 | apkg copied elsewhere, such as `C:apkg` | that copy, together with the installation it belongs to |
 | apkg on its own, without PkgManager | that apkg; no PkgManager is added |
 
@@ -33,56 +33,58 @@ The previous version stays: as `<file>.old` beside each replaced file, or for an
 ## Files that belong to the AROS system
 
 When apkg and PkgManager are part of an AROS system that apkg manages, they
-are updated with the system. Before it plans, before it writes and when it
-settles an interrupted update, self-update asks the package records who owns
-each file. A file that belongs to an installed package is left alone, also
-when it is recorded as a copy of your own installation. When the records
-cannot be read, nothing is changed.
+are updated with the system. Self-update does not replace a file that belongs
+to a system package, even if you recorded it as a copy of your own
+installation. If the package records cannot be read, it refuses to run.
 
-To have a newer apkg there before the next system update, type
+To use a newer apkg before the next system update, type
 `apkg install apkg`, or install **apkg** in PkgManager. It is an ordinary
-application in `SYS:Packages`, and the system's apkg and PkgManager start it
-as long as it is the newer one. `apkg upgrade apkg`, `rollback` and `remove`
+application in `SYS:Packages`, and the system's apkg and PkgManager start
+whichever version is newer. `apkg upgrade apkg`, `rollback` and `remove`
 work as for any other. After an update from PkgManager's own window, start
 PkgManager again. `apkg --system <command>` runs the system's own apkg.
 
-arospkg 0.8 did not know these owners: its self-update could replace the
-`C:apkg` of the system. `apkg self-update --repair` then puts the system's file
-back, when the copy that was kept is exactly the one the system installed.
+If the system's own version is apkg 1.0, type
+`apkg source-install SYS:Packages apkg --yes` instead, and use the PkgManager
+and `apkg` in `SYS:Packages/apkg`: apkg 1.0 does not start them itself. Once
+apkg 1.1 has changed something in `SYS:Packages`, apkg 1.0 can no longer read
+that drawer.
+
+The self-update of arospkg 0.8 could replace the `C:apkg` of such a system.
+`apkg self-update --repair` restores the system's file, provided that the saved
+copy is identical to the file the system installed.
 
 ## Which installation an apkg belongs to
 
-apkg started from a drawer with PkgManager in it belongs to that drawer. A copy elsewhere, usually `C:apkg`, belongs to whichever installation you say, and apkg remembers it in `ENVARC:arospkg/copies.json`. It never searches your disks for copies, and it never guesses:
+apkg started from a drawer with PkgManager in it belongs to that drawer. A copy elsewhere, usually `C:apkg`, belongs to the installation you choose; apkg records the choice in `ENVARC:arospkg/copies.json`. It does not search your disks for copies.
 
-- When the copy is not recorded and an installation is in sight (the
-  package `arospkg` in the package root, or a drawer a running PkgManager
-  comes from), apkg lists them and asks which one, or none. In a script it
-  stops, changes nothing and says how to answer.
-- `apkg self-update --drawer "<drawer>"` ties the copy to that drawer.
+- If the copy is not recorded and apkg finds an installation (the package
+  `arospkg` in `SYS:Packages`, or the drawer of a running PkgManager), it lists
+  what it found and asks which one the copy belongs to, or none. In a script it
+  stops and prints the options to use.
+- `apkg self-update --drawer "<drawer>"` assigns the copy to that drawer.
 - `apkg self-update --apkg-only` updates the copy on its own.
-- With `--record` after either of them, apkg only notes the choice. The
+- With `--record` after either of them, apkg only records the choice. The
   Install script does this for `C:apkg` and the PkgManager it installs.
-- With nothing recorded and nothing in sight, only the copy is updated, and
-  apkg says how to include PkgManager.
+- If nothing is recorded and no installation is found, only the copy is
+  updated, and apkg prints how to include PkgManager.
 
 When you update from an installation's drawer, or from PkgManager, and `C:apkg` is not recorded with any installation, you are asked once whether it belongs to this one.
 
 ## In PkgManager
 
-**Check for updates** shows the latest stable release and the versions of PkgManager, the apkg beside it and the copies tied to it. When any of them is behind the release, and none is newer, **Update apkg**:
+**Check for updates** shows the latest stable release and the versions of PkgManager, the apkg beside it and the copies that belong to it. If any of them is older than the release and none is newer, choose **Update apkg**. PkgManager then:
 
 1. downloads and checks the release; the progress and **Cancel** are at the
-   bottom of the main window, which keeps responding;
+   bottom of the main window;
 2. shows what will be updated and that PkgManager will close and start
    again;
-3. after **Proceed**, closes PkgManager; apkg from the same installation
-   replaces the files and starts PkgManager again, from its icon if you
-   started it that way, otherwise with the same root and options;
-4. PkgManager then says what happened.
+3. closes after you choose **Update**. apkg replaces the files and starts
+   PkgManager again, from its icon if you started it that way, otherwise with
+   the same options;
+4. shows the result.
 
-If PkgManager cannot be started again, a requester says so, apart from whether the update itself succeeded. Start it from its drawer.
-
-Cancelling at any point before **Proceed** leaves everything as it was.
+If PkgManager cannot be started again, a requester says so and states whether the update succeeded. Start it from its drawer. You can cancel at any point before you choose **Update**.
 
 ## What is checked
 
@@ -90,18 +92,17 @@ Cancelling at any point before **Proceed** leaves everything as it was.
   https://github.com/tomaszstaniak/arospkg/releases (never a pre-release).
 - The archive is the one for this CPU, ABI and system. A Raspberry Pi build
   takes only Raspberry Pi archives, and a hosted aarch64 build never takes
-  them. If the release has none for your machine, `--check` says so and
-  nothing changes.
+  them. If the release has none for your machine, `--check` says so.
 - The archive must match the release's `SHA256SUMS`, and apkg and PkgManager
   must match the archive's `BUILD.txt` and be built for this machine.
   Everything is downloaded and checked before any file is replaced. These
   files come from the same release; releases are not signed.
-- Every place a file goes must accept a new file and a rename, and must have
-  room, before PkgManager closes or anything is replaced.
+- Every drawer that receives a file must be writable and have enough free
+  space. This is checked before PkgManager closes.
 
 ## When it refuses
 
-Nothing is changed when:
+The update does not start if:
 
 - an apkg or PkgManager operation is running in the package root (install,
   upgrade, rollback, refresh). Try again when it has finished;
@@ -110,7 +111,8 @@ Nothing is changed when:
   open, close the other one;
 - an installed file is newer than the latest stable release;
 - a previous backup (`<file>.old`) is protected from deletion;
-- an earlier update did not finish: settle it first (see below);
+- an earlier update did not finish; see
+  [If an update was interrupted](#if-an-update-was-interrupted);
 - the package `arospkg` changed while the update was downloading, for
   example because `apkg upgrade arospkg` ran meanwhile. Check again;
 - the choice of installation for a copy cannot be recorded.
@@ -153,7 +155,7 @@ Before replacing anything, the update writes `ENVARC:arospkg/self-update.json` w
 - PkgManager, when it starts, offers **Repair now**, which does the same and
   starts it again.
 
-If neither is possible from what is on the disk, nothing is touched and apkg prints, file by file, what to rename. An installed package is first settled by its own recovery, as for any interrupted package operation; if the root's lock was left by the stopped run, `apkg unlock` clears it.
+If the files on the disk allow neither, apkg changes nothing and prints which files to rename. If `arospkg` is installed as a package, the interrupted package operation is recovered first. If apkg then says that `SYS:Packages` is locked although nothing else is running, `apkg unlock` removes the lock.
 
 ## From 0.6.0 and earlier
 

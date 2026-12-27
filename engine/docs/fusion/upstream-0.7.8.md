@@ -38,17 +38,17 @@ behaviour was compared with `src/apkg` by reading the code.
 | Package for another system, installed by name | Was `APKG_NOT_FOUND`, "no listed source offers a trusted candidate" | Now `APKG_TARGET`, "the listed sources have this package built only for another system"; test `test_name_offered_only_for_another_system_is_refused_as_such` |
 | Files and drawers the user added, empty ones included | Kept: `desired()` merges the old package, the new one and the observed tree | None |
 | Owned file the user changed | The user's bytes stay | None |
-| The package drawer itself | Replaced: a new tree is built and renamed over the name; the old tree moves into the transaction and then the history | Open, below |
-| Drawer or file in use | No check and no message; a failed `Rename` is `APKG_IO` and the journal restores | Open, below |
+| The package drawer itself | Replaced: a new tree is built and renamed over the name; the old tree moves into the transaction and then the history | A drawer that is held stays, and its contents are exchanged; see [below](#the-drawers-identity) |
+| Drawer or file in use | No check and no message; a failed `Rename` is `APKG_IO` and the journal restores | A held file or sub-drawer refuses with `APKG_BUSY`; see [a live tree in use](journal.md#a-live-tree-in-use) |
 
-## Open: the drawer's identity
+## The drawer's identity
 
 arospkg 0.7.7 keeps the package drawer and moves its children, because on AROS
 a lock on the drawer follows the object, not the name. A Shell path, an assign
 added by a package startup script, or the `PROGDIR:` of a running program
-points to the old tree after the common engine's update.
+would point to the old tree if the drawer were replaced.
 
-Observed on mainline x86_64 (nightly 20261113 runtime, `dos.library` 50.89,
+The common engine replaced it at first. Observed on mainline x86_64 (nightly 20261113 runtime, `dos.library` 50.89,
 `RAM:`, 2026-11-15): with `Assign HOLDDRW: <root>/trial/Drawer` and
 `Assign HOLDPKG: <root>/trial` in place, `upgrade trial` from 1.2 to 2.0
 returns 0 and the live tree is correct, with the changed file, the user's
@@ -57,13 +57,11 @@ drawer and the empty drawer preserved. Both assigns then name
 files. `remove` afterwards also returns 0; the assigns still name the history
 tree. Nothing is reported to the user in either case.
 
-Keeping the drawer changes how a tree is staged
-and restored, which belongs to the write and recovery contract, so it is
-recorded here and not changed on this branch.
-
-Since the [in-use check](journal.md#a-live-tree-in-use) the same update
-refuses with BUSY and names the held drawer; the assigns keep naming the live
-tree. Keeping the drawer in place remains a separate, later change.
+The engine now does the same as arospkg when the drawer is held: it keeps the
+drawer and moves its entries, so these holders name the new version after an
+upgrade or a rollback. A held file or sub-drawer refuses with `APKG_BUSY`. The
+steps, markers and recovery are in the journal, under
+[a held package drawer](journal.md#a-held-package-drawer).
 
 ## Results and limits
 

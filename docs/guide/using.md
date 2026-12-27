@@ -1,6 +1,6 @@
 # Using apkg and PkgManager
 
-Install programs with apkg in the Shell or PkgManager on the desktop, start them, keep them up to date and remove them. This guide describes **apkg 1.1** on AROS x86_64 ABIv1 (mainline), ABIv11 distributions and the Raspberry Pi (aarch64 ABIv1). The commands, the JSON output and the exit codes are those of arospkg 0.8.8, so most of it applies to 0.8.8 too. What differs is in [Coming from arospkg 0.8](../../README.md#coming-from-arospkg-08).
+Install programs with apkg in the Shell or PkgManager on the desktop, start them, keep them up to date and remove them. This guide describes **apkg 1.1** on AROS x86_64 ABIv1, AROS x86_64 ABIv11 and AROS Raspberry Pi AArch64 ABIv1. The commands and options of arospkg 0.8.8 still work; what differs is in [Coming from arospkg 0.8](../../README.md#coming-from-arospkg-08) and in the release notes.
 
 ## Install apkg
 
@@ -10,16 +10,26 @@ Click **Install** at the end of a row in PkgManager to install a program. The [P
 
 ### Applications from arospkg 0.8
 
-Applications installed by arospkg 0.8 can be listed, searched and verified without importing them. The first command that changes something asks:
+Before apkg 1.1 can change applications that arospkg 0.8 installed, it has to import them. No application is moved or downloaded again. Until then arospkg 0.8 keeps managing them: you can list, search and verify them, run `apkg update` and preview a change with `--dry-run`, but not install, update or remove anything.
 
-- **Import**: apkg manages the applications from now on. No files are moved
-  and nothing is downloaded. If the import is interrupted, the next command
-  finishes it.
-- **Not now**: arospkg 0.8 keeps managing them, in the Shell, in PkgManager
-  and for ARexx. To import them later, use `apkg import` or **Settings > Set
-  up AROS Packages...**.
+- **In a Shell**, the first command that changes something asks `Import now?
+  [y/N]`. If you answer no, the command ends with exit code 5, and later
+  commands refuse without asking again.
+- **In PkgManager**, a requester offers **Import** and **Not now** at the start.
+  After **Not now** it asks again when you choose a change.
+- **At any time**, import them with `apkg import`, or with **Settings > Set up
+  AROS Packages...** in PkgManager.
 
-In a script, the first change imports them without asking. To keep using arospkg 0.8, run `apkg import --later` first.
+If an import is interrupted, `apkg import` or the next command that changes something finishes it.
+
+**In scripts**, put `apkg import` before the first command that changes something:
+
+```text
+apkg import
+apkg install --yes zunecalc
+```
+
+apkg does not ask in a script, when its input or output is redirected, or with `--json`: a command that would change something ends with exit code 5 until the applications are imported. `--yes` does not agree to the import. `apkg import` does not ask and can be repeated; when there is nothing to import, it says so and returns 0. It cannot be previewed: `apkg import --dry-run` is refused with exit code 5.
 
 ## Find and install a program
 
@@ -29,7 +39,7 @@ apkg show zunecalc
 apkg install zunecalc
 ```
 
-`show` tells you what it needs before anything is downloaded. After an install, apkg prints where the program is, the command that opens its drawer, and any notes its author left:
+`show` tells you what the program needs. To install it, the software source must be reachable, even if apkg still has the archive from an earlier download. After an install, apkg prints where the program is, the command that opens its drawer, and any notes its author left:
 
 ```text
 Installed zunecalc 1.0
@@ -37,7 +47,7 @@ Installed zunecalc 1.0
   Open folder: apkg open zunecalc
 ```
 
-`apkg open zunecalc` opens that drawer in Wanderer. In PkgManager, select the package and press **Open folder** under the list. With `--root`, the printed command carries the same root, so it can be copied as it is.
+`apkg open zunecalc` opens that drawer in Wanderer. In PkgManager, select the package and press **Open folder** under the list. With `--root`, the printed command includes the same root.
 
 ### Choose the drawer
 
@@ -53,7 +63,7 @@ apkg place
 
 `--to` applies to one installation; with `--remember` it also sets the rule for that program. `apkg place` sets the location for a program (`apkg place wordcraft Work:Text`), a category or everything else, and without arguments it lists the locations in use and the rules. `--to` takes precedence, then the rule for the program, its category and the default. `--forget` removes a rule.
 
-Rules apply to new installations only. Installed programs are not moved, not even by an upgrade. `list`, `verify`, `run`, `upgrade`, `rollback` and `remove` find a program by name in any of these locations. If its volume is not available, apkg reports it and changes nothing. See `apkg place --help` for all forms.
+Rules apply to new installations only. Installed programs are not moved, not even by an upgrade. `list`, `verify`, `run`, `upgrade`, `rollback` and `remove` find a program by name in any of these locations. If the volume with a program is not available, apkg says so. See `apkg place --help` for all forms.
 
 ### What a package needs, recommends or replaces
 
@@ -82,7 +92,7 @@ Continue? [y/N]
   and removes nothing itself.
 - Recommended packages are listed but not installed.
 
-Scripts need `--yes` for such a plan; without it apkg changes nothing and exits with 5. `apkg --dry-run install` shows the plan and the files; `--json` gives the plan as one object (`ok`, `refusal`, `steps` with `action`, `id`, `version`, `note`, and after a run `done`, `result`, `error`). Each step is a separate transaction: if one fails, the completed steps are kept and apkg lists them. A replacement is recorded before it starts. If it is interrupted after the new package is installed, the next apkg command that changes that root removes the old one and reports it.
+Scripts need `--yes` for such a plan; without it apkg exits with 5. `apkg --dry-run install` shows the plan and the files; `--json` gives the plan as one object (`ok`, `refusal`, `steps` with `action`, `id`, `version`, `note`, and after a run `done`, `result`, `error`). Each step is a separate transaction: if one fails, the completed steps are kept and apkg lists them. A replacement is recorded before it starts. If it is interrupted after the new package is installed, the next apkg command that changes that root removes the old one and reports it.
 
 `apkg remove` refuses to remove a package that another installed package needs, and names it. Dependencies are not removed automatically when the package that needed them is removed.
 
@@ -129,9 +139,12 @@ apkg extract dirtree
   other program, and files you added or changed are kept.
 - `download` saves the archive in the current drawer, `extract` extracts it to
   a new drawer there; `--to` selects another location. Use them for archives
-  that `install` refuses: those with their own installer, with files for system
-  drawers, for another system, or with unsupported file names. apkg never runs
-  an installer from an archive and never writes to system drawers.
+  that `install` refuses: those with files for system drawers, for another
+  system, with unsupported file names, or with their own installer.
+- An archive has its own installer if it contains an `Install` script, or a
+  file whose name starts with `Install` and whose icon starts Installer or
+  IconX. apkg does not run it. Extract the archive and follow its
+  instructions.
 - `run` starts the program if the archive contains only one candidate.
   Otherwise use `apkg open` and start it from its drawer.
 
@@ -154,7 +167,7 @@ A package with launch information can be started by name, from the Shell or with
   their own drawer, with the stack size and tool types from the icon. Files
   after the name are passed as if dropped on the icon (Folio opens the PDF).
   apkg waits for the program's process to appear and then prints `Started
-  folio from its icon (stack 8388608 bytes from Folio.info)`; after 20 seconds
+  folio from its icon (stack 8388608 bytes from Folio.info).`; after 20 seconds
   without one it reports that the program did not start.
 - **Shell programs** run in your Shell window, in the directory the package
   specifies, with the remaining words as arguments. apkg returns the program's
@@ -195,6 +208,8 @@ Full list: apkg recent --since-last-update
 
 See [What is new](#what-is-new) for what each line counts.
 
+If one of your sources cannot be reached, its last catalogue stays in use and the others are refreshed. If no source can be reached, `apkg update` says `no software source could be reached` and ends with exit code 10. If at least one source answered, the exit code is 0.
+
 `outdated` lists the installed version, the available version and the state. It uses the catalogue from the last `update` and downloads nothing:
 
 ```text
@@ -216,9 +231,23 @@ Exit status of `outdated`: 0 when the check ran, with or without updates; 10 whe
 
 `upgrade` installs a newer version of a package, or a newer packaging revision of the same version, and keeps files you changed. Versions are compared as numbers (1.10 is newer than 1.9) when they consist of numbers and dots, optionally with one `-testN`, `-previewN` or `-rcN` tag and a `-rN` rebuild tag (0.9.0-test2-r2, 0.9.0-test4 and 0.9.0 come in that order); apkg refuses an older version and any version it cannot order, and says why. `rollback` returns a package to its version before the last upgrade, whatever else you installed or upgraded since; files you added or changed stay, and a second `rollback` goes forward again.
 
-An upgrade replaces the package's own files and keeps every file you changed or added, together with any drawer that you or the program created. The package drawer itself is not replaced, so Shell paths and assigns that point to it stay valid after an upgrade or a rollback. Quit the program before upgrading it: a running program keeps using the old code until it is restarted. apkg reports a drawer that is in use.
+An upgrade or a rollback replaces the package's own files and keeps every file you changed or added, together with any drawer that you or the program created. An upgrade needs its software source to be reachable; a rollback works without a network.
 
-`upgrade --all` prints the plan first: the updates it will install and those it skips, with the reason. It then upgrades the packages one at a time, as `apkg upgrade <id>` would. If one fails, for example because a file you changed would be overwritten, that package keeps its current version and the others continue; completed upgrades are not undone. apkg stops only when you cancel or when a package's files fail their check, and prints a summary at the end. `apkg --dry-run upgrade --all` prints the dry run of each package. The exit status is 0 when every planned upgrade succeeded or there was nothing to do, and 10 when any failed or was stopped; the same applies to the dry run.
+#### Programs in use
+
+The package drawer itself stays the same drawer. A Shell whose current directory it is, or an assign that points to it, does not prevent an upgrade or a rollback and stays valid afterwards. A program that is already running keeps using the old code until you restart it.
+
+If a program has a file or a drawer inside the package drawer open, apkg does not change that package and says:
+
+```text
+in use; close the program that uses it and try again. If none is running, restart the system
+```
+
+`remove` refuses in the same case. A Shell or an assign that uses only the package drawer does not prevent removal, but its path is no longer valid afterwards.
+
+#### Upgrade all programs
+
+`upgrade --all` prints the plan first: the updates it will install and those it skips, with the reason. It then upgrades the packages one at a time, as `apkg upgrade <id>` would. If one fails, for example because it is in use or a file you changed would be overwritten, that package keeps its current version and the others continue; completed upgrades are not undone. apkg stops only when you cancel or when a package's files fail their check, and prints a summary at the end. `apkg --dry-run upgrade --all` prints the dry run of each package. The exit status is 0 when every planned upgrade succeeded or there was nothing to do, and 10 when any failed or was stopped; the same applies to the dry run.
 
 ## What is new
 
@@ -242,7 +271,7 @@ apkg recent --since-last-update
 apkg recent --json --limit 0
 ```
 
-`recent` lists the applications most recently added or updated for this system, newest first. Each is listed by the date it was first published (*added*) or, if its current version came later, by the date of that version (*updated*). The dates come from the catalogue; reviews and changed descriptions do not affect them. If the build for this system came later than the application itself, it is a new build and is listed only with `--builds`. A catalogue fetched by a client older than 0.8.8 may lack version dates; then only additions are listed. Applications without a date are counted but not listed.
+`recent` lists the applications most recently added or updated for this system, newest first. Each is listed by the date it was first published (*added*) or, if its current version came later, by the date of that version (*updated*). The dates come from the catalogue; reviews and changed descriptions do not affect them. If the build for this system came later than the application itself, it is a new build and is listed only with `--builds`. Applications without a date are counted but not listed.
 
 - `--limit N`: at most N rows (default 10; 0 lists all).
 - `--days N`: published in the last N days, today included, by this
@@ -284,7 +313,7 @@ apkg discover paint program
 
 ### Listed, Reviewed and runtime tests
 
-`apkg show <id>` says what has been checked about the build it describes:
+`apkg show <id>` states which checks were made for a build:
 
 ```text
   status:       Reviewed: the catalogue's automatic checks passed for this archive (suite 1, 2026-10-14): metadata, download, archive, paths, layout, cpu. Not decidable from the files: abi
@@ -315,6 +344,8 @@ Output redirected to a file (`apkg outdated >RAM:updates.txt`) is plain text, as
 
 On a system that includes apkg (a snapshot, or a distribution made with the Distribution Kit), `C:apkg` belongs to the system and self-update does not change it. Use `apkg install apkg` to install a newer version as an ordinary application; the system's apkg and PkgManager then start that version. It is updated, rolled back and removed like any other program. After updating it from PkgManager, restart PkgManager. `apkg --system <command>` runs the system's own version.
 
+A system with apkg 1.0 (`apkg --version` shows it) does not start the newer version by itself and needs another command: see [Files that belong to the AROS system](../self-update.md#files-that-belong-to-the-aros-system).
+
 If arospkg 0.8 replaced the `C:apkg` of such a system, `apkg self-update --repair` restores the system's file, provided that the saved copy is identical to the file the system installed. PkgManager offers the same when it starts.
 
 ## Check the installed files
@@ -335,7 +366,7 @@ Files you changed and files that apkg did not install are kept and listed. PkgMa
 
 ### Downloads and history
 
-apkg keeps the previous version of every application for `rollback`. It also keeps downloaded archives, so that reinstalling a program needs no new download; apkg then prints **Using cached archive**. The archives take up to 128 MiB; above that, the least recently used are removed first.
+apkg keeps the previous version of every application for `rollback`. It also keeps downloaded archives. When you install the same version again, apkg uses the saved archive and prints `Using cached archive`; the software source must still be reachable. Saved archives take up to 128 MiB; above that, the least recently used are removed first.
 
 ```text
 apkg cache                show the space used and the limit
@@ -343,7 +374,7 @@ apkg cache --limit 256    set the limit to 256 MiB; 0 keeps none
 apkg cache --clear        remove all saved archives
 ```
 
-In PkgManager, see **Settings > Preferences > Downloads**.
+In PkgManager, use the **Downloads** page of **Settings > Preferences...**.
 
 `apkg prune` removes the archives and all other stored files that are no longer needed. Neither command affects `apkg rollback`.
 
@@ -355,8 +386,7 @@ In PkgManager, see **Settings > Preferences > Downloads**.
   **All applications**, **Installed**, **Updates**, **New and updated** and
   **Last refresh**, then the categories of the catalogue. One row is chosen
   at a time: a view, or one category. When installed packages have
-  updates, their number stands beside **Updates** as a small coloured
-  badge. `Run PkgManager --updates` opens the window on that view.
+  updates, their number stands beside **Updates**. `Run PkgManager --updates` opens the window on that view.
 - **Right**: the name of what is listed, as a heading, and beside it
   **Installed only**, which narrows the chosen view or category to what is
   installed (the installed games, for example). At the end of that line,
@@ -408,14 +438,16 @@ same window. **Back** returns to the list.
   **Update apkg**.
 - **Catalogue**: **Refresh** (Right Amiga+U) fetches the catalogue;
   **Update all...** updates every application that can be. Both are also
-  buttons above the list. **Similar projects...** asks a
-  [project index](#similar-projects) you chose.
+  buttons above the list. **Similar projects...** searches the
+  [project index](#similar-projects) you set.
 - **Package**: **Details...**, **Install**, **Install in...**, **Update**,
-  **Run**, **Roll back**, **Verify**, **Open folder** and **Remove**, for the
-  selected package. **Install in...** asks for the drawer and whether to use it
-  once, for this program, for its category or for all programs.
-- **Settings**: **Preferences...** has the software sources, and the space
-  downloaded archives may take;
+  **Testing or experimental release...**, **Run**, **Roll back**, **Verify**,
+  **Open folder**, **Remove**, **Download archive...** and **Extract
+  archive...**, for the selected package. **Install in...** asks for the drawer
+  and whether to use it once, for this program, for its category or for all
+  programs. The last two are for entries from AROS Archives.
+- **Settings**: **Preferences...** has the pages **Software Sources**, **System
+  Updates** and **Downloads** (the space saved archives may take);
   **Install locations...** shows and changes where applications are installed;
   **System Updates...** checks for a newer system;
   **Set up AROS Packages...** adds that source, and imports the applications
@@ -427,8 +459,9 @@ same window. **Back** returns to the list.
   than two weeks old.
 - **New and updated** lists the 25 applications for this machine that
   were added to the catalogue or got a new version most recently, newest
-  first; the same list as `apkg recent --builds --limit 25`. **Last refresh** lists what the last
-  catalogue update brought, as `apkg recent --since-last-update`. In both,
+  first; the same list as `apkg recent --builds --limit 25`. **Last refresh**
+  lists what the last catalogue update brought, as
+  `apkg recent --since-last-update`. In both,
   the summary starts with the kind of news in bold: *added*, *updated* or
   *new build* with the catalogue's date, *new* or *back*. After **Refresh**
   the status line says how many new applications, new builds and
@@ -497,7 +530,7 @@ A package can have an icon and up to six screenshots.
   length. Other addresses (`ftp://`, `mailto:`) stay plain text.
   [Screenshots](../screenshots/links/).
 - PkgManager's ARexx port (`PKGMANAGER`) has `RUN <id>` and `VERIFY <id>`
-  besides the earlier commands; see [the ARexx page](../arexx.md).
+  among its commands; see [the ARexx page](../arexx.md).
 
 ## When a download does not match the catalogue
 
@@ -507,4 +540,4 @@ apkg checks the size and SHA-256 of a download before it uses it. One that fails
 apkg --keep-rejected install folio
 ```
 
-apkg then prints where the file is, its size, the expected SHA-256, and the one it has in two separate reads: when these two differ, look at the disk or its driver. The file is still not used, and the next installation downloads again.
+apkg then prints where the file is, its size, the expected SHA-256, and the SHA-256 from two separate reads of the file. If these two differ, check the disk and its driver. The file is still not used, and the next installation downloads again.

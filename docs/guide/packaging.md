@@ -1,6 +1,6 @@
 # Package layout and testing
 
-For arospkg 0.8.8 and apkg-pack 0.2.0. To create and submit a new package, follow the [publishing guide](authoring.md). This page covers archive layout, target testing and existing archives maintained by someone other than their author.
+For authors who use apkg-pack 0.3.0. The packages are installed by apkg 1.x and arospkg 0.8. To create and submit a new package, follow the [publishing guide](authoring.md). This page covers archive layout, target testing and existing archives maintained by someone other than their author.
 
 ## 1. The archive
 
@@ -19,28 +19,27 @@ myapp.zip
 
 With `id = "myapp"` and `subdir = "MyApp"`, the drawer's contents are installed into `SYS:Packages/myapp/`. The file named by `icon` becomes `SYS:Packages/myapp.info`. Files outside `subdir`, including the embedded manifest, are not installed. With an empty `subdir`, the whole archive is installed, including `.arospkg/` if present.
 
-A drawer inside `MyApp` stays a drawer, also when it is the only thing there: apkg takes off the one drawer you name in `subdir`, never another. apkg 1.0 installed a level deeper (`SYS:Packages/myapp/MyApp/MyApp`). Programs it installed stay at that path when they are updated, so use `PROGDIR:` and no full path of your own.
+apkg removes only the drawer level named in `subdir`. A drawer inside `MyApp` stays a drawer, even if it is the only entry. apkg 1.0 installed one level deeper (`SYS:Packages/myapp/MyApp/MyApp`), and programs it installed stay at that path when they are updated. Use `PROGDIR:` instead of a full path.
 
-Files that are in `SYS:Packages/myapp/` before the installation stay there: settings a removed version left, or ones a distribution ships with your program. If one of them has the name of a file in your package, apkg keeps it when you list that file in `config` or when it is an icon. For any other file the installation stops and names it.
+Files that are in `SYS:Packages/myapp/` before the installation are kept, for example settings from a removed version or from a distribution. If one of them has the name of a file in your package, apkg keeps it when you list that file in `config` or when it is an icon. For any other file the installation stops and names it.
 
-An icon the user changed, with tool types, stack or position, is kept by an update and by a repair. `apkg verify` shows it as `[configuration]`. A deleted icon comes back with `apkg repair`.
+An icon the user changed, with tool types, stack or position, is kept by an update and by a repair. `apkg verify` reports it as changed locally. `apkg repair SYS:Packages myapp` restores a deleted icon.
 
-The program must tolerate its drawer being renamed or moved. Use `PROGDIR:` for resources, and check that save requesters do not depend on a fixed installation path. The drawer icon and the program icon have different jobs; a Workbench launch needs a tool icon beside the executable.
+The program must tolerate its drawer being renamed or moved. Use `PROGDIR:` for resources, and check that save requesters do not depend on a fixed installation path. The drawer icon opens the drawer; to start the program from Workbench, put a tool icon beside the executable.
 
 Empty drawers are preserved. File protection bits and comments are not restored, so a script that needs the `s` bit should be started with `Execute`. Put the required stack size in the program icon for a Workbench launch.
 
 Existing ZIP and LHA uploads can also be listed. Supported ZIP methods are stored and deflate; supported LHA methods are `-lh0-`, `-lh5-`, `-lh6-`, `-lh7-` and directory entries, with header levels 0 to 2.
 
-| Limit | arospkg 0.8.6 | 0.6 to 0.8.5 |
-|---|---|---|
-| Downloaded ZIP archive | 1 GiB | 64 MiB |
-| Downloaded LHA archive | 256 MiB | 64 MiB |
-| One unpacked ZIP member | 1 GiB | 128 MiB |
-| One unpacked LHA member | 256 MiB | 64 MiB |
-| All unpacked members | 2 GiB | 256 MiB |
-| Drawer icon | 1 MiB |
-| Files in a package | 2048 |
-| Path inside the installed drawer | 255 bytes |
+| Limit | apkg 1.x | arospkg 0.8.6 to 0.8.8 | arospkg 0.6 to 0.8.5 |
+|---|---|---|---|
+| Downloaded ZIP archive | 1 GiB | 1 GiB | 64 MiB |
+| Downloaded LHA archive | 64 MiB | 256 MiB | 64 MiB |
+| One unpacked ZIP member | 1 GiB | 1 GiB | 128 MiB |
+| One unpacked LHA member | 64 MiB | 256 MiB | 64 MiB |
+| All unpacked members | 2 GiB | 2 GiB | 256 MiB |
+
+For every client, an application can have at most 2048 files, a drawer icon of at most 1 MiB, and paths of at most 255 bytes inside the installed drawer.
 
 An archive over a limit of 0.8.5 is offered only to arospkg 0.8.6 and later; see [Large archives](metadata.md). Use ZIP for a large package: an LHA archive is read into memory whole, a ZIP is not.
 
@@ -56,11 +55,11 @@ Use `version` for the program's version. Increase `revision` for another AROS bu
 
 ## 3. Target and requirements
 
-Set `arch` and `abi` from the build configuration. Supported CPU names are `x86_64`, `i386` and `aarch64`; ABI names are `v0`, `v1` and `v11`. CPU detection does not identify the ABI. A filename without an ABI suffix is not evidence that the binary is v1.
+Set `arch` and `abi` from the build configuration. Supported CPU names are `x86_64`, `i386` and `aarch64`; ABI names are `v0`, `v1` and `v11`. The CPU can be read from the programs, the ABI cannot. A file name without an ABI suffix does not mean that the binary is v1.
 
-Each (`id`, `arch`, `abi`) is a separate catalogue variant. Publish v1 and v11 builds as separate entries. Matching CPU and ABI allow installation; they do not establish that the application runs.
+Each (`id`, `arch`, `abi`) is a separate catalogue variant. Publish v1 and v11 builds as separate entries. A matching CPU and ABI allow installation; test separately that the application runs.
 
-Use `requires_system` for libraries the system must provide. Use `depends` only for packages your program can find in the same package root. arospkg does not copy libraries to `LIBS:`, install shared commands or create assigns. See the [relations reference](metadata.md#relations).
+Use `requires_system` for libraries the system must provide. Use `depends` only for packages your program can find in the same package root. apkg does not copy libraries to `LIBS:` for an application, install shared commands or create assigns. See the [relations reference](metadata.md#relations).
 
 ## 4. The manifest
 
