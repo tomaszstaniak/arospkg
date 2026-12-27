@@ -8,15 +8,53 @@ the Shell or PkgManager on the desktop. This archive is for
 After an update from arospkg 0.8
 --------------------------------
 
-The applications arospkg 0.8 installed are imported: they stay in
-SYS:Packages with their settings and icons, and arospkg 0.8 can no
-longer manage them. PkgManager does this when it starts again after its
-update. In a Shell, the first command that uses SYS:Packages does it, for
-example:
+arospkg 0.8 keeps managing the applications it installed until you
+import them into apkg 1.1. Until then you can list, search and verify
+them, but not install, update or remove anything.
 
-  apkg list
+The import leaves the applications in SYS:Packages with their settings
+and icons, and downloads none of them again. After it, arospkg 0.8 can no
+longer manage them.
 
-Your own files in this drawer are kept.
+  PkgManager        asks when it starts. After "Not now", choose
+                    Settings > Set up AROS Packages to import them.
+  Shell             the first command that changes something asks. You
+                    can also import them yourself:
+
+                      apkg import
+
+  Scripts           must run "apkg import" before the first command that
+                    changes something. Without it, that command ends with
+                    exit code 5, also with --yes.
+
+Commands such as "apkg list" never import anything. Your own files in
+this drawer are kept.
+
+Going back to arospkg 0.8
+-------------------------
+
+Quit PkgManager. If you have imported the applications, first return
+them. If you installed, updated or removed any since the import, the
+command lists them; add --yes to go on:
+
+  apkg migrate back SYS:Packages
+
+Then restore the programs. If arospkg was installed as a package, in
+SYS:Packages/arospkg:
+
+  apkg rollback arospkg
+  Copy SYS:Packages/arospkg/apkg C:
+
+If you unpacked arospkg into a drawer of your own, the update kept each
+file it replaced beside the new one, as <file>.old. Delete the new
+file and give the old one its name back. For C:apkg:
+
+  Delete C:apkg
+  Rename C:apkg.old C:apkg
+
+Do the same for apkg and PkgManager in that drawer. If the .old files are
+gone or newer than 0.8, use the arospkg 0.8.8 archive from
+https://github.com/tomaszstaniak/arospkg/releases
 
 A new installation
 ------------------

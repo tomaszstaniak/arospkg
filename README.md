@@ -223,7 +223,8 @@ start whichever version is newer. If the system has apkg 1.0, see
   and `rollback` and `remove` work without a network.
 - **A program is in use.** apkg does not update or remove a program while
   one of its files is open. Close the program and try again. If none is
-  running, restart AROS first.
+  running, restart AROS first. A running program does not always keep a file
+  open, on ABIv11 in particular, so close it before you update or remove it.
 - **An update was interrupted**, for example by a crash or a power cut.
   In a Shell: `apkg recover SYS:Packages`. It completes or undoes the
   interrupted change.
@@ -266,8 +267,14 @@ says so and returns 0.
 If the import is interrupted, for example by a power cut, run `apkg import`
 again; it continues where it stopped.
 
-To return to arospkg 0.8, use `Back-to-0.8`, which Install puts in
-`SYS:Tools/PackageManager`, or type `apkg migrate back SYS:Packages`.
+To return to arospkg 0.8:
+
+- If you used **Install**, start `Back-to-0.8` in `SYS:Tools/PackageManager`.
+- If you updated with `apkg self-update` or from PkgManager, type
+  `apkg migrate back SYS:Packages`, then restore the previous apkg and
+  PkgManager as described in
+  [Going back](docs/self-update.md#going-back).
+
 Applications you installed, updated or removed since the import stay as they
 are now. They are listed first, and you are asked to confirm.
 

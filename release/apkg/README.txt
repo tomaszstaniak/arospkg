@@ -173,6 +173,10 @@ To go back, double-click SYS:Tools/PackageManager/Back-to-0.8. arospkg 0.8
 gets its records and its C:apkg back. Programs installed, updated or removed
 after the import are not reverted; Back-to-0.8 lists them and asks first.
 
+Back-to-0.8 comes with Install. If the self-update of arospkg 0.8 installed
+apkg 1.1 instead, follow "Going back" in
+https://github.com/tomaszstaniak/arospkg/blob/main/docs/self-update.md
+
 
 Known limitations
 -----------------

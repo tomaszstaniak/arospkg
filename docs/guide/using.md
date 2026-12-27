@@ -247,6 +247,8 @@ If a program has a file or a drawer inside the package drawer open, apkg does no
 in use; close the program that uses it and try again. If none is running, restart the system
 ```
 
+apkg recognises this by the open file. A program can run without keeping one open; on ABIv11 that is common, and its package is then updated or removed while it runs. Close the program first.
+
 `remove` refuses in the same case. A Shell or an assign that uses only the package drawer does not prevent removal, but its path is no longer valid afterwards.
 
 #### Upgrade all programs

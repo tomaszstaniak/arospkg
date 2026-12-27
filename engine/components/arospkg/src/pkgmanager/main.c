@@ -133,8 +133,7 @@ static int su_offer;              /* the check found a newer release */
 static int su_confirming;         /* the confirmation shows the update */
 static int su_handed_off;         /* apkg has the update: quit now */
 static int after_update;          /* started again by that apkg */
-static int from_08;               /* and the version before was arospkg 0.8 */
-static char start_note[900];      /* what the update did, said with the takeover */
+static char start_note[900];      /* what the update did, said with the question about the import */
 /* The plan as the user reads it, made from common_preview_text, and which
    of the two the confirmation shows. A plan that would change the running
    system cannot be accepted here (confirm_blocked). */
@@ -2209,7 +2208,7 @@ static int script_unattended(void)
 
 /* A change to applications that arospkg 0.8 manages: a script is told, the
  * user in the window is asked. Neither imports by itself. */
-static int takeover_offer(int ask);
+static int takeover_offer(int at_start);
 static int legacy_gate(rx_job *j, job_kind kind)
 {
     const char *why = "These applications are managed by arospkg 0.8. Import them first with Settings > Set up AROS "
@@ -2219,7 +2218,7 @@ static int legacy_gate(rx_job *j, job_kind kind)
         && kind != JOB_COMMON_SOURCE_ADD && kind != JOB_COMMON_SOURCE_REMOVE) return 0;
     finish(j, RXJ_FAILED, "NOTALLOWED", why);
     status(why);
-    if (strcmp(j->origin, "arexx")) takeover_offer(1);
+    if (strcmp(j->origin, "arexx")) takeover_offer(0);
     return 1;
 }
 
@@ -2639,18 +2638,20 @@ static void su_done(job_kind kind, int code, const char *why)
 }
 
 /* The applications of arospkg 0.8 in this drawer: managed from here on,
- * where they are. After an update from 0.8 without a question, which was
- * asked before the update; otherwise the user says so, because the 0.8
- * they came from may still be in use. */
-static int takeover_offer(int ask)
+ * where they are. Only when the user says so, also after an update from
+ * 0.8, which says nothing about an import. */
+static int takeover_offer(int at_start)
 {
+    char done[sizeof start_note + 4];
     if (busy_now() || !pm_takeover_due(root, apps_state)) return 0;
     /* Said "Not now" before, here or in a Shell: no question at the start. */
-    if (ask == 2 && apkg_client_import_postponed(root)) return 1;
-    if (ask && MUI_Request(app, win, 0, (STRPTR)"Import applications", (STRPTR)"_Import|_Not now",
-                           (STRPTR)"Import applications from arospkg 0.8?\n\n"
-                                   "Applications, settings and icons will remain in\n%s.\n\n"
-                                   "After import, arospkg 0.8 can no longer manage\nthese applications.", (IPTR)root) != 1) {
+    if (at_start && apkg_client_import_postponed(root)) return 1;
+    snprintf(done, sizeof done, "%s%s", start_note, start_note[0] ? "\n\n" : "");
+    start_note[0] = 0;
+    if (MUI_Request(app, win, 0, (STRPTR)"Import applications", (STRPTR)"_Import|_Not now",
+                    (STRPTR)"%sImport applications from arospkg 0.8?\n\n"
+                            "Applications, settings and icons will remain in\n%s.\n\n"
+                            "After import, arospkg 0.8 can no longer manage\nthese applications.", (IPTR)done, (IPTR)root) != 1) {
         apkg_client_import_postpone(root, 1, NULL);
         status("Not imported. To import later, choose Settings > Set up AROS Packages.");
         return 1;
@@ -2667,15 +2668,13 @@ static void su_at_start(void)
         logline("self-update result: ok=%d changed=%d %s -> %s: %s | %s", r.ok, r.changed, r.from, r.to, r.summary, r.detail);
         /* Started from its icon it gets no argument that says so. */
         if (r.ok && r.changed) after_update = 1;
-        /* Any later version may have been told "Not now". */
-        from_08 = r.ok && r.changed && !strncmp(r.from, "0.", 2);
         if (r.ok && r.changed && r.to[0])
             snprintf(start_note, sizeof start_note, "Updated apkg and PkgManager to %s.", r.to);
         else snprintf(start_note, sizeof start_note, "%s\n%s", r.summary, r.detail);
         status(start_note);
         about_text(start_note);
-        /* With applications to take over, one message says both. */
-        if (!auto_yes && !(r.ok && pm_takeover_due(root, apps_state))) {
+        /* When the question about the import follows, it says this too. */
+        if (!auto_yes && !(r.ok && pm_takeover_due(root, apps_state) && !apkg_client_import_postponed(root))) {
             MUI_Request(app, win, 0, (STRPTR)"PkgManager", (STRPTR)"*_OK", (STRPTR)"%s", (IPTR)start_note);
             start_note[0] = 0;
         }
@@ -3197,7 +3196,7 @@ static void setup_start(void)
     char policy[PKG_MAXPATH];
     job_args ja;
     if (busy_now()) return;
-    if (takeover_offer(1)) return;
+    if (takeover_offer(0)) return;
     /* None beside it (updated from arospkg 0.8): the engine carries it. */
     if (!setup_policy(policy, sizeof policy)) policy[0] = 0;
     if (MUI_Request(app, win, 0, (STRPTR)"Set up apkg", (STRPTR)"_Set up AROS Packages|_Cancel", (STRPTR)"%s%s%s",
@@ -3363,7 +3362,6 @@ static void places_settings(void)
 /* At the start, in a drawer that is not ready to use: what to do now. */
 static void first_run_offer(void)
 {
-    if (from_08 && !apkg_client_import_postponed(root) && takeover_offer(0)) return;
     if (!busy_now() && !strcmp(apps_state, "ready") && !srcs.n && pm_source_due(root)) {
         /* Agreed to with the takeover: nothing to ask again. */
         job_args ja;
@@ -3373,7 +3371,7 @@ static void first_run_offer(void)
         return;
     }
     if (auto_yes || no_auto || busy_now()) return;
-    if (takeover_offer(2)) return;
+    if (takeover_offer(1)) return;
     if (!strcmp(apps_state, "absent")) { setup_start(); return; }
     if (!strcmp(apps_state, "ready") && !srcs.n) {
         LONG r = MUI_Request(app, win, 0, (STRPTR)"Software Sources", (STRPTR)"Add _AROS Packages|Add _another source...|_Cancel",

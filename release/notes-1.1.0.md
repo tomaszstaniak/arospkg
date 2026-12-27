@@ -28,7 +28,7 @@ The ABIv1 builds, for the PC and for the Raspberry Pi, need a nightly from 2026-
 
 The other commands and options of 0.8.8 work as before.
 
-To return to arospkg 0.8, run `Back-to-0.8` in `SYS:Tools/PackageManager`, or `apkg migrate back SYS:Packages`. Applications you changed since the import are listed first and stay as they are.
+To return to arospkg 0.8 after **Install**, run `Back-to-0.8` in `SYS:Tools/PackageManager`. After `apkg self-update`, or an update from PkgManager, follow [Going back](https://github.com/tomaszstaniak/arospkg/blob/v1.1.0/docs/self-update.md#going-back). Applications you changed since the import are listed first and stay as they are.
 
 ## New since apkg 1.0
 

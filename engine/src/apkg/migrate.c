@@ -3332,7 +3332,9 @@ static apkg_status tk_back(mg *m, const char *typed, int quiet) {
     if (quiet)
         return APKG_OK;
     printf("%s is again managed by arospkg 0.8, with the packages it had before the import.\n"
-           "Later changes are still in the drawers, but not in its records.\n",
+           "Later changes are still in the drawers, but not in its records.\n"
+           "This command does not change apkg and PkgManager. To restore their previous version:\n"
+           "  https://github.com/tomaszstaniak/arospkg/blob/main/docs/self-update.md#going-back\n",
            root);
     return APKG_OK;
 }

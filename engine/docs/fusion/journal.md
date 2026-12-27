@@ -180,7 +180,9 @@ changed by it. The refusal is `APKG_BUSY`, with the held file or drawer as the
 subject and the text "in use; close the program that uses it and try again. If
 none is running, restart the system". A restart is needed when a library or
 driver still holds the object: on mainline x86_64 a program that opened OpenGL
-leaves files of its drawer in use after it exits.
+leaves files of its drawer in use after it exits. A running program that holds
+no file is not recognised: on ABIv11 Jumpstart, started from its icon, holds
+none, so its package can be removed while it runs. arospkg 0.8 behaves the same.
 
 The refusal concerns one operation. `upgrade --all` runs each package as an
 operation of its own and continues with the next one.

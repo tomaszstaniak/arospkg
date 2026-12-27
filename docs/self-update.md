@@ -121,31 +121,44 @@ The update does not start if:
 
 ## Going back
 
-For a drawer you unpacked, or a copy:
+If apkg 1.1 was put in place by **Install**, use `Back-to-0.8` in
+`SYS:Tools/PackageManager` instead of this section.
+
+Quit PkgManager first. If the applications of arospkg 0.8 have been imported,
+return them to it before you restore the programs, because arospkg 0.8 cannot
+read the new package list:
+
+```
+apkg migrate back SYS:Packages
+```
+
+If you installed, updated or removed applications since the import, the
+command lists them and changes nothing until you add `--yes`. They stay as they
+are in their drawers, and arospkg 0.8 does not know about those changes.
+
+Then restore apkg and PkgManager.
+
+**The package `arospkg`**, in `SYS:Packages/arospkg`:
+
+```
+apkg rollback arospkg
+Copy SYS:Packages/arospkg/apkg C:
+```
+
+The second line is for a copy in `C:`, which is not part of the package.
+
+**A drawer you unpacked, or a copy in `C:`.** Do this for each file the update
+listed:
 
 ```
 Delete "Work:arospkg/PkgManager"
 Rename "Work:arospkg/PkgManager.old" "Work:arospkg/PkgManager"
 ```
 
-for each file the update listed. For the package `arospkg`:
-
-```
-apkg rollback arospkg
-```
-
-Do this before the applications of arospkg 0.8 are imported. After the import
-apkg and PkgManager are no longer a package. The version from before it then
-comes back together with the package list of arospkg 0.8:
-
-```
-apkg migrate back SYS:Packages
-apkg rollback arospkg
-```
-
-Applications installed, updated or removed since the import stay as they are
-in their drawers, and arospkg 0.8 does not know about those changes. A copy in
-`C:` is not part of the package; the command says how to replace it.
+`<file>.old` is the version before the last update. If it is missing or newer
+than 0.8, unpack the arospkg 0.8.8 archive from the
+[release page](https://github.com/tomaszstaniak/arospkg/releases/tag/v0.8.8)
+and copy its files.
 
 ## If an update was interrupted
 
