@@ -196,12 +196,11 @@ apkg_status apkg_bundle_run(const char *folder, const char *target,
         if (strcmp(r->type, "library"))
             return ak_fail(e, APKG_UNSUPPORTED,
                            "unsupported runtime requirement probe", r->id);
-        struct Library *library =
-            OpenLibrary((CONST_STRPTR)r->id, r->min_version);
-        if (!library)
+        /* Asked without opening it: see probe_library in system.c. */
+        char detail[160];
+        if (ak_requirement_now("library", r->id, (uint64_t)r->min_version, detail) == 1)
             return ak_fail(e, APKG_DEPENDENCY,
                            "a library the program needs is missing", r->id);
-        CloseLibrary(library);
     }
     LONG stack = 8 * 1024 * 1024;
     struct Library *IconBase = OpenLibrary((CONST_STRPTR) "icon.library", 44);

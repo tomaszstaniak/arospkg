@@ -12,6 +12,8 @@ from test_author import author_fixture, build, key_fixture
 from test_system import plan_install, req, wanting
 from test_operations import run_plan
 
+lib.ak_library_file_version.argtypes = [C.c_char_p, C.c_char_p]
+lib.ak_library_file_version.restype = C.c_long
 lib.apkg_client_startable.argtypes = [C.c_char_p, C.c_char_p, C.POINTER(C.c_void_p), C.c_void_p]
 lib.apkg_client_startable.restype = C.c_int
 lib.apkg_client_installed_needs.argtypes = [C.c_char_p, C.c_char_p, C.POINTER(C.c_void_p), C.c_void_p]
@@ -74,6 +76,29 @@ class Startable(unittest.TestCase):
             root = self.installed(Path(t).resolve(), False)
             self.assertEqual(startable(root), (0, 'demo\tnone\t\t\tthe installed package does not say how to '
                                                   'start it (no application.json)\n'))
+
+    def test_the_version_in_a_library_file(self):
+        """A library is asked for its version without opening it: opening one
+        from a Shell command leaves the C library's output to the commands
+        that follow (see probe_library in system.c)."""
+        with tempfile.TemporaryDirectory() as t:
+            f = Path(t) / 'freetype2.library'
+            def version(data, name=b'freetype2.library'):
+                f.write_bytes(data)
+                return lib.ak_library_file_version(str(f).encode(), name)
+            text = b'\0$VER: freetype2.library 7.1 (14.11.2026)\0'
+            self.assertEqual(version(b'\x7fELF' + text), 7)
+            for at in range(16384 - 60, 16384 + 180, 7):
+                self.assertEqual(version(b'\1' * at + text + b'\2' * 40000), 7, at)
+            self.assertEqual(version(b'\0freetype2.library\0freetype2.library 41.3\0'), 41)
+            self.assertEqual(version(b'\0myfreetype2.library 9.9 \0'), -1)
+            self.assertEqual(version(b'\0freetype2.library 9 \0'), -1)
+            self.assertEqual(version(b''), -1)
+            self.assertEqual(lib.ak_library_file_version(str(f).encode() + b'.none', b'freetype2.library'), -1)
+        # A required library is never opened, only looked at.
+        for name in ('system.c', 'bundle.c', 'needs.c', 'startable.c'):
+            source = (Path(__file__).parents[2] / 'src/apkg' / name).read_text()
+            self.assertNotRegex(source, r'OpenLibrary\(\(CONST_STRPTR\)\s*r->id', name)
 
     def test_system_requirements_of_an_installed_package(self):
         with tempfile.TemporaryDirectory() as t:

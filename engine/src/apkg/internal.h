@@ -728,6 +728,8 @@ struct pkg_application;
 apkg_status ak_bundle_inspect(const char *folder, const char *target, int quick,
                               struct pkg_application *, char *canonical,
                               char *program, char *working, apkg_error **);
+/* The version a library's file names, read without opening it, or -1. */
+long ak_library_file_version(const char *path, const char *name);
 /* One system requirement, looked at now: 0 met, 1 missing, 2 undetermined. */
 int ak_requirement_now(const char *type, const char *id, uint64_t min_version,
                        char detail[160]);

@@ -31,6 +31,7 @@
 #ifdef __AROS__
 #include <exec/execbase.h>
 #include <exec/libraries.h>
+#include <exec/resident.h>
 #include <proto/dos.h>
 #include <proto/exec.h>
 #endif
@@ -140,13 +141,54 @@ static int test_probe(ak_probe *r) {
 }
 #endif
 
+/* The version in the first "<name> <version>.<revision>" of a library's file,
+ * or -1. The identification string is near its start, so the read normally
+ * stops within the first block. */
+long ak_library_file_version(const char *path, const char *name) {
+    static char buf[16384 + 128];
+    size_t nl = strlen(name), keep = 0, have;
+    long version = -1;
+    FILE *f;
+    if (!nl || nl > 80 || !(f = fopen(path, "rb")))
+        return -1;
+    while (version < 0 && (have = fread(buf + keep, 1, sizeof buf - keep, f)) > 0) {
+        have += keep;
+        for (size_t i = 0; i + nl + 2 < have && version < 0; i++) {
+            size_t j = i + nl + 1;
+            long n = 0;
+            int digits = 0;
+            if (buf[i + nl] != ' ' || memcmp(buf + i, name, nl) ||
+                (i && buf[i - 1] && buf[i - 1] != ' ' && buf[i - 1] != ':'))
+                continue;
+            for (; j < have && digits < 6 && buf[j] >= '0' && buf[j] <= '9'; j++, digits++)
+                n = n * 10 + (buf[j] - '0');
+            if (digits && j < have && buf[j] == '.')
+                version = n;
+        }
+        /* The tail stays, so a string split between two reads is found. */
+        keep = have > nl + 16 ? nl + 16 : have;
+        memmove(buf, buf + have - keep, keep);
+    }
+    fclose(f);
+    return version;
+}
+
 #ifdef __AROS__
-/* Cheapest test first: the resident list, then OpenLibrary(), which runs the
- * library's initialisation exactly as the program will, then the file in
- * LIBS: to tell "absent" from "present but will not open". A machine short
- * of memory can make an existing library look absent. */
+/* Cheapest test first: the list of loaded libraries, then the modules in ROM,
+ * then the file in LIBS: and the version its identification string names.
+ *
+ * The library is never opened here. Opening one that is not loaded runs its
+ * initialisation in the process that asks, and for a command that process is
+ * the Shell itself: a library that opens posixc.library as it starts (as
+ * freetype2.library does) keeps a posixc base for the Shell's process, whose
+ * stdout is the redirection of this command. The next programs of the same
+ * Shell are handed that base and write to a file the Shell has closed.
+ *
+ * What this cannot tell is a library that is there and would not open; the
+ * program says so when it starts. */
 static void probe_library(ak_probe *r) {
     struct Library *l;
+    struct Resident *rom;
     char path[80];
     BPTR lock;
     Forbid();
@@ -160,29 +202,40 @@ static void probe_library(ak_probe *r) {
                  r->version);
         return;
     }
-    l = OpenLibrary((CONST_STRPTR)r->id, (ULONG)r->min_version);
-    if (l) {
-        r->version = l->lib_Version;
-        CloseLibrary(l);
+    if (!l && (rom = FindResident((STRPTR)r->id)) != NULL &&
+        rom->rt_Version >= r->min_version) {
+        r->version = rom->rt_Version;
         r->state = 0;
-        snprintf(r->detail, sizeof r->detail, "opens, version %ld",
+        snprintf(r->detail, sizeof r->detail, "in the system, version %ld",
                  r->version);
         return;
     }
-    r->state = 1;
     snprintf(path, sizeof path, "LIBS:%s", r->id);
     lock = Lock((CONST_STRPTR)path, SHARED_LOCK);
-    if (lock) {
-        UnLock(lock);
+    if (!lock) {
+        r->state = 1;
+        if (r->min_version)
+            snprintf(r->detail, sizeof r->detail,
+                     "not available at version %" PRIu64 " or later",
+                     r->min_version);
+        else
+            snprintf(r->detail, sizeof r->detail, "not on this machine");
+        return;
+    }
+    UnLock(lock);
+    r->version = ak_library_file_version(path, r->id);
+    if (r->version >= 0) {
+        r->state = (uint64_t)r->version >= r->min_version ? 0 : 1;
         snprintf(r->detail, sizeof r->detail,
-                 "%s exists but does not open%s", path,
-                 r->min_version ? " at the required version" : "");
-    } else if (r->min_version)
+                 r->state ? "%s is version %ld, %" PRIu64 " or later is needed"
+                          : "%s, version %ld",
+                 path, r->version, r->min_version);
+    } else {
+        r->state = r->min_version ? 2 : 0;
         snprintf(r->detail, sizeof r->detail,
-                 "not available at version %" PRIu64 " or later",
-                 r->min_version);
-    else
-        snprintf(r->detail, sizeof r->detail, "not on this machine");
+                 r->min_version ? "%s is there, but its version could not be read"
+                                : "%s", path);
+    }
 }
 /* Resources guarantee a Node, not a Library (FileSysResource is one example).
  * Only devices expose lib_Version. A device that is not loaded but present
@@ -428,9 +481,11 @@ apkg_status ak_plan_system_check(const apkg_plan *p) {
         probe(&r);
         if (r.version >= 0)
             snprintf(now, sizeof now, "%ld", r.version);
+        /* A version that could not be read from the file may be known once
+         * another program has loaded the library: nothing has changed. */
         if (!ak_equal(&j, ak_member(&j, (int)i, "state"),
                       state_names[r.state]) ||
-            strcmp(version, now))
+            (*version && *now && strcmp(version, now)))
             code = APKG_STALE;
     }
     ak_json_free(&j);
