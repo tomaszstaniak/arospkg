@@ -775,7 +775,7 @@ apkg_status ak_sources_refresh(const char *root, const char *name, int json,
         if (!code && first) {
             code = first;
             ak_fail(e, code,
-                    "a source has no usable index; see the refresh report",
+                    "a software source has no usable catalogue",
                     root);
         }
     }
