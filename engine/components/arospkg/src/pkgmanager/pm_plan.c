@@ -368,6 +368,13 @@ static void only_line(buf *b, const pm_plan_pkg *k, const pm_plan_ctx *c)
     put(b, "\n");
 }
 
+/* A publisher known by its key alone: 32 hexadecimal digits, which tell the
+   user nothing. Technical details has them. */
+static int is_id(const char *s)
+{
+    return strlen(s) == 32 && strspn(s, "0123456789abcdef") == 32;
+}
+
 size_t pm_plan_format(const pm_plan *p, const pm_plan_ctx *c, char *out, size_t n)
 {
     buf b;
@@ -393,7 +400,7 @@ size_t pm_plan_format(const pm_plan *p, const pm_plan_ctx *c, char *out, size_t 
         }
         if (k->selected) arriving++;
         if (k->selected && !k->system && !k->verified) { if (k->unsigned_) unsigned_++; else unverified++; }
-        if (k->publisher[0] && !strstr(publishers, k->publisher) && strlen(publishers) + strlen(k->publisher) + 3 < sizeof publishers)
+        if (k->publisher[0] && !is_id(k->publisher) && !strstr(publishers, k->publisher) && strlen(publishers) + strlen(k->publisher) + 3 < sizeof publishers)
             snprintf(publishers + strlen(publishers), sizeof publishers - strlen(publishers), "%s%s",
                      publishers[0] ? ", " : "", k->publisher);
     }
@@ -412,6 +419,7 @@ size_t pm_plan_format(const pm_plan *p, const pm_plan_ctx *c, char *out, size_t 
     }
     if (changes) {
         if (!only) put(&b, "\n");
+        if (c && c->location && arriving && !p->system) put(&b, "\33bLocation:\33n %s\n", c->location);
         if (p->nchannels) {
             put(&b, "\33bFrom:\33n ");
             for (i = 0; i < p->nchannels; i++) {
@@ -422,8 +430,7 @@ size_t pm_plan_format(const pm_plan *p, const pm_plan_ctx *c, char *out, size_t 
         }
         for (i = 0; i < p->n; i++)
             if (p->v[i].selected && p->v[i].changed && p->v[i].archive[0])
-                put(&b, "\33bFrom:\33n AROS Archives, %s\n\33bSignature:\33n none. The author cannot be verified.\n"
-                        "\33bSHA-256:\33n %s (calculated from the download)\n", p->v[i].archive, p->v[i].sha256);
+                put(&b, "\33bFrom:\33n AROS Archives\n\33bSignature:\33n none. The author cannot be verified.\n");
         if (c && c->release && arriving) put(&b, "\33bRelease:\33n %s\n", c->release);
         if (publishers[0]) put(&b, "\33bPublisher:\33n %s\n", publishers);
         /* Of what comes in: a removal has nothing to say about signatures. */
@@ -496,6 +503,7 @@ int pm_progress_text(int phase, const char *unit, const char *subject, unsigned 
         s = s ? s + 1 : subject;
         if (!strcmp(s, "current")) s = "the catalogue";     /* a channel's newest snapshot */
         if (strspn(s, "0123456789abcdef") < 32 && !strchr(s, ':')) snprintf(what, sizeof what, " %s", s);
+        if (strstr(s, "-aros-") && !strchr(s, '.')) what[0] = 0;    /* the build's target: the user's own system */
         if (what[0] && strlen(s) > 32) snprintf(what + 30, sizeof what - 30, "...");
     }
     if (known && total) pct = done >= total ? 100 : (int)(done * 100 / total);
@@ -516,6 +524,39 @@ int pm_progress_text(int phase, const char *unit, const char *subject, unsigned 
 static int has(const char *s, const char *word)
 {
     return s && strstr(s, word) != NULL;
+}
+
+/* Free space and write protection explain what could not be written, and
+   nothing else. */
+static const char *io_advice(const char *m)
+{
+    static const char *const writing[] = {"write", "written", "create", "make a directory", "full", "put ", "replace",
+                                          "set aside", "set the", "flush", "rename", "move", "copy", "delete", "remove", "save"};
+    size_t i;
+    if (has(m, "cannot read") || has(m, "be read") || has(m, "cannot find") || has(m, "look for"))
+        return "Check that the volume is available and that the file can be read.";
+    for (i = 0; i < sizeof writing / sizeof writing[0]; i++)
+        if (has(m, writing[i])) return "Check that the volume has free space and is not write-protected.";
+    return "Check that the volume is available.";
+}
+
+pm_restart pm_explain_plain(int status, const char *message, const char *subject, const char *root,
+                            char *what, size_t whatn, char *todo, size_t todon)
+{
+    pm_restart r = pm_explain(status, message, subject, root, what, whatn, todo, todon);
+    const char *m = message ? message : "";
+    switch (status) {
+    case APKG_BUSY: case APKG_RECOVERY_REQUIRED: case APKG_NETWORK: case APKG_NOMEM: case APKG_IO: case APKG_LIMIT:
+        return r;       /* true whoever asks */
+    case APKG_INVALID:
+        /* An archive that could not be unpacked: for want of room, or damaged. */
+        snprintf(todo, todon, "%s", has(m, "write") || has(m, "create") || has(m, "full") ? io_advice(m) : "");
+        return PM_RESTART_NONE;
+    }
+    /* The reason is all there is: no other package, no trust and no plan is
+       involved, and nothing has to be recovered. */
+    if (todon) todo[0] = 0;
+    return PM_RESTART_NONE;
 }
 
 pm_restart pm_explain(int status, const char *message, const char *subject, const char *root,
@@ -607,7 +648,7 @@ pm_restart pm_explain(int status, const char *message, const char *subject, cons
         t = "Install the missing requirement first, or contact the publisher.";
         break;
     case APKG_IO:
-        t = "Check that the volume has free space and is not write-protected.";
+        t = io_advice(m);
         break;
     case APKG_LIMIT:
         t = "An apkg limit was exceeded. Disable some software sources or close other programs, then try again.";

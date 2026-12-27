@@ -52,4 +52,12 @@ Object *pic_label_button(const char *label, const char *widest);
    exactly `width` pixels wide. A list's column is as wide as its widest
    cell, so this is how a column is given a width. */
 Object *pic_heading(const char *label, int width);
+
+/* A progress bar with a line of text in it, drawn without a flash. Its size
+   does not depend on the text. */
+Object *pic_bar(void);
+/* pct 0 to 100, or -1 to leave the bar where it is (the amount is not known).
+   Draws only when something changed. `text` is copied, and shown as it is:
+   the Gauge class of Zune takes it for a printf format. */
+void pic_bar_set(Object *o, int pct, const char *text);
 #endif

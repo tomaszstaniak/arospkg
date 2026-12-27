@@ -1225,6 +1225,8 @@ static pkg_status run_app(pkg_ctx *c, const char *what, const char *const *args,
     if (st != PKG_OK) return st;
     pr_text(r.how, 0);
     if (r.waited && r.rc > 0) *rc = (int)r.rc;
+    /* Accepted and not seen: no error, but a script can tell. */
+    if (r.mode == PKG_LAUNCH_WORKBENCH && !r.confirmed && !r.already) *rc = 5;
     return PKG_OK;
 }
 

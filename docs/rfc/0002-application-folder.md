@@ -136,8 +136,11 @@ What `apkg-pack` writes for Folio 0.4.1 (shortened):
    its own process and reports a failed load to nobody (its handler has a
    `FIXME: report error somehow?`), while the call has already returned
    success. So a workbench start is reported as started only when a new
-   process of the program's name appears within 20 seconds; otherwise the
-   user is told it was not seen running. A shell start reports the
+   process of the program's name appears within 20 seconds. Not seeing one is
+   no proof of a failure: a program that runs once ends its second process
+   at once. The user is then told that it is already running, or that the
+   start was not confirmed. It is an error only when Workbench refuses the
+   request or `LoadSeg` cannot load the file. A shell start reports the
    program's return code (apkg) or that it was started in its own window
    (PkgManager).
 7. **Nothing else.** Starting installs nothing, changes no settings and

@@ -79,6 +79,7 @@ typedef struct {
     void *user;
     const char *requested;          /* the package the user chose; NULL for Update all */
     const char *title;              /* "Install folio", "Update all", ... */
+    const char *location;           /* a new installation: the drawer it goes to; or NULL */
     const char *release;            /* "Testing", "Experimental": what is chosen is not Stable; or NULL */
 } pm_plan_ctx;
 
@@ -119,4 +120,8 @@ typedef enum {
    restart has to do with it. `root` is named in the recovery command. */
 pm_restart pm_explain(int status, const char *message, const char *subject, const char *root,
                       char *what, size_t whatn, char *todo, size_t todon);
+/* The same for a job that changes no installed package (Run,
+   Download, Extract): the reason, and advice only where it applies to them. */
+pm_restart pm_explain_plain(int status, const char *message, const char *subject, const char *root,
+                            char *what, size_t whatn, char *todo, size_t todon);
 #endif

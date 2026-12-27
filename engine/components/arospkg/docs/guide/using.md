@@ -116,8 +116,9 @@ Shell or with PkgManager's **Run** button. There are two kinds:
   drawer. You do not need to type `Stack` first. Files after the name are
   passed as if you had dropped them on the program (Folio opens the PDF).
   apkg says `Started folio from its icon (stack 8388608 bytes from
-  Folio.info)` only once the program's process has appeared; if it does
-  not appear within 20 seconds, apkg says so instead of claiming success.
+  Folio.info)` only once the program's process has appeared. A program that
+  runs only once is reported as already running, and one whose process does
+  not appear within 20 seconds as not confirmed.
 - **Shell programs** run in your Shell window, in the directory the package
   names, with the words after the name as their arguments. apkg returns
   the program's return code, so `apkg run grep ...` can be used in scripts.

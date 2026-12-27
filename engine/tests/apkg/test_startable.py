@@ -49,6 +49,11 @@ class Startable(unittest.TestCase):
             self.assertEqual(fields[2], '')
             self.assertEqual(fields[3:], [str(program), ''])
             self.assertEqual(startable(root, 'demo'), (0, out))
+            # `apkg info` says how it is started, with the fields of 0.8.
+            info = subprocess.run([str(CLI), '--root', str(root), 'info', 'demo'], capture_output=True, text=True)
+            self.assertEqual(info.returncode, 0, info.stderr)
+            launch = json.loads(info.stdout)['launch']
+            self.assertEqual((launch['executable'], launch['mode']), ('program', 'shell'))
             # The application's own name, when its description gives one.
             record = root / 'demo/application.json'
             app = json.loads(record.read_text())

@@ -4,6 +4,7 @@
  * The kept presentation layer (pm_media.h). */
 #include "pm_media.h"
 #include "job.h"
+#include "pm_status.h"
 #include "apkg_client.h"
 #include "../libpkg/util.h"
 #include "../libpkg/zip.h"
@@ -300,6 +301,6 @@ pkg_status pm_media_job(void *arg, pkg_err *e)
 {
     job *j = arg;
     pkg_status st = j->kind == JOB_PRESENT_GALLERY ? gallery(j, e) : catalogue(j, e);
-    j->done->common_status = st == PKG_OK ? APKG_OK : st == PKG_E_CANCELLED ? APKG_CANCELLED : APKG_IO;
+    j->done->common_status = pm_status(st);
     return st;
 }

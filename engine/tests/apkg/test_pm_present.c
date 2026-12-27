@@ -78,7 +78,12 @@ static void plans(void)
     CHECK(strstr(out, "From:\33n efefefefefefefefefefefefefefefef, AROS Packages") != NULL);
     CHECK(strstr(out, "verified for every package") != NULL);
     CHECK(strstr(out, "restart") == NULL);
-    CHECK(!strstr(out, "SHA-256") && !strstr(out, "Release"));
+    CHECK(!strstr(out, "SHA-256") && !strstr(out, "Release") && !strstr(out, "Location"));
+    CHECK(!strstr(out, "Publisher") && !strstr(out, "abababababababababababababababab"));    /* known by a key alone */
+    c.location = "Work:Text";
+    pm_plan_format(&p, &c, out, sizeof out);
+    CHECK(strstr(out, "\33bLocation:\33n Work:Text\n") != NULL);
+    c.location = NULL;
     c.release = "Experimental";
     pm_plan_format(&p, &c, out, sizeof out);
     CHECK(strstr(out, "\33bRelease:\33n Experimental") != NULL);
@@ -89,7 +94,9 @@ static void plans(void)
     snprintf(q.v[0].archive, sizeof q.v[0].archive, "app.x86_64-aros.zip");
     snprintf(q.v[0].sha256, sizeof q.v[0].sha256, "%064d", 7);
     pm_plan_format(&q, &c, out, sizeof out);
-    CHECK(strstr(out, "From:\33n AROS Archives, app.x86_64-aros.zip") != NULL);
+    CHECK(strstr(out, "From:\33n AROS Archives\n") != NULL);
+    /* The file and its digest are a click away, in Technical details. */
+    CHECK(!strstr(out, "app.x86_64-aros.zip") && !strstr(out, "SHA-256") && !strstr(out, q.v[0].sha256));
     CHECK(strstr(out, "Signature:\33n none. The author cannot be verified.") != NULL);
     CHECK(strstr(out, "uploaded 2026-12-24") != NULL && !strstr(out, "verified for every"));
     free(t);
@@ -190,6 +197,8 @@ static void progress(void)
     char t[128];
     CHECK(pm_progress_text(APKG_PHASE_FETCH, "bytes", "folio", 1258291, 3565158, 1, t, sizeof t) == 35);
     CHECK(!strcmp(t, "Downloading folio: 1.2 MB of 3.4 MB"));
+    pm_progress_text(0, "bytes", "x86_64-aros-v1-native", 1258291, 3565158, 1, t, sizeof t);
+    CHECK(!strcmp(t, "Checking: 1.2 MB of 3.4 MB"));
     CHECK(pm_progress_text(APKG_PHASE_FETCH, "bytes", "", 2048, 0, 0, t, sizeof t) == -1);
     CHECK(!strcmp(t, "Downloading: 2 KB"));
     CHECK(pm_progress_text(APKG_PHASE_APPLY, "files", "app/Drawer/program", 3, 5, 1, t, sizeof t) == 60);
@@ -233,6 +242,30 @@ static void explain(void)
                      what, sizeof what, todo, sizeof todo) == PM_RESTART_SYSTEM);
     CHECK(pm_explain(99, "", "", "R", what, sizeof what, todo, sizeof todo) == PM_RESTART_NONE);
     CHECK(!strcmp(what, "refused (status 99)"));
+    /* The disk is named only where something could not be written. */
+#define DISK "free space"
+    pm_explain(APKG_IO, "cannot write", "Work:x", "R", what, sizeof what, todo, sizeof todo);
+    CHECK(strstr(todo, DISK) != NULL);
+    pm_explain(APKG_IO, "cannot read the installed record", "Work:x", "R", what, sizeof what, todo, sizeof todo);
+    CHECK(!strstr(todo, DISK) && strstr(todo, "can be read"));
+    pm_explain(APKG_IO, "no random root identity", "", "R", what, sizeof what, todo, sizeof todo);
+    CHECK(!strstr(todo, DISK));
+    /* A program that does not start, and an archive that is not there. */
+    CHECK(pm_explain_plain(APKG_UNSUPPORTED, "the program cannot be loaded: object not found", "", "R", what, sizeof what,
+                           todo, sizeof todo) == PM_RESTART_NONE);
+    CHECK(!strcmp(what, "the program cannot be loaded: object not found") && !todo[0]);
+    pm_explain_plain(APKG_NOT_FOUND, "not installed", "", "R", what, sizeof what, todo, sizeof todo);
+    CHECK(!todo[0]);
+    pm_explain_plain(APKG_CONFLICT, "a file of this name already exists", "RAM:x.zip", "R", what, sizeof what, todo, sizeof todo);
+    CHECK(!todo[0]);
+    pm_explain_plain(APKG_INTEGRITY, "the archive's size does not match the catalogue", "", "R", what, sizeof what, todo, sizeof todo);
+    CHECK(!todo[0]);
+    pm_explain_plain(APKG_INVALID, "damaged entry", "", "R", what, sizeof what, todo, sizeof todo);
+    CHECK(!todo[0]);
+    pm_explain_plain(APKG_INVALID, "cannot write Docs/a.txt", "", "R", what, sizeof what, todo, sizeof todo);
+    CHECK(strstr(todo, DISK) != NULL);
+    pm_explain_plain(APKG_NETWORK, "connection refused", "", "R", what, sizeof what, todo, sizeof todo);
+    CHECK(strstr(todo, "network connection") && !strstr(todo, DISK));
 }
 
 static const char catalogue[] =

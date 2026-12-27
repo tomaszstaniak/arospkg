@@ -91,6 +91,42 @@ static void test_check_add(void)
     }
 }
 
+/* System Updates tells its states apart, and offers nothing that is not there. */
+static void test_system_page(void)
+{
+    char out[1200];
+    pm_system_facts f = {.root_state = "absent", .diagnostic = "", .cpu = "x86_64", .abi = "v1",
+                         .exec = "$VER: exec 51.21 (14.12.2026)\r\n", .root = "SYS:", .volume = "AROS", .distribution = "",
+                         .version = "", .build = "", .source = "", .how = "HOW", .check = ""};
+    assert(pm_system_state_of(&f) == PM_SYS_UNREGISTERED);
+    pm_system_text(&f, out, sizeof out);
+    assert(strstr(out, "AROS x86_64, ABIv1\n") && strstr(out, "exec 51.21 (14.12.2026)\n") && !strchr(out, '\r'));
+    assert(strstr(out, "SYS: (AROS:)\n") && strstr(out, "no record of the files") && strstr(out, "follow the instructions"));
+    assert(!strstr(out, "HOW") && !strstr(out, "Update source") && !strstr(out, "ISO"));
+    f.root_state = "legacy"; assert(pm_system_state_of(&f) == PM_SYS_UNREGISTERED);
+    f.root_state = "ready"; assert(pm_system_state_of(&f) == PM_SYS_UNREGISTERED);     /* applications in SYS: only */
+    f.has_system_package = 1;
+    f.distribution = "Example"; f.version = "1.0"; f.build = "20261124";
+    assert(pm_system_state_of(&f) == PM_SYS_NO_SOURCE);
+    pm_system_text(&f, out, sizeof out);
+    assert(strstr(out, "Example 1.0\n") && strstr(out, "20261124\n") && !strstr(out, "exec") && strstr(out, "no update source is set"));
+    f.source = "example.org"; assert(pm_system_state_of(&f) == PM_SYS_READY);
+    pm_system_text(&f, out, sizeof out);
+    assert(strstr(out, "example.org\n") && strstr(out, "HOW"));
+    f.check = "cannot be reached"; f.check_failed = 1; assert(pm_system_state_of(&f) == PM_SYS_UNREACHABLE);
+    pm_system_text(&f, out, sizeof out);
+    assert(strstr(out, "cannot be reached") && strstr(out, "was not changed") && !strstr(out, "HOW"));
+    f.root_state = "pending"; assert(pm_system_state_of(&f) == PM_SYS_INTERRUPTED);
+    pm_system_text(&f, out, sizeof out);
+    assert(strstr(out, "apkg recover SYS:"));
+    f.root_state = "invalid"; f.diagnostic = "bad record"; assert(pm_system_state_of(&f) == PM_SYS_DAMAGED);
+    pm_system_text(&f, out, sizeof out);
+    assert(strstr(out, "cannot read its records") && strstr(out, "Reason: bad record"));
+    f.root_state = "unreadable"; assert(pm_system_state_of(&f) == PM_SYS_DAMAGED);
+    pm_system_text(&f, out, 40);
+    assert(strlen(out) == 39);
+}
+
 static void test_system(void)
 {
     pm_sources s;
@@ -478,6 +514,7 @@ int main(void)
     test_time_and_freshness();
     test_check_add();
     test_system();
+    test_system_page();
     test_catalogue();
     test_restart_and_details();
     test_rows();

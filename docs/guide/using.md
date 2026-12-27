@@ -167,8 +167,12 @@ A package with launch information can be started by name, from the Shell or with
   their own drawer, with the stack size and tool types from the icon. Files
   after the name are passed as if dropped on the icon (Folio opens the PDF).
   apkg waits for the program's process to appear and then prints `Started
-  folio from its icon (stack 8388608 bytes from Folio.info).`; after 20 seconds
-  without one it reports that the program did not start.
+  folio from its icon (stack 8388608 bytes from Folio.info).`; some programs
+  run only once: started again, they bring up their window and the new process
+  ends. For those apkg prints that the program is already running. If no
+  process appears within 20 seconds, apkg says that the start was not
+  confirmed and returns 5; the program may still be loading. An error means
+  that Workbench refused the request or the program's file cannot be loaded.
 - **Shell programs** run in your Shell window, in the directory the package
   specifies, with the remaining words as arguments. apkg returns the program's
   return code, so `apkg run grep ...` can be used in scripts. PkgManager

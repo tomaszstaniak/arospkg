@@ -4,6 +4,7 @@
 #include "pm_sources.h"
 #include "../libpkg/json.h"
 #include <ctype.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -176,6 +177,73 @@ int pm_source_check_add(const pm_sources *existing, const char *name, const char
     memcpy(channel_out, id, sizeof id);
     if (why && whyn) why[0] = 0;
     return 0;
+}
+
+pm_system_state pm_system_state_of(const pm_system_facts *f)
+{
+    /* arospkg 0.8 kept applications only, and a root can hold nothing else. */
+    if (!strcmp(f->root_state, "absent") || !strcmp(f->root_state, "legacy")) return PM_SYS_UNREGISTERED;
+    if (!strcmp(f->root_state, "pending")) return PM_SYS_INTERRUPTED;
+    if (strcmp(f->root_state, "ready")) return PM_SYS_DAMAGED;
+    if (!f->has_system_package) return PM_SYS_UNREGISTERED;
+    if (!f->source[0]) return PM_SYS_NO_SOURCE;
+    return f->check_failed ? PM_SYS_UNREACHABLE : PM_SYS_READY;
+}
+
+static void say(char *out, size_t n, const char *f, ...)
+{
+    size_t k = strlen(out);
+    va_list a;
+    va_start(a, f);
+    if (k < n) vsnprintf(out + k, n - k, f, a);
+    va_end(a);
+}
+
+void pm_system_text(const pm_system_facts *f, char *out, size_t n)
+{
+    pm_system_state st = pm_system_state_of(f);
+    if (!n) return;
+    out[0] = 0;
+    if (f->distribution[0]) say(out, n, "\33bDistribution:\33n %s %s\n", f->distribution, f->version);
+    say(out, n, "\33bSystem:\33n AROS %s, ABI%s\n", f->cpu, f->abi);
+    if (f->build[0]) say(out, n, "\33bAROS build:\33n %s\n", f->build);
+    else if (f->exec) {
+        const char *v = !strncmp(f->exec, "$VER: ", 6) ? f->exec + 6 : f->exec;
+        int len = (int)strcspn(v, "\r\n");
+        if (len) say(out, n, "\33bRunning kernel:\33n %.*s\n", len, v);
+    }
+    say(out, n, f->volume[0] ? "\33bSystem volume:\33n %s (%s:)\n" : "\33bSystem volume:\33n %s\n", f->root, f->volume);
+    if (st == PM_SYS_READY || st == PM_SYS_UNREACHABLE) say(out, n, "\33bUpdate source:\33n %s\n", f->source);
+    say(out, n, "\n");
+    switch (st) {
+    case PM_SYS_UNREGISTERED:
+        say(out, n, "apkg cannot update this AROS: it has no record of the files that\n"
+                    "belong to the system. This is normal when apkg was added to an\n"
+                    "AROS that was already installed.\n\n"
+                    "Applications and apkg itself are updated here. To update AROS,\n"
+                    "follow the instructions of the distribution or build you installed.");
+        break;
+    case PM_SYS_NO_SOURCE:
+        say(out, n, "apkg manages this system, but no update source is set for it, so\n"
+                    "apkg cannot check for updates.\n\n"
+                    "Ask the publisher of your distribution whether it has an update\n"
+                    "source. Applications are updated as usual.");
+        break;
+    case PM_SYS_UNREACHABLE:
+        say(out, n, "%s\n\nThe installed system was not changed. Try again later.", f->check);
+        break;
+    case PM_SYS_INTERRUPTED:
+        say(out, n, "An operation on the system's records was interrupted. To finish or\n"
+                    "undo it, run in a Shell:\n\napkg recover %s", f->root);
+        break;
+    case PM_SYS_DAMAGED:
+        say(out, n, "apkg cannot read its records of this system, so it cannot check\n"
+                    "for system updates. Nothing was changed.\n\n%s%s", f->diagnostic[0] ? "Reason: " : "", f->diagnostic);
+        break;
+    case PM_SYS_READY:
+        say(out, n, "%s", f->check[0] ? f->check : f->how);
+        break;
+    }
 }
 
 int pm_system_parse(const char *text, pm_system_source *out)

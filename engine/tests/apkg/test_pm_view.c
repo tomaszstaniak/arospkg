@@ -74,7 +74,7 @@ int main(int argc, char **argv)
         apkg_observer observer = {stop, &seen, NULL};
         rc = pm_view_archive_get(argv[1], argv[3], argc > 5 && *argv[5], argv[4], cancel ? &observer : NULL, how, sizeof how,
                                  why, sizeof why);
-        if (cancel) return rc == 1 && seen == 1 ? 0 : 20;
+        if (cancel) return rc == APKG_CANCELLED && seen == 1 ? 0 : 20;
         rc = rc ? 10 : 0;
         snprintf(out, sizeof out, "%s", rc ? why : how);
     }

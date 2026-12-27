@@ -361,13 +361,16 @@ const char *pkg_run_word(pkg_run_state);   /* "ready", "no-description", ... */
  * gets a console window of its own and runs on.
  *
  * workbench.library loads the program on its own process and reports a
- * failure to nobody, so success is only claimed for what was seen: a new
- * process of the program's name (`confirmed`), or a Shell command's return
- * code. PKG_E_LAUNCH, with the reason, when it cannot be started. */
+ * failure to nobody, so what is claimed is what was seen: a new process of
+ * the program's name (`confirmed`), one that ran before and no other
+ * (`already`), or neither: Workbench took the request and the start is not
+ * confirmed, which is no error. For a Shell command, its return code.
+ * PKG_E_LAUNCH, with the reason, when it cannot be started. */
 #define PKG_RUN_WAIT 1
 typedef struct {
     pkg_launch_mode mode;
     int  confirmed;      /* workbench: a new process of that name appeared */
+    int  already;        /* workbench: it was running before, and no other stayed */
     int  waited;         /* shell + PKG_RUN_WAIT: rc is the command's       */
     long rc;
     char how[200];       /* what was done, in the user's words */

@@ -71,7 +71,10 @@ class Classic(test_takeover.Takeover):
             self.assertIn('nothing to upgrade to', self.run_('upgrade', 'newer', code=10))
             self.assertIn('already installed', self.run_('install', 'newer', code=10))
             self.assertRegex(self.run_('verify', 'newer'), r'newer: 2 as installed, 1 changed locally, 0 missing, 1 not')
-            self.assertEqual(json.loads(self.run_('info', 'newer'))['version'], '2.0')
+            info = json.loads(self.run_('info', 'newer'))
+            self.assertEqual(info['version'], '2.0')
+            # Two fields of 0.8's record, kept for scripts that read them.
+            self.assertIn(info['icon']['state'], ('installed', 'kept-existing', 'none'))
             # One name that fails does not keep the next from being done.
             self.s.offer(self.s.main, 'fresh', '1.0', b'fresh')
             self.run_('update')

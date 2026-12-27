@@ -32,7 +32,8 @@ int pm_view_verified(const char *report, char *out, size_t n);
 char *pm_view_legacy_search(const char *root);
 char *pm_view_legacy_installed(const char *root);
 /* What still works there without importing. verify: the report, malloc'd, as
-   the engine words one. Return 0, or -1 with the reason in `why`. */
+   the engine words one. verify and refresh return an engine status with the
+   reason in `why`; folder returns 0 or -1. */
 int pm_view_legacy_verify(const char *root, const char *id, char **report, char *why, size_t n);
 int pm_view_legacy_folder(const char *root, const char *id, char *folder, size_t size, char *why, size_t n);
 int pm_view_legacy_refresh(const char *root, char *why, size_t n);
@@ -40,12 +41,15 @@ int pm_view_legacy_refresh(const char *root, char *why, size_t n);
    or NULL. all: those for other systems too. */
 char *pm_view_archive_rows(const char *root, int all);
 /* Download an archive of AROS Archives into `drawer`, or unpack it into a new
-   drawer there. `how` says where it is, with its SHA-256. 0, or -1. */
+   drawer there. `how` says where it is, with its SHA-256. An engine status,
+   with the reason in `why`. */
 struct apkg_observer;
 int pm_view_archive_get(const char *root, const char *id, int unpack, const char *drawer, const struct apkg_observer *,
                         char *how, size_t size, char *why, size_t n);
 /* Start an installed application, in either kind of drawer. A Shell program
    gets a console window of its own and nobody waits for its end. `how` says
-   what was started. */
+   what was started, or that it runs already, or that the start was not
+   confirmed. An engine status; APKG_UNSUPPORTED for a program that cannot be
+   started. */
 int pm_view_run(const char *root, const char *id, char *how, size_t size, char *why, size_t n);
 #endif

@@ -348,7 +348,7 @@ The client skips unknown keys and does not decode JSON string escapes; the gener
 
 ## The local registry
 
-This section describes the registry of arospkg 0.8. apkg 1.1 keeps its own records in `<root>/.apkg`, and `apkg info <id>` prints a JSON object with some of the same fields for a package it installed; `icon`, `previous` and `launch`, among others, are missing there.
+This section describes the registry of arospkg 0.8. apkg 1.1 keeps its own records in `<root>/.apkg`, and `apkg info <id>` prints a JSON object with some of the same fields for a package it installed. `icon` has `state` and, for an icon apkg made, `sha256`; `launch` is as below. `previous` is missing: it named two files of the 0.8 store. `apkg show <id>` says whether a rollback is possible.
 
 Written by the client, one file per installed package, as `<root>/db/installed/<id>.json`. The default root is `SYS:Packages`. In arospkg 0.8, `apkg info <id>` prints it. This historical example was recorded with 0.3 on 29 September 2026. Its contents list is shortened to one file. It illustrates the base registry fields; later clients also record launch metadata, relations and package notes when present:
 

@@ -3,6 +3,7 @@
  * See pm_selfup.h. The hand-off is arospkg 0.8's, unchanged: an older
  * window hands its update to this version's apkg and the other way round. */
 #include "pm_selfup.h"
+#include "pm_status.h"
 #include "../libpkg/util.h"
 #include "../libpkg/internal.h"
 #include "apkg_client.h"
@@ -19,9 +20,7 @@
 
 static void outcome(job *j, pkg_status st)
 {
-    j->done->common_status = st == PKG_OK ? APKG_OK : st == PKG_E_CANCELLED ? APKG_CANCELLED
-                           : st == PKG_E_LOCKED ? APKG_BUSY : st == PKG_E_NETWORK ? APKG_NETWORK
-                           : st == PKG_E_NOMEM ? APKG_NOMEM : APKG_IO;
+    j->done->common_status = pm_status(st);
 }
 
 static void on_progress(void *user, const pkg_progress_ev *ev, int *cancel)
@@ -193,7 +192,7 @@ void pm_takeover_text(const char *report, const char *root, const char *lead, ch
 int pm_su_check_text(const su_job *s, const pkg_release *r, const char *version, char *out, size_t n)
 {
     const su_install *in = &s->in;
-    int older = 0, current = 0, newer = 0, i, shown = 0;
+    int i, shown = 0;
     size_t k;
     if (r->found != 1) {
         snprintf(out, n, "The latest release (%s) is not available for %s.\nInstalled: PkgManager %s",
@@ -220,33 +219,27 @@ int pm_su_check_text(const su_job *s, const pkg_release *r, const char *version,
             return 0;
         }
     }
-    if (s->located && s->where.kind == SU_WHERE_HOME) {
-        int pkg_current = in->home == SU_HOME_MANAGED && in->managed_version[0]
-                          && pkg_release_vercmp(in->managed_version, r->version) >= 0;
-        for (i = 0; i < in->n; i++) {
-            const su_file *f = &in->f[i];
-            const char *w;
-            if (f->role != SU_APKG && f->role != SU_PKGMANAGER) continue;
-            if (f->owner[0]) continue;      /* a copy that is a package's */
-            w = su_state_word(f, r->version);
-            if (!(pkg_current && !f->copy)) {
-                if (!strcmp(w, "older") || !strcmp(w, "unknown")) older++;
-                if (!strcmp(w, "current")) current++;
-                if (!strcmp(w, "newer")) newer++;
+    {
+        char because[PKG_MAXPATH + 300] = "";
+        su_decision d;
+        if (s->located && s->where.kind == SU_WHERE_HOME) {
+            for (i = 0; i < in->n; i++) {
+                const su_file *f = &in->f[i];
+                if (f->role != SU_APKG && f->role != SU_PKGMANAGER) continue;
+                if (f->owner[0]) continue;      /* a copy that is a package's */
+                if (k < n)
+                    k += (size_t)snprintf(out + k, n - k, "%s%s %s (%s)", shown++ ? ", " : "",
+                                          f->copy ? (const char *)FilePart((STRPTR)f->path) : su_role_name(f->role),
+                                          f->version[0] ? f->version : "?", su_state_word(f, r->version));
             }
-            if (k < n)
-                k += (size_t)snprintf(out + k, n - k, "%s%s %s (%s)", shown++ ? ", " : "",
-                                      f->copy ? (const char *)FilePart((STRPTR)f->path) : su_role_name(f->role),
-                                      f->version[0] ? f->version : "?", w);
+            d = su_decide(in, r->version, because, sizeof because);
+        } else d = r->cmp < 0 ? SU_D_UPDATE : r->cmp > 0 ? SU_D_NEWER : SU_D_CURRENT;
+        if (k < n) {
+            if (because[0]) snprintf(out + k, n - k, "\n%s", because);
+            else snprintf(out + k, n - k, "\n%s.", su_decision_text(d));
         }
-        if (su_managed_behind(in, r->version)) older++;
-        if (in->home == SU_HOME_MANAGED && in->managed_version[0]
-            && pkg_release_vercmp(in->managed_version, r->version) > 0) newer++;
-    } else if (r->cmp < 0) older++;
-    else if (r->cmp > 0) newer++;
-    if (k < n)
-        snprintf(out + k, n - k, "\n%s", su_verdict(older, current, newer));
-    return !newer && older > 0;
+        return d == SU_D_UPDATE;
+    }
 }
 
 void pm_su_plan_text(const su_job *s, const char *version, char *out, size_t n)

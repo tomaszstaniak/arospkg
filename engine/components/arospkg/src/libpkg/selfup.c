@@ -162,24 +162,66 @@ const char *su_state_word(const su_file *f, const char *release)
     return c < 0 ? "older" : c == 0 ? "current" : "newer";
 }
 
-const char *su_verdict(int older, int current, int newer)
+static void count_version(const char *version, const char *release, const char *path, const char **ahead,
+                          const char **ahead_v, const char **unread, int *older, int *current, int *newer)
 {
-    if (newer && (older || current)) return "The installed versions of apkg and PkgManager do not match.";
-    if (newer) return "A newer version is installed.";
-    return older ? "Update available." : "Up to date.";
+    int c;
+    if (!version[0]) { if (!*unread) *unread = path; return; }
+    c = pkg_release_vercmp(version, release);
+    if (c < 0) (*older)++;
+    else if (!c) (*current)++;
+    else { if (!(*newer)++) { *ahead = path; *ahead_v = version; } }
 }
 
-int su_all_current(const su_install *in, const char *release)
+su_decision su_decide(const su_install *in, const char *release, char *why, size_t n)
 {
-    int i, programs = 0;
-    if (su_managed_behind(in, release)) return 0;
+    const char *ahead = NULL, *ahead_v = "", *unread = NULL;
+    int i, older = 0, current = 0, newer = 0;
+    /* At the release or past it, a managed home's record speaks for its
+       files: what differs in them is `apkg verify`'s business. */
+    int by_record = in->home == SU_HOME_MANAGED && in->managed_version[0]
+                    && pkg_release_vercmp(in->managed_version, release) >= 0;
+    if (n) why[0] = 0;
+    if (in->home == SU_HOME_MANAGED)
+        count_version(in->managed_version, release, in->drawer, &ahead, &ahead_v, &unread, &older, &current, &newer);
     for (i = 0; i < in->n; i++) {
-        if (in->f[i].role != SU_APKG && in->f[i].role != SU_PKGMANAGER) continue;
-        if (in->f[i].copy && in->f[i].owner[0]) continue;
-        programs++;
-        if (!in->f[i].version[0] || pkg_release_vercmp(in->f[i].version, release) != 0) return 0;
+        const su_file *f = &in->f[i];
+        if (f->role != SU_APKG && f->role != SU_PKGMANAGER) continue;
+        if (f->owner[0] || (by_record && !f->copy)) continue;
+        if (f->want_sha[0] && !strcmp(f->sha, f->want_sha)) { current++; continue; }
+        count_version(f->version, release, f->path, &ahead, &ahead_v, &unread, &older, &current, &newer);
     }
-    return programs > 0;
+    if (newer && (older || current) && !unread) {
+        snprintf(why, n, "The installed versions of apkg and PkgManager do not match. An update would replace %s (%s) "
+                         "with an older version (%s).", ahead, ahead_v, release);
+        return SU_D_MIXED;
+    }
+    if (unread || !(older + current + newer)) {
+        snprintf(why, n, "Cannot determine the installed version of %s.%s", unread ? unread : in->drawer,
+                 newer ? "" : " Install the release archive by hand to replace it.");
+        return SU_D_UNKNOWN;
+    }
+    return newer ? SU_D_NEWER : older ? SU_D_UPDATE : SU_D_CURRENT;
+}
+
+const char *su_decision_text(su_decision d)
+{
+    switch (d) {
+    case SU_D_CURRENT: return "Up to date";
+    case SU_D_UPDATE:  return "Update available";
+    case SU_D_NEWER:   return "A newer version is installed";
+    case SU_D_MIXED:   return "The installed versions do not match";
+    case SU_D_UNKNOWN: return "Cannot determine the installed version";
+    }
+    return "?";
+}
+
+su_decision su_fetch_if_due(const su_install *in, const char *release, int (*fetch)(void *user), void *user,
+                            int *rc, char *why, size_t n)
+{
+    su_decision d = su_decide(in, release, why, n);
+    *rc = d == SU_D_UPDATE ? fetch(user) : 0;
+    return d;
 }
 
 static const su_file *owned_home(const su_install *in)

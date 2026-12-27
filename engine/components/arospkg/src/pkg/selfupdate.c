@@ -296,22 +296,19 @@ int apkg_self_update(const char *current, const char *root, const su_opts *o)
         return fail(r.found ? "the release lists more than one archive for this system"
                             : "the latest stable release has no archive for this CPU and ABI", r.target);
     }
-    if (o->check) {
-        int older = su_managed_behind(&in, r.version), current = 0, newer = 0;
-        for (i = 0; i < in.n; i++) {
-            const char *s = su_state_word(&in.f[i], r.version);
-            if (in.f[i].role != SU_APKG && in.f[i].role != SU_PKGMANAGER) continue;
-            if (!strcmp(s, "older") || !strcmp(s, "unknown")) older++;
-            if (!strcmp(s, "current")) current++;
-            if (!strcmp(s, "newer")) newer++;
+    {
+        char because[PKG_MAXPATH + 300];
+        su_decision d = su_decide(&in, r.version, because, sizeof because);
+        if (d == SU_D_MIXED || d == SU_D_UNKNOWN) {
+            /* Nothing was asked to change by --check: the answer is not a failure. */
+            if (!o->check) return fail("not updated", because);
+            pr_text(because, 0);
+            return 0;
         }
-        if (newer) printf("%s\n", su_verdict(older, current, newer));
-        else if (older) printf("Update available. Install it with: apkg self-update\n");
-        else { pr_word(PR_GREEN, "Up to date"); putchar('\n'); }
-        return 0;
+        if (d != SU_D_UPDATE) { pr_word(PR_GREEN, su_decision_text(d)); putchar('\n'); return 0; }
+        if (o->check) { printf("%s. Install it with: apkg self-update\n", su_decision_text(d)); return 0; }
     }
 
-    if (su_all_current(&in, r.version)) { pr_word(PR_GREEN, "Up to date"); putchar('\n'); return 0; }
     if (su_precheck(&in, root, 0, &e) != PKG_OK) return fail_e(&e);
     stage_name(stage, sizeof stage);
     if (su_stage_release(&in, &r, NULL, stage, on_progress, NULL, &st, &e) != PKG_OK) {

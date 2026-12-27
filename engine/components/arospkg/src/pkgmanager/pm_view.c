@@ -4,6 +4,7 @@
 #include "../../../../src/apkg/view.h"
 #include "../../../../src/apkg/everyday.h"
 #include "pm_view.h"
+#include "pm_status.h"
 #include "rexxcmd.h"
 #include "../libpkg/updates.h"
 #include <stdio.h>
@@ -306,12 +307,13 @@ int pm_view_run(const char *root, const char *id, char *how, size_t size, char *
     pkg_ctx *c = NULL;
     how[0] = why[0] = 0;
     memset(&e, 0, sizeof e);
-    if (pkg_open(root, PKG_OPEN_READ, &c, &e) != PKG_OK) return said(&e, why, n);
-    st = view_run(c, id, NULL, 0, 0, &r, &e);
-    pkg_close(c);
-    if (st != PKG_OK) return said(&e, why, n);
-    snprintf(how, size, "%s", r.how);
-    return 0;
+    if ((st = pkg_open(root, PKG_OPEN_READ, &c, &e)) == PKG_OK) {
+        st = view_run(c, id, NULL, 0, 0, &r, &e);
+        pkg_close(c);
+    }
+    if (st != PKG_OK) said(&e, why, n);
+    else snprintf(how, size, "%s", r.how);
+    return pm_status(st);
 }
 
 int pm_view_legacy_verify(const char *root, const char *id, char **report, char *why, size_t n)
@@ -322,7 +324,7 @@ int pm_view_legacy_verify(const char *root, const char *id, char **report, char 
     pkg_status st;
     pkg_ctx *c = legacy_open(root, why, n);
     *report = NULL;
-    if (!c) return -1;
+    if (!c) return APKG_IO;
     memset(&e, 0, sizeof e);
     st = pkg_verify(c, id, &v, &listing, &e);
     pkg_close(c);
@@ -334,7 +336,7 @@ int pm_view_legacy_verify(const char *root, const char *id, char **report, char 
         else { snprintf(why, n, "not enough memory"); st = PKG_E_NOMEM; }
     } else said(&e, why, n);
     free(listing);
-    return st == PKG_OK ? 0 : -1;
+    return pm_status(st);
 }
 
 int pm_view_legacy_folder(const char *root, const char *id, char *folder, size_t size, char *why, size_t n)
@@ -359,7 +361,7 @@ int pm_view_legacy_refresh(const char *root, char *why, size_t n)
         else snprintf(why, n, "status %d", (int)code);
     }
     apkg_error_free(err);
-    return code ? -1 : 0;
+    return code;
 }
 
 char *pm_view_archive_rows(const char *root, int all)
@@ -387,5 +389,5 @@ int pm_view_archive_get(const char *root, const char *id, int unpack, const char
     if (st == PKG_OK) snprintf(how, size, "%s %s. SHA-256: %s", unpack ? "Extracted to" : "Downloaded to", path, sha);
     else snprintf(why, n, "%s%s%s", e.summary, e.detail[0] ? ": " : "", e.detail);
     if (c) pkg_close(c);
-    return st == PKG_OK ? 0 : st == PKG_E_CANCELLED ? 1 : -1;
+    return pm_status(st);
 }

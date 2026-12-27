@@ -24,7 +24,7 @@ The ABIv1 builds, for the PC and for the Raspberry Pi, need a nightly from 2026-
 - **Scripts must import first.** Add `apkg import` before the first command that changes something. Without it, such a command ends with exit code 5, also with `--yes`. `apkg import` can be repeated; when there is nothing to import, it returns 0.
 - **Installing needs the software source.** arospkg 0.8 could install from a saved archive without a network. apkg 1.1 must reach the source to install or upgrade, even if the archive is saved. `apkg rollback` works without a network.
 - **`apkg update`** ends with exit code 10 if no software source can be reached, and with 0 if at least one answered. The last catalogue stays in use.
-- **`apkg info` in scripts.** For packages installed by apkg 1.1, its JSON output has other fields than in 0.8: for example, `icon`, `launch` and `previous` are missing.
+- **`apkg info` in scripts.** For packages installed by apkg 1.1, its JSON output has other fields than in 0.8. `icon` has only `state` and `sha256`, and `previous`, which named files of the old store, is missing.
 
 The other commands and options of 0.8.8 work as before.
 

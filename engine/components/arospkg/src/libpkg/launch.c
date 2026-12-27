@@ -18,8 +18,14 @@
  *   - The library's handler loads the program on its own process and drops a
  *     failed LoadSeg silently ("FIXME: report error somehow?"), while the
  *     call has already returned TRUE. So the CPU of the file is checked
- *     before the call, and success is claimed only when a new process of
+ *     before the call, and "started" is claimed only when a new process of
  *     the program's name has been seen.
+ *
+ * No new process is no proof of a failure either. A program that runs once
+ * (a commodity, a launcher, anything that hands over to its first instance)
+ * ends its second process at once. So what was seen is said as it is:
+ * started, already running, or accepted by Workbench and not confirmed. An
+ * error is what Workbench refuses, or a file that LoadSeg cannot load.
  *
  * Shell mode runs `"<program>" <args>` through SystemTags in the declared
  * working directory, with the program icon's stack when it has one; the icon
@@ -44,8 +50,14 @@
 
 /* How long a Workbench start may take to show a process. Folio's 40 MB
    binary took several seconds to load under QEMU TCG; a program that has
-   not appeared by then is reported as not seen, never as started. */
+   not appeared by then is reported as not confirmed, never as started.
+   Where one of that name runs already, there is less to wait for. */
 #define RUN_CONFIRM_TICKS (20 * 50)
+#define RUN_AGAIN_TICKS   (5 * 50)
+/* The second process of a program that runs once is short-lived: looked for
+   this often, and looked at again after a second. */
+#define RUN_LOOK_TICKS    2
+#define RUN_SETTLE_TICKS  50
 
 const char *pkg_run_word(pkg_run_state s)
 {
@@ -322,6 +334,32 @@ static int tasks_named(const char *name)
     return k;
 }
 
+/* Processes of that name now. The lists leave out a task that is running on
+   another CPU at this moment; FindTask sees that one. */
+static int running_now(const char *name)
+{
+    int k = tasks_named(name);
+    return k ? k : FindTask((CONST_STRPTR)name) != NULL;
+}
+
+/* Whether the system can load the file at all: what the library's handler
+   tried, and told nobody. Nothing of the program runs. */
+static int loads(const char *path, char *why, size_t n)
+{
+    struct Process *me = (struct Process *)FindTask(NULL);
+    APTR window = me->pr_WindowPtr;
+    BPTR seg;
+    LONG err;
+    me->pr_WindowPtr = (APTR)-1;
+    seg = LoadSeg((CONST_STRPTR)path);
+    err = seg ? 0 : IoErr();
+    me->pr_WindowPtr = window;
+    if (seg) { UnLoadSeg(seg); return 1; }
+    why[0] = 0;
+    if (err) Fault(err, NULL, (STRPTR)why, (LONG)n);
+    return 0;
+}
+
 /* One Shell argument, quoted the way ReadArgs reads it back: '*' is the
    escape character, so '"' becomes '*"' and '*' becomes '**'. Control
    characters are refused rather than escaped: a newline would end the
@@ -374,7 +412,7 @@ pkg_status pkg_run(pkg_ctx *c, const char *what, const char *const *args, int na
         struct TagItem *tags;
         BPTR *locks;
         const char *base = (const char *)FilePart((STRPTR)a.program);
-        int before, after = 0, ticks = 0, nl = 0;
+        int before, seen = 0, ticks = 0, nl = 0;
         BOOL ok;
 
         tags = (struct TagItem *)calloc((size_t)nargs * 2 + 1, sizeof *tags);
@@ -410,24 +448,37 @@ pkg_status pkg_run(pkg_ctx *c, const char *what, const char *const *args, int na
             return pkg_fail(e, PKG_E_LAUNCH, "there is no desktop to start it with",
                             "workbench.library 44 is not available.", a.program);
         }
-        before = tasks_named(base);
+        before = running_now(base);
         ok = OpenWorkbenchObjectA((STRPTR)a.program, tags);
         CloseLibrary(WorkbenchBase);
         for (; nl > 0; nl--) UnLock(locks[nl - 1]);
         free(tags); free(locks);
         if (!ok)
             return pkg_fail(e, PKG_E_LAUNCH, "Workbench refused to start it", "", a.program);
-        for (ticks = 0; ticks < RUN_CONFIRM_TICKS; ticks += 10) {
-            if ((after = tasks_named(base)) > before) break;
-            if (before == 0 && FindTask((CONST_STRPTR)base)) { after = 1; break; }
-            Delay(10);
+        for (ticks = 0; ticks < (before ? RUN_AGAIN_TICKS : RUN_CONFIRM_TICKS); ticks += RUN_LOOK_TICKS) {
+            if ((seen = running_now(base) > before)) break;
+            Delay(RUN_LOOK_TICKS);
         }
-        if (after <= before) {
-            snprintf(r->how, sizeof r->how, "Workbench took the request, but no %s process was seen "
-                     "within %d seconds.", base, RUN_CONFIRM_TICKS / 50);
-            return pkg_fail(e, PKG_E_LAUNCH, "not seen running",
-                            "It may have failed to load, or it ended at once. Try its icon in the drawer; "
-                            "Open folder shows it.", a.program);
+        if (seen && before) {
+            /* A second window of the program, or a process that only told the
+               first one and ended? */
+            Delay(RUN_SETTLE_TICKS);
+            seen = running_now(base) > before;
+            r->already = !seen;
+        } else if (!seen) {
+            char fault[100];
+            if (!loads(a.program, fault, sizeof fault))
+                return pkg_fail(e, PKG_E_LAUNCH, "the program cannot be loaded", fault, a.program);
+            r->already = before > 0;
+        }
+        if (r->already) {
+            snprintf(r->how, sizeof r->how, "%s is already running. Workbench accepted the request to start it again.", a.name);
+            return PKG_OK;
+        }
+        if (!seen) {
+            snprintf(r->how, sizeof r->how, "Workbench accepted the request to start %s, but the start was not confirmed.",
+                     a.name);
+            return PKG_OK;
         }
         r->confirmed = 1;
         if (a.stack > 0)

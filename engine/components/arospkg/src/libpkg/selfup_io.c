@@ -665,11 +665,44 @@ static void staged_path(const su_stage *st, su_role r, char *out, size_t n)
     u_join(out, n, d, su_member(r));
 }
 
+typedef struct { su_stage *st; const char *stage_dir; prog_shim *shim; pkg_err *e; } fetching;
+
+/* The archive, complete, in the stage directory. */
+static int fetch_archive(void *user)
+{
+    fetching *f = (fetching *)user;
+    su_stage *st = f->st;
+    char why[240], newdir[PKG_MAXPATH], part[PKG_MAXPATH + 8];
+    int i;
+    u_deltree(f->stage_dir);
+    u_join(newdir, sizeof newdir, f->stage_dir, "new");
+    if (u_mkpath(newdir) != 0 || !u_isdir(newdir))
+        return pkg_fail(f->e, PKG_E_IO, "cannot make a directory for the download", "", f->stage_dir);
+    if (ask_cancel(f->shim, "download", 1)) return pkg_fail(f->e, PKG_E_CANCELLED, "cancelled before the download", "", "");
+    if (net_open(why) != 0) return pkg_fail(f->e, PKG_E_NETWORK, "no network", why, st->url);
+    net_set_progress(f->shim->cb ? net_shim : NULL, f->shim);
+    i = net_fetch(st->url, st->zip, 32L * 1024 * 1024, why);
+    net_set_progress(NULL, NULL);
+    net_close();
+    snprintf(part, sizeof part, "%s.part", st->zip);
+    if (i != 0) {
+        u_delete(part);
+        if (f->shim->cancelled || !strcmp(why, "cancelled"))
+            return pkg_fail(f->e, PKG_E_CANCELLED, "download cancelled", "", st->url);
+        return pkg_fail(f->e, PKG_E_NETWORK, "cannot fetch the release archive", why, st->url);
+    }
+    if (!Rename((CONST_STRPTR)part, (CONST_STRPTR)st->zip)) {
+        u_delete(part);
+        return pkg_fail(f->e, PKG_E_IO, "cannot write the download", "", st->zip);
+    }
+    return PKG_OK;
+}
+
 pkg_status su_stage_release(su_install *in, const pkg_release *r, const char *base,
                             const char *stage_dir, pkg_progress cb, void *user,
                             su_stage *st, pkg_err *e)
 {
-    char why[240], zwhy[160], member[300], build[PKG_MAXPATH], newdir[PKG_MAXPATH];
+    char why[240], zwhy[160], member[300], build[PKG_MAXPATH];
     char want_apkg[65] = "", want_pm[65] = "", got[65];
     prog_shim shim;
     int i, have[4] = { 0, 0, 0, 0 };
@@ -688,29 +721,18 @@ pkg_status su_stage_release(su_install *in, const pkg_release *r, const char *ba
     snprintf(st->archive, sizeof st->archive, "%s", r->archive);
     snprintf(st->sha, sizeof st->sha, "%s", r->sha256);
     snprintf(st->url, sizeof st->url, "%s%s", base ? base : su_base(), r->archive);
-    u_deltree(stage_dir);
-    u_join(newdir, sizeof newdir, stage_dir, "new");
-    if (u_mkpath(newdir) != 0 || !u_isdir(newdir))
-        return pkg_fail(e, PKG_E_IO, "cannot make a directory for the download", "", stage_dir);
     u_join(st->zip, sizeof st->zip, stage_dir, st->archive);
 
-    /* 1. The archive, complete, and the sum the release names for it. */
-    if (ask_cancel(&shim, "download", 1)) return pkg_fail(e, PKG_E_CANCELLED, "cancelled before the download", "", "");
-    if (net_open(why) != 0) return pkg_fail(e, PKG_E_NETWORK, "no network", why, st->url);
-    net_set_progress(cb ? net_shim : NULL, &shim);
-    i = net_fetch(st->url, st->zip, 32L * 1024 * 1024, why);
-    net_set_progress(NULL, NULL);
-    net_close();
+    /* 1. The archive, complete, and the sum the release names for it; only
+       when the versions installed say that there is something to update. */
     {
-        char part[PKG_MAXPATH + 8];
-        snprintf(part, sizeof part, "%s.part", st->zip);
-        if (i != 0) {
-            u_delete(part);
-            if (shim.cancelled || !strcmp(why, "cancelled"))
-                return pkg_fail(e, PKG_E_CANCELLED, "download cancelled", "", st->url);
-            return pkg_fail(e, PKG_E_NETWORK, "cannot fetch the release archive", why, st->url);
-        }
-        if (!Rename((CONST_STRPTR)part, (CONST_STRPTR)st->zip)) { u_delete(part); return pkg_fail(e, PKG_E_IO, "cannot write the download", "", st->zip); }
+        fetching f = { st, stage_dir, &shim, e };
+        char because[PKG_MAXPATH + 300];
+        su_decision d = su_fetch_if_due(in, r->version, fetch_archive, &f, &i, because, sizeof because);
+        if (i != PKG_OK) return (pkg_status)i;
+        if (d == SU_D_MIXED || d == SU_D_UNKNOWN)
+            return pkg_fail(e, PKG_E_CONFLICT, "not updated", because, "");
+        if (d != SU_D_UPDATE) return PKG_OK;    /* nothing to replace */
     }
     st->size = u_size(st->zip);
     if (sha256_file(st->zip, got) != 0 || strcmp(got, st->sha) != 0)

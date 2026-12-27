@@ -176,12 +176,23 @@ int su_owned_restore(int now, int is_packages, int old_is_packages);
    "older", "newer" or "unknown" against the release's version, or "system"
    and "package" for one that is not this update's to replace. */
 const char *su_state_word(const su_file *, const char *release);
-/* What the counts of --check add up to, in words: every program newer than the
-   release, or versions that do not match each other. */
-const char *su_verdict(int older, int current, int newer);
-/* Every program already says the release's version, and a managed home's
-   record does too: nothing to download. */
-int su_all_current(const su_install *, const char *release);
+/* What there is to do about `release`, from the versions installed, before
+ * anything is downloaded. The one answer of `self-update`, `self-update
+ * --check` and PkgManager's About. Files that belong to a package are left
+ * out. `why` explains MIXED and UNKNOWN in a sentence for the user.
+ *
+ *   CURRENT  every program is the release's version
+ *   UPDATE   something is older and nothing is newer
+ *   NEWER    every program is newer than the release
+ *   MIXED    some are newer, some are not: an update would be a downgrade
+ *   UNKNOWN  a version cannot be read: neither can be said */
+typedef enum { SU_D_CURRENT = 0, SU_D_UPDATE, SU_D_NEWER, SU_D_MIXED, SU_D_UNKNOWN } su_decision;
+su_decision su_decide(const su_install *, const char *release, char *why, size_t n);
+const char *su_decision_text(su_decision);
+/* The only way to the release archive: `fetch` is called for UPDATE and for
+   nothing else, and `rc` is its answer (0 when it was not called). */
+su_decision su_fetch_if_due(const su_install *, const char *release, int (*fetch)(void *user), void *user,
+                            int *rc, char *why, size_t n);
 
 /* The record of copies: JSON text in, the drawer recorded for `path` out.
    Returns 1 found (drawer may be "": used on its own), 0 not recorded. */

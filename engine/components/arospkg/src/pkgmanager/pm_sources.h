@@ -70,6 +70,34 @@ int pm_system_parse(const char *text, pm_system_source *out);
    (none chosen, or an endpoint that is no configured source). */
 int pm_system_index(const pm_sources *s, const pm_system_source *sys);
 
+/* The page about updates of AROS itself. Every state has its own words: a
+   system apkg knows nothing about, one it manages without or with an update
+   source, one whose source did not answer, and records that are damaged or
+   wait for a recovery. */
+typedef enum {
+    PM_SYS_UNREGISTERED,    /* apkg was added to an installed AROS */
+    PM_SYS_NO_SOURCE,
+    PM_SYS_READY,
+    PM_SYS_UNREACHABLE,     /* the last check got no answer */
+    PM_SYS_INTERRUPTED,
+    PM_SYS_DAMAGED
+} pm_system_state;
+typedef struct {
+    const char *root_state;     /* apkg_client_root_status: "absent", "ready"... or "unreadable" */
+    const char *diagnostic;     /* why it is not ready, or "" */
+    int has_system_package;     /* the root's records name a system package */
+    const char *cpu, *abi;      /* "x86_64", "v1" */
+    const char *exec;           /* the running exec.library's identification, or NULL */
+    const char *root, *volume;  /* "SYS:", and the volume's name or "" */
+    const char *distribution, *version, *build;     /* SYS:S/Release, or "" */
+    const char *source;         /* the update source in words, or "" */
+    const char *how;            /* how an update is installed */
+    const char *check;          /* what the last check found, or "" */
+    int check_failed;
+} pm_system_facts;
+pm_system_state pm_system_state_of(const pm_system_facts *);
+void pm_system_text(const pm_system_facts *, char *out, size_t n);
+
 /* ------------------------------------------------------------- catalogue */
 
 /* What the row's button does. PM_ACT_RESTART: an installed system package

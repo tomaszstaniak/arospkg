@@ -22,7 +22,10 @@
 #define MUIA_Pic_Badge  PIC_TAG(4)    /* I.. a short text: the object is a badge, sized by its text */
 #define MUIA_Pic_Label  PIC_TAG(5)    /* I.. a word shown as a button's label */
 #define MUIA_Pic_Widest PIC_TAG(6)    /* I.. the widest word of its kind */
+#define MUIA_Pic_Bar    PIC_TAG(8)    /* I.. the object is a progress bar (pic_bar_set) */
 #define MUIA_Pic_Head   PIC_TAG(7)    /* I.. the label is a heading in a place MUIA_Pic_Width wide */
+
+#define PIC_LINE 240
 
 struct pic_data {
     unsigned char *px;      /* A,R,G,B per pixel, or NULL */
@@ -35,6 +38,8 @@ struct pic_data {
     char badge[12];         /* not a picture: this text on a rounded patch of the highlight colour */
     char label[16];         /* not a picture: this word, as on a button */
     char widest[16];        /* ...in a place wide enough for this one, so a column of them lines up */
+    int bar, pct;           /* not a picture: a progress bar, filled to pct */
+    char *line;             /* ...with this text in it, PIC_LINE bytes */
     int head;               /* the label is a column's heading: bold, at the left, in a place boxw wide */
 };
 
@@ -50,6 +55,8 @@ static IPTR pic_new_m(Class *cl, Object *obj, struct opSet *msg)
     d->boxh = (int)GetTagData(MUIA_Pic_Height, 16, msg->ops_AttrList);
     d->flex = (int)GetTagData(MUIA_Pic_Flex, 0, msg->ops_AttrList);
     d->head = (int)GetTagData(MUIA_Pic_Head, 0, msg->ops_AttrList);
+    d->bar = (int)GetTagData(MUIA_Pic_Bar, 0, msg->ops_AttrList);
+    if (d->bar && !(d->line = (char *)calloc(1, PIC_LINE))) { CoerceMethod(cl, obj, (IPTR)OM_DISPOSE); return 0; }
     {
         const char *b = (const char *)GetTagData(MUIA_Pic_Badge, 0, msg->ops_AttrList);
         if (b) { strncpy(d->badge, b, sizeof d->badge - 1); d->badge[sizeof d->badge - 1] = 0; }
@@ -64,8 +71,9 @@ static IPTR pic_new_m(Class *cl, Object *obj, struct opSet *msg)
 static IPTR pic_dispose_m(Class *cl, Object *obj, Msg msg)
 {
     struct pic_data *d = (struct pic_data *)INST_DATA(cl, obj);
-    free(d->px); free(d->small);
+    free(d->px); free(d->small); free(d->line);
     d->px = d->small = NULL;
+    d->line = NULL;
     return DoSuperMethodA(cl, obj, msg);
 }
 
@@ -73,6 +81,14 @@ static IPTR pic_minmax_m(Class *cl, Object *obj, struct MUIP_AskMinMax *msg)
 {
     struct pic_data *d = (struct pic_data *)INST_DATA(cl, obj);
     DoSuperMethodA(cl, obj, (Msg)msg);
+    if (d->bar) {
+        /* One line of text high and as wide as there is room: its size never
+           depends on what it says. */
+        int high = (_font(obj) ? _font(obj)->tf_YSize : 8) + 2;
+        msg->MinMaxInfo->MinWidth += 40;  msg->MinMaxInfo->DefWidth += 200; msg->MinMaxInfo->MaxWidth = MUI_MAXMAX;
+        msg->MinMaxInfo->MinHeight += high; msg->MinMaxInfo->DefHeight += high; msg->MinMaxInfo->MaxHeight += high;
+        return 0;
+    }
     if (d->badge[0] && _font(obj)) {
         /* As high as a line of the font it stands in, and round at both
            ends, so the text has half a height of room on each side. */
@@ -129,11 +145,54 @@ static unsigned char *pic_scale(const unsigned char *px, int w, int h, int tw, i
     return out;
 }
 
+/* The inside of the bar, with its corner at x0, y0 of `rp`. */
+static void bar_paint(Object *obj, const struct pic_data *d, struct RastPort *rp, int x0, int y0)
+{
+    int w = _mwidth(obj), h = _mheight(obj), full = (int)((long)w * d->pct / 100);
+    size_t n = strlen(d->line);
+    struct TextExtent te;
+    SetDrMd(rp, JAM1);
+    if (full > 0) { SetAPen(rp, _pens(obj)[MPEN_FILL]); RectFill(rp, x0, y0, x0 + full - 1, y0 + h - 1); }
+    if (full < w) { SetAPen(rp, _pens(obj)[MPEN_BACKGROUND]); RectFill(rp, x0 + full, y0, x0 + w - 1, y0 + h - 1); }
+    if (!n || !_font(obj)) return;
+    SetFont(rp, _font(obj));
+    n = TextFit(rp, (CONST_STRPTR)d->line, n, &te, NULL, 1, (ULONG)w, (ULONG)h);
+    if (!n) return;
+    SetAPen(rp, _pens(obj)[MPEN_SHINE]);
+    Move(rp, x0 + (w - TextLength(rp, (CONST_STRPTR)d->line, n)) / 2, y0 + (h - _font(obj)->tf_YSize) / 2 + _font(obj)->tf_Baseline);
+    Text(rp, (CONST_STRPTR)d->line, n);
+}
+
+/* Made in a bitmap of its own and shown with one copy: the bar on the screen
+   is never seen empty or without its text, which a bar cleared and drawn
+   again on the screen is, ten times a second. */
+static void bar_draw(Object *obj, const struct pic_data *d)
+{
+    struct RastPort *rp = _rp(obj), off;
+    int w = _mwidth(obj), h = _mheight(obj);
+    struct BitMap *bm;
+    if (w < 1 || h < 1) return;
+    bm = AllocBitMap(w, h, GetBitMapAttr(rp->BitMap, BMA_DEPTH), BMF_MINPLANES, rp->BitMap);
+    if (!bm) { bar_paint(obj, d, rp, _mleft(obj), _mtop(obj)); return; }
+    InitRastPort(&off);
+    off.BitMap = bm;
+    bar_paint(obj, d, &off, 0, 0);
+    BltBitMapRastPort(bm, 0, 0, rp, _mleft(obj), _mtop(obj), w, h, 0xC0);
+    WaitBlit();
+    FreeBitMap(bm);
+}
+
 static IPTR pic_draw_m(Class *cl, Object *obj, struct MUIP_Draw *msg)
 {
     struct pic_data *d = (struct pic_data *)INST_DATA(cl, obj);
     const unsigned char *px;
     int w, h;
+    if (d->bar) {
+        /* An update leaves the frame and the ground alone. */
+        if ((msg->flags & MADF_DRAWOBJECT) || !(msg->flags & MADF_DRAWUPDATE)) DoSuperMethodA(cl, obj, (Msg)msg);
+        if (msg->flags & (MADF_DRAWOBJECT | MADF_DRAWUPDATE)) bar_draw(obj, d);
+        return 0;
+    }
     DoSuperMethodA(cl, obj, (Msg)msg);
     if ((msg->flags & (MADF_DRAWOBJECT | MADF_DRAWUPDATE)) && d->badge[0] && _font(obj)) {
         struct RastPort *rp = _rp(obj);
@@ -317,4 +376,31 @@ Object *pic_heading(const char *label, int width)
         { TAG_DONE, 0 }
     };
     return pic_make(tags);
+}
+
+Object *pic_bar(void)
+{
+    struct TagItem tags[] = {
+        { MUIA_Pic_Bar, 1 },
+        { MUIA_Frame, (IPTR)MUIV_Frame_Gauge },
+        { MUIA_Background, (IPTR)MUII_BACKGROUND },
+        { TAG_DONE, 0 }
+    };
+    return pic_make(tags);
+}
+
+void pic_bar_set(Object *o, int pct, const char *text)
+{
+    struct pic_data *d;
+    char line[PIC_LINE];
+    if (!o || !pic_class) return;
+    d = (struct pic_data *)INST_DATA(pic_class->mcc_Class, o);
+    if (pct < 0) pct = d->pct;
+    if (pct > 100) pct = 100;
+    strncpy(line, text ? text : "", sizeof line - 1);
+    line[sizeof line - 1] = 0;
+    if (pct == d->pct && !strcmp(line, d->line)) return;
+    d->pct = pct;
+    strcpy(d->line, line);
+    if (d->shown) MUI_Redraw(o, MADF_DRAWUPDATE);
 }

@@ -28,6 +28,7 @@
 #include "../libpkg/util.h"
 #include "pm_similar.h"
 #include <dos/dostags.h>
+#include <devices/timer.h>
 #include <proto/exec.h>
 #include <proto/dos.h>
 #include "lockname.h"
@@ -108,6 +109,8 @@ static char apps_state[16], sys_state[16], apps_diag[200];
 /* SYS:S/Release of a system made with the Distribution Kit */
 static struct { char distribution[64], version[64], snapshot[96], commit[64], updates_from[256]; int read; } rel;
 static char sys_check[400];       /* what the last update check found */
+static int sys_check_failed;      /* ...or why there was no answer */
+static char sys_diag[200];
 static int add_by_address = 1;    /* the add window shows the address only */
 static int start_sysupdates;      /* --system-updates: open Preferences > System Updates */
 static int quit_pending;          /* close asked for while a job ran */
@@ -802,7 +805,7 @@ static void sources_read(void)
     apkg_error *e = NULL;
     memset(&srcs, 0, sizeof srcs);
     root_state_read(root, apps_state, sizeof apps_state, apps_diag, sizeof apps_diag);
-    root_state_read(sys_root, sys_state, sizeof sys_state, NULL, 0);
+    root_state_read(sys_root, sys_state, sizeof sys_state, sys_diag, sizeof sys_diag);
     release_read();
     if (apkg_client_source_list_format(root, 0, &text, &e) == APKG_OK && pm_sources_parse(text, &srcs) != 0)
         logline("source list: unexpected line");
@@ -1689,11 +1692,22 @@ static void open_folder(const char *name)
 
 static void prefs_busy(void);
 
+/* The row with the bar is in the window only while something runs. Showing
+   and hiding it lays the whole window out again, so it stays between the
+   operations of a queue. */
+static int progress_shown;
+static void progress_row(int on)
+{
+    if (progress_shown == on) return;
+    progress_shown = on;
+    SetAttrs(grp_progress, MUIA_ShowMe, on, TAG_DONE);
+}
+
 static void busy(int on)
 {
     SetAttrs(btn_cancel,  MUIA_Disabled, TRUE, TAG_DONE);
-    SetAttrs(gauge, MUIA_Gauge_Current, 0, MUIA_Gauge_InfoText, (IPTR)(on ? "Starting..." : ""), TAG_DONE);
-    SetAttrs(grp_progress, MUIA_ShowMe, on, TAG_DONE);
+    if (on) pic_bar_set(gauge, 0, "Starting...");
+    if (on || !queue.n || quit_pending) progress_row(on);
     if (on) show_actions(1); else show_detail();
     if (btn_check) SetAttrs(btn_check, MUIA_Disabled, on, TAG_DONE);
     if (btn_selfupdate) SetAttrs(btn_selfupdate, MUIA_Disabled, on || !su_offer, TAG_DONE);
@@ -1774,8 +1788,8 @@ static pkg_status legacy_job(void *arg, pkg_err *e)
                                    : pm_view_legacy_refresh(j->root, e->summary, sizeof e->summary);
     if (report && (j->done->common_record = AllocVec(strlen(report) + 1, MEMF_PUBLIC))) strcpy(j->done->common_record, report);
     free(report);
-    j->done->common_status = rc == 0 ? APKG_OK : j->kind == JOB_COMMON_SOURCES_REFRESH ? APKG_NETWORK : APKG_IO;
-    return rc == 0 ? PKG_OK : (e->status = PKG_E_IO);
+    j->done->common_status = rc;
+    return rc == APKG_OK ? PKG_OK : (e->status = PKG_E_IO);
 }
 
 /* As the Shell's `apkg run` reads it, but in a window of its own. */
@@ -1783,8 +1797,8 @@ static pkg_status run_job(void *arg, pkg_err *e)
 {
     job *j = arg;
     int rc = pm_view_run(j->root, j->id, j->done->run.how, sizeof j->done->run.how, e->summary, sizeof e->summary);
-    j->done->common_status = rc == 0 ? APKG_OK : APKG_IO;
-    return rc == 0 ? PKG_OK : (e->status = PKG_E_LAUNCH);
+    j->done->common_status = rc;
+    return rc == APKG_OK ? PKG_OK : (e->status = PKG_E_LAUNCH);
 }
 
 static pkg_status archive_job(void *arg, pkg_err *e)
@@ -1793,8 +1807,8 @@ static pkg_status archive_job(void *arg, pkg_err *e)
     apkg_observer observer = {pm_job_progress, j, j->common_cancel};
     int rc = pm_view_archive_get(j->root, j->id, j->kind == JOB_ARCHIVE_EXTRACT, j->common_package, &observer, j->done->run.how,
                                  sizeof j->done->run.how, e->summary, sizeof e->summary);
-    j->done->common_status = rc == 0 ? APKG_OK : rc > 0 ? APKG_CANCELLED : APKG_IO;
-    return rc == 0 ? PKG_OK : (e->status = rc > 0 ? PKG_E_CANCELLED : PKG_E_IO);
+    j->done->common_status = rc;
+    return rc == APKG_OK ? PKG_OK : (e->status = rc == APKG_CANCELLED ? PKG_E_CANCELLED : PKG_E_IO);
 }
 
 static int start(job_kind kind, const job_args *ja)
@@ -2305,6 +2319,7 @@ static void queue_step(void)
         if (busy_now()) { relist_keep("began"); return; }
         pm_queue_ended(&queue, &queued_now, 0, "it could not be started");
     }
+    progress_row(0);
     pm_queue_result(&queue, text, sizeof text);
     logline("queue: empty, %s", text);
     {
@@ -2395,14 +2410,13 @@ static void confirm_build(void)
     else if (cur.kind == JOB_COMMON_SELF_UPDATE) snprintf(title, sizeof title, "Update apkg");
     else if (cur.kind == JOB_COMMON_INSTALL)
         snprintf(title, sizeof title, "%s %s", cur.common_action == APKG_CLIENT_REMOVE ? "Remove" : "Roll back", title_of(cur.id));
-    else if (a && !a->installed && cur.common_main[0])
-        snprintf(title, sizeof title, "Install %.80s in %.180s", title_of(cur.id), cur.root);
     else snprintf(title, sizeof title, "%s %s", a && a->installed ? "Update" : "Install", title_of(cur.id));
     memset(&c, 0, sizeof c);
     c.installed_version = installed_version_of;
     c.channel_source = source_with_channel;
     c.requested = cur.kind == JOB_COMMON_UPGRADE_ALL ? NULL : cur.common_archive && !strncmp(cur.id, "archives/", 9) ? cur.id + 9 : cur.id;
     c.title = title;
+    if (cur.kind == JOB_COMMON_SOURCE_INSTALL && a && !a->installed) c.location = cur.root;
     if (cur.common_maturity) c.release = cur.common_maturity == 2 ? "Experimental" : "Testing";
     else if (a && cur.kind == JOB_COMMON_SOURCE_INSTALL && pm_maturity_level(a->maturity)) c.release = pm_maturity_word(a->maturity);
     k = pm_plan_format(&plan_shown, &c, confirm_readable, cap);
@@ -2819,36 +2833,58 @@ static const char *system_update_words(void)
     return text;
 }
 
+/* The records of the system root name a system package: AROS itself is
+   managed there, and not only applications that somebody put into SYS:. */
+static int sys_package_known(void)
+{
+    pm_common_installed *in = NULL;
+    size_t i;
+    int found = 0;
+    if (strcmp(sys_state, "ready") || pm_common_installed_read(sys_root, NULL, &in, NULL) != APKG_OK || !in) return 0;
+    for (i = 0; i < in->count && !found; i++) {
+        static const char kind[] = "\"kind\":\"system\"";
+        const char *r = (const char *)in->rows[i].view.record.data, *end = r + in->rows[i].view.record.size;
+        for (; r && r + sizeof kind - 1 <= end && !found; r++) found = !memcmp(r, kind, sizeof kind - 1);
+    }
+    FreeVec(in);
+    return found;
+}
+
+static pm_system_state sys_facts(pm_system_facts *f)
+{
+    static char from[160], volume[PKG_MAXPATH];
+    BPTR l = Lock((CONST_STRPTR)sys_root, SHARED_LOCK);
+    char *c;
+    memset(f, 0, sizeof *f);
+    volume[0] = from[0] = 0;
+    if (l) {
+        if (!NameFromLock(l, (STRPTR)volume, sizeof volume) || !(c = strchr(volume, ':')) || c[1]) volume[0] = 0;
+        else *c = 0;
+        UnLock(l);
+    }
+    if (sys_src.set) source_words(from, sizeof from);
+    f->root_state = sys_state; f->diagnostic = sys_diag;
+    f->has_system_package = sys_package_known();
+    f->cpu = pkg_arch(); f->abi = pkg_abi();
+    /* The kernel that runs is this system's only when SYS: is. */
+    f->exec = !strcasecmp(sys_root, "SYS:") ? (const char *)SysBase->LibNode.lib_IdString : NULL;
+    f->root = sys_root; f->volume = volume;
+    f->distribution = rel.distribution; f->version = rel.version;
+    f->build = !rel.read ? "" : rel.snapshot[0] && strncmp(rel.snapshot, "not recorded", 12) ? rel.snapshot : rel.commit;
+    f->source = from; f->how = system_update_words();
+    f->check = sys_check; f->check_failed = sys_check_failed;
+    return pm_system_state_of(f);
+}
+
 static void sys_show(void)
 {
-    int managed = !strcmp(sys_state, "ready");
-    char from[160];
-    size_t k = 0;
-    if (!managed && !strcmp(sys_state, "absent"))
-        snprintf(sys_line, sizeof sys_line, "This installation uses apkg for applications only.\n"
-                 "System updates are managed separately.");
-    else if (!managed)
-        snprintf(sys_line, sizeof sys_line, "Cannot read the apkg records of the system in %s (%s).\n"
-                 "System updates cannot be checked.", sys_root, sys_state);
-    else {
-        source_words(from, sizeof from);
-        if (rel.read)
-            k = (size_t)snprintf(sys_line, sizeof sys_line, "\33bDistribution:\33n %s\n\33bVersion:\33n %s\n\33bAROS build:\33n %s\n",
-                                 rel.distribution, rel.version, rel.snapshot[0] && strncmp(rel.snapshot, "not recorded", 12)
-                                 ? rel.snapshot : rel.commit[0] ? rel.commit : "not recorded");
-        else
-            k = (size_t)snprintf(sys_line, sizeof sys_line, "\33bSystem:\33n AROS, managed by apkg\n");
-        if (k < sizeof sys_line)
-            k += (size_t)snprintf(sys_line + k, sizeof sys_line - k, "\33bUpdate source:\33n %s\n\n%s",
-                                  sys_src.set ? from : "none recorded",
-                                  sys_src.set ? system_update_words()
-                                              : "No update source is recorded for this system, so it cannot be checked.");
-        if (sys_check[0] && k < sizeof sys_line)
-            snprintf(sys_line + k, sizeof sys_line - k, "\n\n%s", sys_check);
-    }
+    pm_system_facts f;
+    pm_system_state st = sys_facts(&f);
+    int source = st == PM_SYS_READY || st == PM_SYS_UNREACHABLE;
+    pm_system_text(&f, sys_line, sizeof sys_line);
     SetAttrs(txt_sys, MUIA_Text_Contents, (IPTR)sys_line, TAG_DONE);
-    SetAttrs(btn_sys_check, MUIA_ShowMe, managed, MUIA_Disabled, busy_now() || !sys_src.set, TAG_DONE);
-    SetAttrs(btn_sys_details, MUIA_ShowMe, managed, MUIA_Disabled, FALSE, TAG_DONE);
+    SetAttrs(btn_sys_check, MUIA_ShowMe, source, MUIA_Disabled, busy_now(), TAG_DONE);
+    SetAttrs(btn_sys_details, MUIA_ShowMe, source || st == PM_SYS_NO_SOURCE, TAG_DONE);
 }
 
 /* Preferences > Downloads: the archives kept for the drawer and the limit
@@ -2929,8 +2965,10 @@ static void sys_check_read(const char *json, int code, const char *why)
     const char *want = sys_src.package[0] ? sys_src.package : "aros-base";
     char key[96], cmp[32] = "", ver[64] = "", have[64] = "";
     const char *at, *p;
-    if (code != APKG_OK || !json) {
-        snprintf(sys_check, sizeof sys_check, "\33bCould not check for updates:\33n %s", why);
+    sys_check_failed = code != APKG_OK || !json;
+    if (sys_check_failed) {
+        snprintf(sys_check, sizeof sys_check, "\33b%s\33n\n%s",
+                 code == APKG_NETWORK ? "The update source cannot be reached." : "Could not check for updates.", why);
         return;
     }
     snprintf(key, sizeof key, "\"name\":\"%s\"", want);
@@ -3365,13 +3403,46 @@ static void close_requested(void);
 static pm_msg progress_last;
 static int progress_dirty;
 
+/* At most ten times a second, whatever the engine sends. What comes sooner is
+ * kept, and the timer draws the newest of it, so nothing is lost when the
+ * messages stop. Cancel and the end of a job do not wait for it. */
+#define PROGRESS_MICROS 100000
+static struct MsgPort *tick_port;
+static struct timerequest *tick;
+static int tick_out;
+
+static void tick_open(void)
+{
+    if (!(tick_port = CreateMsgPort())) return;
+    tick = (struct timerequest *)CreateIORequest(tick_port, sizeof *tick);
+    if (tick && !OpenDevice((CONST_STRPTR)"timer.device", UNIT_VBLANK, (struct IORequest *)tick, 0)) return;
+    if (tick) DeleteIORequest((struct IORequest *)tick);
+    DeleteMsgPort(tick_port);
+    tick = NULL; tick_port = NULL;      /* then every batch is drawn */
+}
+
+static void tick_close(void)
+{
+    if (!tick) return;
+    if (tick_out) { AbortIO((struct IORequest *)tick); WaitIO((struct IORequest *)tick); }
+    CloseDevice((struct IORequest *)tick);
+    DeleteIORequest((struct IORequest *)tick);
+    DeleteMsgPort(tick_port);
+    tick = NULL; tick_port = NULL; tick_out = 0;
+}
+
+static ULONG tick_signal(void) { return tick_port ? 1UL << tick_port->mp_SigBit : 0; }
+
 static void progress_show(void)
 {
     static char info[200];
     const pm_msg *m = &progress_last;
     char what[160];
     int pct;
+    if (tick_out && GetMsg(tick_port)) tick_out = 0;
     if (!progress_dirty) return;
+    SetAttrs(btn_cancel, MUIA_Disabled, !m->can_cancel || quit_pending, TAG_DONE);
+    if (tick_out) return;
     progress_dirty = 0;
     pct = pm_progress_text(m->common_phase, m->common_unit, m->common_subject, m->common_done, m->common_total,
                            m->common_total_known, what, sizeof what);
@@ -3384,8 +3455,14 @@ static void progress_show(void)
             info[sizeof info - 1] = 0;
     } else snprintf(info, sizeof info, "%s", what);
     if (queue.n) { size_t k = strlen(info); snprintf(info + k, sizeof info - k, "%s", queue_waits()); }
-    SetAttrs(gauge, MUIA_Gauge_Current, pct < 0 ? 0 : pct, MUIA_Gauge_InfoText, (IPTR)info, TAG_DONE);
-    SetAttrs(btn_cancel, MUIA_Disabled, !m->can_cancel || quit_pending, TAG_DONE);
+    pic_bar_set(gauge, pct, info);
+    if (tick) {
+        tick->tr_node.io_Command = TR_ADDREQUEST;
+        tick->tr_time.tv_secs = 0;
+        tick->tr_time.tv_micro = PROGRESS_MICROS;
+        SendIO((struct IORequest *)tick);
+        tick_out = 1;
+    }
 }
 
 /* Returns 1 when the window should now quit. */
@@ -3439,6 +3516,12 @@ static const char *another_self(void)
     return NULL;
 }
 
+/* A job that changes no installed package. */
+static int plain_job(job_kind kind)
+{
+    return kind == JOB_RUN || kind == JOB_ARCHIVE_DOWNLOAD || kind == JOB_ARCHIVE_EXTRACT;
+}
+
 static int on_message(pm_msg *m)
 {
     if (!in_flight || m->seq != cur.seq) {
@@ -3458,7 +3541,9 @@ static int on_message(pm_msg *m)
         rx_common_confirmation(active, 0);
         snprintf(last_phase, sizeof last_phase, "confirm"); last_can_cancel = 1;
         /* Said once: the confirmation itself is in front. */
-        SetAttrs(gauge, MUIA_Gauge_Current, 0, MUIA_Gauge_InfoText, (IPTR)"Waiting for confirmation", TAG_DONE);
+        progress_dirty = 0;
+        pic_bar_set(gauge, 0, "Waiting for confirmation");
+        SetAttrs(btn_cancel, MUIA_Disabled, FALSE, TAG_DONE);
         status("");
         confirm_build();
         logline("plan shown: %s, %d package%s%s", confirm_readable ? "summarised" : "as the engine wrote it", plan_shown.n,
@@ -3498,7 +3583,8 @@ static int on_message(pm_msg *m)
         snprintf(shown, sizeof shown, "%s", title_of(name));
         /* As the Shell says it, and what to do about it. */
         if (!ok && code != APKG_CANCELLED)
-            restart = pm_explain(code, m->err.summary, m->err.subject, cur.root, why, sizeof why, todo, sizeof todo);
+            restart = (plain_job(kind) ? pm_explain_plain : pm_explain)(code, m->err.summary, m->err.subject, cur.root,
+                                                                       why, sizeof why, todo, sizeof todo);
         else common_err_text(why, sizeof why, &m->err, code);
         in_flight = 0; common_waiting = 0;
         progress_dirty = 0;
@@ -3772,7 +3858,7 @@ static int on_message(pm_msg *m)
         status(line);
         /* What went wrong and what to do, or what a restart has to do with
            it, in a requester when the user started it here. */
-        if (!auto_yes && ((from_window && todo[0]) || ((from_window || from_queue) && restart == PM_RESTART_PROGRAM))) {
+        if (!auto_yes && ((from_window && (todo[0] || (!ok && code != APKG_CANCELLED && plain_job(kind)))) || ((from_window || from_queue) && restart == PM_RESTART_PROGRAM))) {
             const char *title = restart == PM_RESTART_SYSTEM ? "System update"
                               : restart == PM_RESTART_PROGRAM ? "Restart PkgManager"
                               : restart == PM_RESTART_RECOVER ? "Recovery required"
@@ -3786,7 +3872,7 @@ static int on_message(pm_msg *m)
                     /* An address in it is longer than the screen is wide. */
                     static char broken[1000];
                     wrap_text(line, 72, broken, sizeof broken);
-                    MUI_Request(app, win, 0, (STRPTR)title, (STRPTR)"*_OK", (STRPTR)"\33b%s\33n\n\n%s", (IPTR)broken, (IPTR)todo);
+                    MUI_Request(app, win, 0, (STRPTR)title, (STRPTR)"*_OK", (STRPTR)"\33b%s\33n%s%s", (IPTR)broken, (IPTR)(todo[0] ? "\n\n" : ""), (IPTR)todo);
                 }
         }
         return 0;
@@ -4597,13 +4683,7 @@ static int real_main(int argc, char **argv)
                 /* In the window only while something runs. */
                 Child, (grp_progress = HGroup,
                     MUIA_ShowMe, FALSE,
-                    Child, (gauge = GaugeObject,
-                        MUIA_Frame, MUIV_Frame_Gauge,
-                        MUIA_Gauge_Horiz, TRUE,
-                        MUIA_Gauge_Max, 100,
-                        MUIA_Gauge_Current, 0,
-                        MUIA_Gauge_InfoText, (IPTR)"",
-                    End),
+                    Child, (gauge = pic_bar()),
                     Child, (btn_cancel = SimpleButton("Cancel")),
                 End),
                 Child, lk_view(LK_STATUS, 2, LK_V_FRAME, 48),
@@ -4668,12 +4748,12 @@ static int real_main(int argc, char **argv)
                         End),
                     End),
                     Child, (VGroup,
-                        /* Room for the longest page (nine lines): a text
+                        /* Room for the longest page (twelve lines): a text
                            object keeps the height it was made with. */
                         Child, (txt_sys = TextObject,
                             TextFrame,
                             MUIA_Background, MUII_TextBack,
-                            MUIA_Text_Contents, (IPTR)"\n\n\n\n\n\n\n\n\n",
+                            MUIA_Text_Contents, (IPTR)"\n\n\n\n\n\n\n\n\n\n\n\n",
                             MUIA_Text_PreParse, (IPTR)"\33l",
                             MUIA_Text_SetMin, FALSE,
                         End),
@@ -4859,6 +4939,7 @@ static int real_main(int argc, char **argv)
 #undef NOTIFY_PRESS
 
     SetAttrs(btn_cancel, MUIA_Disabled, TRUE, MUIA_HorizWeight, 0, TAG_DONE);
+    tick_open();
     SetAttrs(win, MUIA_Window_Open, TRUE, TAG_DONE);
     if (start_updates) view_state = ST_UPDATES;
     present_load();
@@ -4896,7 +4977,13 @@ static int real_main(int argc, char **argv)
             if (in_flight) close_requested(); else break;
         }
         switch (ret) {
-        case ID_ABOUT: SetAttrs(win_about, MUIA_Window_Open, TRUE, MUIA_Window_Activate, TRUE, TAG_DONE); break;
+        case ID_ABOUT: {
+            /* About has the button only where apkg has something to say or to
+               do; the page itself stays in the menu and says why. */
+            pm_system_facts f;
+            SetAttrs(btn_sysupdates, MUIA_ShowMe, sys_facts(&f) != PM_SYS_UNREGISTERED, TAG_DONE);
+            SetAttrs(win_about, MUIA_Window_Open, TRUE, MUIA_Window_Activate, TRUE, TAG_DONE);
+        } break;
         case ID_CHECK: if (!busy_now()) { logline("check for a newer version pressed"); begin(JOB_CHECK_RELEASE, NULL, "window"); } break;
         case ID_SELFUPDATE: logline("update pressed"); su_begin(); break;
         case ID_ABOUT_CLOSE: SetAttrs(win_about, MUIA_Window_Open, FALSE, TAG_DONE); break;
@@ -5056,7 +5143,7 @@ static int real_main(int argc, char **argv)
         }
         if (su_handed_off) break;
         if (sigs) {
-            sigs = Wait(sigs | portsig | rxsig | lk_signal() | SIGBREAKF_CTRL_C);
+            sigs = Wait(sigs | portsig | rxsig | lk_signal() | tick_signal() | SIGBREAKF_CTRL_C);
             if (sigs & SIGBREAKF_CTRL_C) {
                 if (confirming) decline("declined (break)");
                 if (in_flight) close_requested(); else break;
@@ -5066,10 +5153,12 @@ static int real_main(int argc, char **argv)
                 while ((m = (pm_msg *)GetMsg(port))) { if (on_message(m)) quit = 1; FreeVec(m); }
                 progress_show();
             }
+            if (sigs & tick_signal()) progress_show();
             if (sigs & rxsig) rexx_poll(rexx_command);
             if (sigs & lk_signal()) lk_poll();
         }
         queue_step();
+        if (!busy_now()) progress_row(0);
         /* The summary column is sized to the list's width, so a window that
            changed size has its rows made again, once for each size. */
         if (row_list_width && list_rows_width() > 0 && list_rows_width() != row_list_width && !busy_now()) {
@@ -5101,6 +5190,7 @@ static int real_main(int argc, char **argv)
     if (src_onobj) MUI_DisposeObject(src_onobj);
     if (src_offobj) MUI_DisposeObject(src_offobj);
     MUI_DisposeObject(app);
+    tick_close();
     lk_finish();
     lk_free();
     pic_exit();

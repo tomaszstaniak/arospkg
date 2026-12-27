@@ -11,6 +11,8 @@ apkg self-update
 
 In PkgManager: **About...** in the Project menu, then **Update apkg**. In arospkg 0.8 it is **Check for a newer version**, then **Update arospkg** ([screenshots](screenshots/0.7.1/README.md)).
 
+Nothing is downloaded when there is nothing to install: apkg answers `Up to date`, or `A newer version is installed` if your version is newer than the latest release. If apkg and PkgManager have different versions and one of them is newer than the release, or a version cannot be read, apkg changes nothing and says which files it found.
+
 Both ways update apkg and the PkgManager of the same installation to the same release. Your applications, software sources and icons are kept. After an update from arospkg 0.8, your applications must be [imported](../README.md#coming-from-arospkg-08) before apkg 1.1 can change them.
 
 arospkg 0.6.0 and earlier update apkg only; see [From 0.6.0 and earlier](#from-060-and-earlier).

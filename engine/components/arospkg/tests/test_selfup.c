@@ -46,9 +46,6 @@ static void where(void)
     f = facts(); strcpy(f.started, "Work:Packages/arospkg/apkg"); strcpy(f.dir, "Work:Packages/arospkg");
     f.dir_managed = f.dir_is_home = 1; strcpy(f.dir_root, "Work:Packages");
     su_decide_where(&f, &w);
-    CHECK(!strcmp(su_verdict(0, 0, 2), "A newer version is installed."), "both programs newer than the release");
-    CHECK(strstr(su_verdict(0, 1, 1), "do not match") && strstr(su_verdict(1, 0, 1), "do not match"), "mixed versions are named as such");
-    CHECK(!strcmp(su_verdict(1, 1, 0), "Update available.") && !strcmp(su_verdict(0, 2, 0), "Up to date."), "older and current as before");
     CHECK(w.kind == SU_WHERE_HOME && w.home == SU_HOME_MANAGED && !strcmp(w.root, "Work:Packages"), "managed home: its root");
 
     f = facts(); strcpy(f.dir, "Work:My Apps/arospkg-0.6.0"); f.dir_is_home = 1;
@@ -150,21 +147,80 @@ static void plan(void)
     strcpy(in.managed_version, "0.9.0");
     CHECK(su_plan(&in, "0.7.0", why, sizeof why) == -1, "a managed home ahead of the release: refused");
 
-    in = inst();
-    for (i = 0; i < in.n; i++) strcpy(in.f[i].version, in.f[i].role == SU_BUILD ? "" : "0.7.0");
-    CHECK(su_all_current(&in, "0.7.0"), "every program at the release: nothing to download");
-    strcpy(in.f[1].version, "0.6.0");
-    CHECK(!su_all_current(&in, "0.7.0"), "PkgManager behind: download");
-    strcpy(in.f[1].version, "0.7.0"); in.home = SU_HOME_MANAGED; strcpy(in.managed_version, "0.6.0");
-    CHECK(!su_all_current(&in, "0.7.0"), "a managed record behind: download, so the record follows");
-    in.f[0].version[0] = 0; in.home = SU_HOME_DRAWER;
-    CHECK(!su_all_current(&in, "0.7.0"), "an unreadable version: download and compare the files");
-
     in = inst(); strcpy(in.f[0].want_sha, SB);
     CHECK(!strcmp(su_state_word(&in.f[0], "0.7.0"), "older") && !strcmp(su_state_word(&in.f[0], "0.6.0"), "current")
           && !strcmp(su_state_word(&in.f[0], "0.5.0"), "newer"), "--check words");
     in.f[0].version[0] = 0;
     CHECK(!strcmp(su_state_word(&in.f[0], "0.7.0"), "unknown"), "--check: an unreadable version is unknown");
+}
+
+static int fetched;
+static int fetch(void *user) { fetched++; return *(int *)user; }
+
+/* The decision for these versions, and how many archives it downloads. */
+static void due(su_install *in, su_decision want, int downloads, const char *says, const char *name)
+{
+    char why[700];
+    int rc = 7, answer = 0;
+    su_decision d;
+    fetched = 0;
+    d = su_fetch_if_due(in, "0.8.8", fetch, &answer, &rc, why, sizeof why);
+    CHECK(d == want && fetched == downloads && rc == 0 && (says ? strstr(why, says) != NULL : !why[0]), name);
+}
+
+static void installed(su_install *in, const char *apkg, const char *pm, const char *copy)
+{
+    *in = inst();
+    strcpy(in->f[0].version, apkg); strcpy(in->f[1].version, pm); strcpy(in->f[3].version, copy);
+}
+
+static void decide(void)
+{
+    su_install in;
+    char why[700];
+    int rc, answer = 5;
+
+    installed(&in, "0.8.8", "0.8.8", "0.8.8");
+    due(&in, SU_D_CURRENT, 0, NULL, "the release's version: up to date, no download");
+    installed(&in, "1.1.0", "1.1.0", "1.1.0");
+    due(&in, SU_D_NEWER, 0, NULL, "1.1.0 beside a latest release 0.8.8: newer, no download");
+    in.n = 1;
+    due(&in, SU_D_NEWER, 0, NULL, "an apkg on its own, newer: no download");
+    installed(&in, "0.8.7", "0.8.7", "0.8.7");
+    due(&in, SU_D_UPDATE, 1, NULL, "older: one download");
+    installed(&in, "0.8.8", "0.8.8", "0.8.7");
+    due(&in, SU_D_UPDATE, 1, NULL, "only a copy is older: one download");
+    installed(&in, "0.8.7", "1.1.0", "0.8.7");
+    due(&in, SU_D_MIXED, 0, "Work:arospkg/PkgManager (1.1.0)", "newer and older: no download, the newer file is named");
+    installed(&in, "0.8.8", "1.1.0", "0.8.8");
+    due(&in, SU_D_MIXED, 0, "do not match", "newer and current: not up to date, no download");
+    installed(&in, "1.1.0", "", "1.1.0");
+    due(&in, SU_D_UNKNOWN, 0, "Cannot determine", "newer and unreadable: no download");
+    installed(&in, "0.8.7", "", "0.8.7");
+    due(&in, SU_D_UNKNOWN, 0, "Work:arospkg/PkgManager", "an unreadable version is not taken for an old one");
+    in.n = 0;
+    due(&in, SU_D_UNKNOWN, 0, "Work:arospkg", "no program at all: nothing is claimed");
+
+    installed(&in, "0.8.8", "0.8.8", "0.8.8"); in.home = SU_HOME_MANAGED; strcpy(in.managed_version, "0.8.7");
+    due(&in, SU_D_UPDATE, 1, NULL, "a managed record behind: download, so the record follows");
+    strcpy(in.managed_version, "0.8.8"); strcpy(in.f[1].version, "0.8.7");
+    due(&in, SU_D_CURRENT, 0, NULL, "a managed home at the release: its files are verify's business");
+    strcpy(in.managed_version, "1.1.0"); strcpy(in.f[3].version, "1.1.0");
+    due(&in, SU_D_NEWER, 0, NULL, "a managed home and its copy ahead: newer");
+    strcpy(in.f[3].version, "0.8.7");
+    due(&in, SU_D_MIXED, 0, "do not match", "a managed home ahead of its copy: no download");
+    in.managed_version[0] = 0;
+    due(&in, SU_D_UNKNOWN, 0, "Work:arospkg", "a managed home whose record names no version: not guessed");
+
+    installed(&in, "0.8.8", "0.8.8", "1.1.0"); strcpy(in.f[3].owner, "apkg"); in.f[3].owner_system = 1;
+    due(&in, SU_D_CURRENT, 0, NULL, "a newer copy that is the system's does not count");
+
+    installed(&in, "0.8.7", "0.8.7", "0.8.7");
+    fetched = 0;
+    CHECK(su_fetch_if_due(&in, "0.8.8", fetch, &answer, &rc, why, sizeof why) == SU_D_UPDATE && rc == 5 && fetched == 1,
+          "a download that fails is still a failure");
+    CHECK(!strcmp(su_decision_text(SU_D_CURRENT), "Up to date")
+          && !strcmp(su_decision_text(SU_D_NEWER), "A newer version is installed"), "the words of both answers");
 }
 
 static void record(void)
@@ -271,7 +327,7 @@ static void owned(void)
     CHECK(!strcmp(su_state_word(&in.f[3], "0.7.0"), "system"), "it is shown as the system's");
     for (i = 0; i < 3; i++) strcpy(in.f[i].version, "0.7.0");
     strcpy(in.f[3].version, "0.6.0");
-    CHECK(su_all_current(&in, "0.7.0"), "an old copy of the system's is no reason to update");
+    CHECK(su_decide(&in, "0.7.0", why, sizeof why) == SU_D_CURRENT, "an old copy of the system's is no reason to update");
 
     in = inst();
     for (i = 0; i < in.n; i++) strcpy(in.f[i].want_sha, SB);
@@ -304,7 +360,7 @@ static void owned(void)
 
 int main(void)
 {
-    versions(); where(); owned(); plan(); record(); journal(); targets(); escapes();
+    versions(); where(); owned(); plan(); decide(); record(); journal(); targets(); escapes();
     printf(bad ? "\nFAILED %d\n" : "\nall self-update checks pass\n", bad);
     return bad != 0;
 }

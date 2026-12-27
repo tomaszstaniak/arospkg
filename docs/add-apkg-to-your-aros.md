@@ -116,9 +116,8 @@ it to your channel, and users start the new ISO and type
 [publish an update](https://github.com/tomaszstaniak/aros-snapshots/blob/main/docs/publish-an-update.md).
 
 A system set up only with step 1 is not registered: it has no system
-updates through apkg. PkgManager's System Updates window says so: "This
-installation uses apkg for applications only. System updates are managed
-separately."
+updates through apkg. **Settings > System Updates...** in PkgManager says so
+and why: apkg has no record of the files that belong to AROS.
 
 ## What needs our snapshot or the kit
 

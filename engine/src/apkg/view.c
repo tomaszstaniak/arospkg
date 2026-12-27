@@ -59,6 +59,7 @@ typedef struct {
 #define V(c) ((view *)(c))
 static int same_id(const char *, const char *);
 static const char *recorded(pkg_ctx *, const char *id, size_t *len);
+static void icon_known(pkg_ctx *, const char *id, char state[24], char want[65]);
 static pkg_ctx *at(pkg_ctx *, const char *id);
 static pkg_status away(pkg_ctx *, const char *id, pkg_err *);
 
@@ -567,8 +568,11 @@ pkg_status view_archive_get(pkg_ctx *c, const char *id, int unpack, const char *
         if (v && v->subject.size)
             snprintf(about, sizeof about, "%.*s", (int)v->subject.size, v->subject.data);
         apkg_error_free(err);
-        return pkg_fail(e, code == APKG_NETWORK ? PKG_E_NETWORK : code == APKG_CANCELLED ? PKG_E_CANCELLED : PKG_E_IO, what,
-                        *about ? about : "", id);
+        pkg_status st = code == APKG_NETWORK ? PKG_E_NETWORK : code == APKG_CANCELLED ? PKG_E_CANCELLED
+                      : code == APKG_NOT_FOUND ? PKG_E_NOT_FOUND : code == APKG_CONFLICT ? PKG_E_EXISTS
+                      : code == APKG_INTEGRITY ? PKG_E_VERIFY : code == APKG_NOMEM ? PKG_E_NOMEM
+                      : code == APKG_IO ? PKG_E_IO : PKG_E_ARCHIVE;
+        return pkg_fail(e, st, what, *about ? about : "", id);
     }
     snprintf(path, size, "%s", where);
     ak_tohex(digest.bytes, 32, sha256);
@@ -860,8 +864,35 @@ pkg_status pkg_info(pkg_ctx *c, const char *id, char **out, pkg_err *e) {
     const char *txt = recorded(c, id, NULL);
     if (!txt)
         return pkg_fail(e, PKG_E_NOT_FOUND, "not installed", "", id);
-    if (!(*out = ak_copy(txt, strlen(txt))))
+    /* Before the import it is 0.8's own record, and has them. */
+    if (V(c)->day.legacy) {
+        if (!(*out = ak_copy(txt, strlen(txt))))
+            return pkg_fail(e, PKG_E_NOMEM, "out of memory", "", id);
+        return PKG_OK;
+    }
+    /* Two facts of 0.8's record that are kept elsewhere now: the drawer's
+       icon, and how the program is started. */
+    char state[24], sha[65], extra[1200];
+    pkg_app_info a;
+    pkg_err ignored;
+    js_out o;
+    size_t body = strlen(txt);
+    memset(&ignored, 0, sizeof ignored);
+    icon_known(c, id, state, sha);
+    js_out_init(&o, extra, sizeof extra);
+    js_raw(&o, ",\n  \"icon\": { \"state\": "); js_vstr(&o, *state ? state : "none");
+    if (*sha) { js_raw(&o, ", \"sha256\": "); js_vstr(&o, sha); }
+    js_raw(&o, " }");
+    if (view_app(c, id, &a, &ignored) == PKG_OK && a.launch.mode != PKG_LAUNCH_NONE) {
+        js_raw(&o, ",\n  ");
+        launch_emit(&o, &a.launch);
+    }
+    while (body && strchr("}\n", txt[body - 1])) body--;
+    if (o.fail) extra[0] = 0;
+    size_t size = body + strlen(extra) + 4;
+    if (!(*out = malloc(size)))
         return pkg_fail(e, PKG_E_NOMEM, "out of memory", "", id);
+    snprintf(*out, size, "%.*s%s\n}\n", (int)body, txt, extra);
     return PKG_OK;
 }
 
@@ -1847,20 +1878,19 @@ static void icon_recorded(const char *txt, size_t len, char state[24], char want
     }
     free(t);
 }
-/* ROOT/<id>.info: made here (drawer_icon.c wrote its SHA-256 down), made by
- * arospkg 0.8 (its record is in the archive of the import), or somebody's. */
-static void icon_verdict(pkg_ctx *c, const char *id, char *out, size_t n) {
-    char state[24] = "", want[65] = "", sha[65] = "", leaf[PKG_MAXID + 64], path[AK_PATH], dir[AK_PATH], from[AK_PATH];
+/* Where the drawer's icon came from: "installed" with its SHA-256, 0.8's
+   "kept-existing" or "none", or "" when nothing is written down. */
+static void icon_known(pkg_ctx *c, const char *id, char state[24], char want[65]) {
+    char leaf[PKG_MAXID + 64], dir[AK_PATH], from[AK_PATH];
     unsigned char *raw = NULL;
     const char *txt;
     size_t len = 0;
-    int there;
-    snprintf(leaf, sizeof leaf, "%s.info", id);
-    there = !ak_path(path, c->root, leaf) && ak_exists(path) == 1;
+    state[0] = want[0] = 0;
     if (!ak_root_data_path(c->root, "icons", dir, 0) && !ak_path(from, dir, id) && ak_exists(from) == 1 &&
         !ak_read(from, &raw, &len, 64) && len == 64) {
         memcpy(want, raw, 64);
-        snprintf(state, sizeof state, "installed");
+        want[64] = 0;
+        snprintf(state, 24, "installed");
     }
     free(raw);
     raw = NULL;
@@ -1872,6 +1902,15 @@ static void icon_verdict(pkg_ctx *c, const char *id, char *out, size_t n) {
             icon_recorded((const char *)raw, len, state, want);
         free(raw);
     }
+}
+/* ROOT/<id>.info: made here (drawer_icon.c wrote its SHA-256 down), made by
+ * arospkg 0.8 (its record is in the archive of the import), or somebody's. */
+static void icon_verdict(pkg_ctx *c, const char *id, char *out, size_t n) {
+    char state[24], want[65], sha[65] = "", leaf[PKG_MAXID + 64], path[AK_PATH];
+    int there;
+    snprintf(leaf, sizeof leaf, "%s.info", id);
+    there = !ak_path(path, c->root, leaf) && ak_exists(path) == 1;
+    icon_known(c, id, state, want);
     if (strcmp(state, "installed"))
         snprintf(out, n, "%s", there ? "kept-existing" : "none");
     else if (!there)
