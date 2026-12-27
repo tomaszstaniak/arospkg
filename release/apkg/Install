@@ -203,8 +203,8 @@ If NOT EXISTS SYS:Packages/.apkg/state
   T:apkg-install-tool >>T:apkg-install-detail init SYS:Packages $target Config/policy-apps.json --yes
   Set st $RC
   If $st GT 0 VAL
-    Echo "Could not set up SYS:Packages (apkg status $st). apkg said:" >>T:apkg-install.log
-    Type >>T:apkg-install.log T:apkg-install-detail
+    Echo "Could not set up SYS:Packages (apkg status $st)." >>T:apkg-install.log
+    Echo "The reason is shown above." >>T:apkg-install.log
     Echo "RESULT failed: SYS:Packages" >>T:apkg-install.log
     Delete >NIL: T:apkg-install-tool QUIET
     Type T:apkg-install.log
@@ -218,8 +218,8 @@ If WARN
   T:apkg-install-tool >>T:apkg-install-detail source-add SYS:Packages "AROS Packages" $url $chan --yes
   Set st $RC
   If $st GT 0 VAL
-    Echo "Could not add AROS Packages (apkg status $st). apkg said:" >>T:apkg-install.log
-    Type >>T:apkg-install.log T:apkg-install-detail
+    Echo "Could not add AROS Packages (apkg status $st)." >>T:apkg-install.log
+    Echo "The reason is shown above." >>T:apkg-install.log
     Echo "apkg and PkgManager are installed. Check the network connection and run" >>T:apkg-install.log
     Echo "Install again to add AROS Packages." >>T:apkg-install.log
     Echo "RESULT partial: AROS Packages not added" >>T:apkg-install.log
