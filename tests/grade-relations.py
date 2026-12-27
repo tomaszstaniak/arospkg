@@ -25,7 +25,7 @@ def check(ok, what):
     fails += not ok
 
 
-t = f("02"); check(rc(t) == 5 and "install (needed) limpet" in t and "Nothing was changed" in t, "a plan with a dependency waits for --yes")
+t = f("02"); check(rc(t) == 5 and "install (needed) limpet" in t and "Use --yes to confirm" in t, "a plan with a dependency waits for --yes")
 t = f("03"); check(rc(t) == 0 and "install (needed) limpet" in t and "dry run: nothing was changed" in t, "dry run shows the plan and the files")
 t = f("04"); check(rc(t) == 0 and "Installed (needed) limpet" in t and "Installed hardcode" in t, "dependency installed first, then the package")
 check('"reason":"dependency"' in f("05"), "the dependency is recorded as such")
