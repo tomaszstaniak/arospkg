@@ -3302,11 +3302,10 @@ static apkg_status tk_back(mg *m, const char *typed, int quiet) {
             m->code = code = APKG_OK;
             *m->why = 0;
         }
-        if (!code && count) {
+        if (!code && count && !m->agreed) {
             printf("Changed since the import from arospkg 0.8:\n%s", said.data);
-            if (!m->agreed)
-                code = refuse(m, APKG_CANCELLED,
-                              "to return to arospkg 0.8 anyway, use --yes", "");
+            code = refuse(m, APKG_CANCELLED,
+                          "Going back needs your confirmation (--yes).", "");
         }
         free(said.data);
     }
@@ -3428,7 +3427,8 @@ int ak_migrate_main(int argc, char **argv) {
     if (!bad && nwords == 2 && !strcmp(words[0], "back")) {
         code = tk_back(m, words[1], 0);
         if (code)
-            fprintf(stderr, "refused: %s\n", m->why);
+            fprintf(stderr, "%s%s\n",
+                    code == APKG_CANCELLED ? "" : "refused: ", m->why);
         free(v);
         free(m);
         return (int)code;
