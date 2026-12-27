@@ -87,7 +87,7 @@ static int sock_send(void *c, const unsigned char *buf, size_t len)
 {
     int n, s = *(const int *)c;
     if (pkg_fs_socket_wait(s, 1) != 0) return MBEDTLS_ERR_NET_SEND_FAILED;
-    n = (int)send(s, (APTR)buf, (LONG)(len > 0x7fffffffu ? 0x7fffffffu : len), 0);
+    n = (int)pkg_fs_socket_send(s, buf, len);
     return n > 0 ? n : MBEDTLS_ERR_NET_SEND_FAILED;
 }
 

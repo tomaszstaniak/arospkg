@@ -136,6 +136,11 @@ extern void (*pkg_fs_on_tick)(void);
 /* Wait for socket readiness while servicing the activity callback.
  * Used by the POSIX/AROS network transport, including TLS's socket layer. */
 int pkg_fs_socket_wait(int socket, int writing);
+/* How many of `n` bytes the first of two sends takes where a network frame of
+ * a multiple of 64 bytes would be lost (see pkg_fs_posix.c); n for one send. */
+size_t pkg_fs_frame_split(size_t n);
+/* send() on AROS, through that rule where it is needed. */
+long pkg_fs_socket_send(int socket, const void *buf, size_t n);
 
 /* Milliseconds counted from some moment of this run: CLOCK_MONOTONIC under
  * POSIX, gettimeofday on AROS, GetTickCount64 on Windows. Only differences

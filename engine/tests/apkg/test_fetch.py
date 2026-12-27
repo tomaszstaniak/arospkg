@@ -16,12 +16,27 @@ from support import lib, Digest
 lib.apkg_client_fetch.argtypes = [C.c_char_p, C.c_char_p, C.c_char_p, C.c_uint64, C.c_void_p, C.POINTER(C.c_uint64), C.c_void_p]
 lib.apkg_client_fetch.restype = C.c_int
 
+lib.pkg_fs_frame_split.argtypes = [C.c_size_t]
+lib.pkg_fs_frame_split.restype = C.c_size_t
+
 DATA = bytes(range(256)) * 1000
 
 def fetch(*args, cwd=None):
     return subprocess.run([str(CLI), 'fetch', *map(str, args)], capture_output=True, timeout=120, cwd=cwd)
 
 def leftovers(folder): return sorted(p.name for p in Path(folder).iterdir() if p.name.startswith('.apkg-fetch'))
+
+class FrameSize(unittest.TestCase):
+    def test_no_frame_of_a_multiple_of_64_bytes(self):
+        """The Raspberry Pi's USB controller loses such a frame, and the network with it."""
+        split = lib.pkg_fs_frame_split
+        self.assertEqual((split(266), split(265), split(10), split(0), split(1)), (265, 265, 9, 0, 1))
+        for n in range(1, 1461):
+            first = split(n)
+            for part in (first, n - first):
+                if part:
+                    self.assertNotEqual((part + 54) % 64, 0, n)
+        self.assertEqual(split(16394), 16394)
 
 class Fetch(unittest.TestCase):
     def setUp(self):

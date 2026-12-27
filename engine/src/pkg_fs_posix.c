@@ -620,6 +620,21 @@ int pkg_fs_random_typed(void *buf, size_t len)
 #endif
 
 struct pkg_net_condition *pkg_net_condition;
+
+/* The USB controller of the Raspberry Pi (usb2otg.device, seen in nightly
+ * 20261214) does not end a transfer with an empty packet when its length is a
+ * multiple of the packet size, though cdceth.class asks for it. The network
+ * adapter goes on waiting for the rest of the frame, and the whole machine is
+ * off the network until a restart. A frame carries 54 bytes before the data
+ * of a send, so 266 bytes, a first request sent with the end of the TLS
+ * handshake, made one of 320. Such data goes out as two sends. */
+#define FRAME_HEAD 54u                  /* Ethernet 14, IP 20, TCP 20 */
+#define FRAME_DATA 1460u                /* what one frame can carry */
+size_t pkg_fs_frame_split(size_t n)
+{
+    return n > 1 && n <= FRAME_DATA && (n + FRAME_HEAD) % 64 == 0 ? n - 1 : n;
+}
+
 #ifndef PKG_FS_LOCAL_ONLY
 void (*pkg_fs_on_transfer)(long long done, long long total);
 int (*pkg_net_on_body)(long long total);
@@ -1554,6 +1569,7 @@ static void nettr(const char *fmt, ...)
 #include <proto/bsdsocket.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <netdb.h>
 #include <sys/ioctl.h>
 #include <pthread.h>
@@ -1728,7 +1744,7 @@ static ssize_t net_read(int s, void *t, void *buf, size_t n)
 }
 static ssize_t net_write(int s, void *t, const void *buf, size_t n)
 {
-    return t != NULL ? pkg_tls_write((struct pkg_tls *)t, buf, n) : (ssize_t)send(s, (APTR)buf, (LONG)n, 0);
+    return t != NULL ? pkg_tls_write((struct pkg_tls *)t, buf, n) : (ssize_t)pkg_fs_socket_send(s, buf, n);
 }
 static void net_close(int s, void *t)
 {
@@ -2026,6 +2042,26 @@ static long long idle_limit(void)
 #endif
     return NET_IDLE_MS;
 }
+
+#ifdef __AROS__
+long pkg_fs_socket_send(int s, const void *buf, size_t n)
+{
+    size_t first = n > 0x7fffffffu ? 0x7fffffffu : n;
+    LONG sent;
+#ifdef __aarch64__
+    LONG now = 1;                       /* or the stack joins sends into one frame */
+    setsockopt(s, IPPROTO_TCP, TCP_NODELAY, (void *)&now, sizeof now);
+    first = pkg_fs_frame_split(first);
+#endif
+    sent = send(s, (APTR)buf, (LONG)first, 0);
+    if (first < n && n <= FRAME_DATA && sent == (LONG)first) {
+        LONG rest = send(s, (APTR)((const char *)buf + first), (LONG)(n - first), 0);
+        if (rest < 0) return rest;
+        sent += rest;
+    }
+    return sent;
+}
+#endif
 
 /* A timeout gives the display a turn even when no bytes have arrived. The
  * wait ends with ETIMEDOUT when nothing happens for NET_IDLE_MS. */

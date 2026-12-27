@@ -24,8 +24,10 @@
 /* The engine's wait: it ends when the connection stays silent for a minute,
  * where a plain send or recv would wait for ever. */
 #define QUIET(sock, writing) (pkg_fs_socket_wait((sock), (writing)) != 0)
+#define SEND(sock, b, n) (int)pkg_fs_socket_send((sock), (b), (n))
 #else
 #define QUIET(sock, writing) 0
+#define SEND(sock, b, n) send((sock), (void *)(b), (int)(n), 0)
 #endif
 
 struct tls {
@@ -48,7 +50,7 @@ static int bio_send(void *ctx, const unsigned char *b, size_t n)
     tls *t = (tls *)ctx;
     int r;
     if (QUIET(t->sock, 1)) { t->sock_errno = ETIMEDOUT; return MBEDTLS_ERR_SSL_INTERNAL_ERROR; }
-    r = send(t->sock, (void *)b, (int)n, 0);
+    r = SEND(t->sock, b, n);
     /* Errno() is read here, at the failed call: by the time Mbed TLS hands
        its own code back, another call may have changed it. */
     if (r < 0) { t->sock_errno = Errno(); return MBEDTLS_ERR_SSL_INTERNAL_ERROR; }
