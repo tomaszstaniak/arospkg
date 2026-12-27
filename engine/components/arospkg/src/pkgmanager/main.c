@@ -1068,10 +1068,10 @@ static void catalogue_read(void)
     last_read();
     sources_enabled = enabled;
     if (!strcmp(apps_state, "absent"))
-        snprintf(cat_line, sizeof cat_line, "\33bapkg is not set up for applications yet.\33n Choose Settings > Set up AROS Packages.");
+        snprintf(cat_line, sizeof cat_line, "\33bapkg is not set up.\33n Choose Settings > Set up AROS Packages.");
     else if (!strcmp(apps_state, "legacy"))
-        snprintf(cat_line, sizeof cat_line, "\33bThe applications in %s are managed by arospkg 0.8.\33n To change "
-                                            "them here, use Settings > Set up AROS Packages.", root);
+        snprintf(cat_line, sizeof cat_line, "\33bThe applications in %s are managed by arospkg 0.8.\33n To import "
+                                            "them, choose Settings > Set up AROS Packages.", root);
     else if (!strcmp(apps_state, "pending")) {
         char again[PKG_MAXPATH + 64];
         pm_recover_command(root, again, sizeof again);
@@ -1092,7 +1092,7 @@ static void catalogue_read(void)
         err_line("Could not read the catalogue", e, sc, why, sizeof why);
         snprintf(cat_line, sizeof cat_line, "\33b%s.\33n Choose Refresh.", why);
     } else if (!kept)
-        snprintf(cat_line, sizeof cat_line, "\33bThe catalogue has not been downloaded yet.\33n Choose Refresh.");
+        snprintf(cat_line, sizeof cat_line, "\33bThe catalogue has not been downloaded.\33n Choose Refresh.");
     else {
         char age[96] = "";
         size_t k;
@@ -1120,7 +1120,8 @@ static void catalogue_read(void)
     }
     if (arch_src.enabled) {
         size_t k = strlen(cat_line);
-        if (!arch_src.has_index) snprintf(cat_line + k, sizeof cat_line - k, " AROS Archives has no index yet. Choose Refresh.");
+        if (!arch_src.has_index) snprintf(cat_line + k, sizeof cat_line - k, " The AROS Archives index has not been downloaded. "
+                                                                             "Choose Refresh.");
     }
     if (ic != APKG_OK && ic != APKG_NOT_FOUND && !strcmp(apps_state, "ready")) {
         size_t k = strlen(cat_line);
@@ -1648,7 +1649,9 @@ static void show_detail(void)
     can.install = a->action == PM_ACT_INSTALL && !needs_now.missing;
     can.upgrade = a->action == PM_ACT_UPDATE && !needs_now.missing;
     can.restart = a->action == PM_ACT_RESTART;
-    can.open = can.verify = can.remove = can.rollback = a->installed;
+    char back[256];
+    can.open = can.verify = can.remove = a->installed;
+    can.rollback = a->installed && apkg_client_rollback_version(where_is(a), a->name, back, sizeof back) != APKG_NOT_FOUND;
     can.fetch = pm_app_can_get(a);
     can.preview = a->preview[0] && !a->archive && a->action != PM_ACT_RESTART;
     can.run = a->installed && (a->start == PM_START_READY || a->start == PM_START_UNKNOWN);
@@ -1689,7 +1692,7 @@ static void prefs_busy(void);
 static void busy(int on)
 {
     SetAttrs(btn_cancel,  MUIA_Disabled, TRUE, TAG_DONE);
-    SetAttrs(gauge, MUIA_Gauge_Current, 0, MUIA_Gauge_InfoText, (IPTR)(on ? "starting" : ""), TAG_DONE);
+    SetAttrs(gauge, MUIA_Gauge_Current, 0, MUIA_Gauge_InfoText, (IPTR)(on ? "Starting..." : ""), TAG_DONE);
     SetAttrs(grp_progress, MUIA_ShowMe, on, TAG_DONE);
     if (on) show_actions(1); else show_detail();
     if (btn_check) SetAttrs(btn_check, MUIA_Disabled, on, TAG_DONE);
@@ -1987,9 +1990,8 @@ static void similar_hint(void)
     char service[sizeof cur.index_url], host[80], note[200];
     if (!similar_service(service, sizeof service)) { similar_unset(); return; }
     lk_show1(LK_SIMILAR,
-        "Enter a name or a few words of description, then choose Search. Results can include projects for any "
-        "system.\n\n"
-        "The results are not part of the catalogue and PkgManager cannot install them. Each entry links to the "
+        "Search by name or description. Results may include projects for other systems.\n\n"
+        "Results come from an external index and cannot be installed with PkgManager. Each entry links to the "
         "project's page.");
     pm_similar_host(service, host, sizeof host);
     snprintf(note, sizeof note, "The search words are sent to %s.", host[0] ? host : "the project index");
@@ -2055,9 +2057,9 @@ static void similar_go(const char *origin)
     while (*p == ' ') p++;
     snprintf(words, sizeof words, "%s", p);
     for (n = strlen(words); n && words[n - 1] == ' '; n--) words[n - 1] = 0;
-    if (!words[0]) { similar_note("Enter a name or a few words first."); return; }
+    if (!words[0]) { similar_note("Enter a search term."); return; }
     if (!similar_service(service, sizeof service)) { similar_unset(); return; }
-    if (busy_now()) { similar_note("PkgManager is busy. Search again when the current operation has finished."); return; }
+    if (busy_now()) { similar_note("Another operation is running. Try again when it has finished."); return; }
     memset(&ja, 0, sizeof ja);
     ja.endpoint = words;
     ja.channel = service;
@@ -2259,7 +2261,7 @@ static void ask_for(pm_qkind kind, const pm_app *a, const char *place)
         rc = pm_queue_add(&queue, kind, &was, name, place);
     } else rc = pm_queue_add(&queue, kind, a, shown, place);
     pm_queue_text(&queue, list, sizeof list);
-    if (rc < 0) snprintf(line, sizeof line, "Could not add it to the queue: %s", queue.n == PM_QUEUE_MAX ? "the queue is full." : "it is no longer available.");
+    if (rc < 0) snprintf(line, sizeof line, "Could not add to the queue: %s", queue.n == PM_QUEUE_MAX ? "the queue is full." : "it is no longer available.");
     else snprintf(line, sizeof line, "Waiting: %s.", list);
     logline("queue: %d %s rc=%d waiting=%d", (int)kind, queue.n ? queue.v[queue.n - 1].name : "-", rc, queue.n);
     relist_keep("queue");
@@ -2436,8 +2438,8 @@ static void su_proceed(void);
 static int su_recorded;
 static const char *su_unchanged(void)
 {
-    return su_recorded ? "Update cancelled. No program was changed. Your choice about C:apkg was saved."
-                       : "Update cancelled. Nothing was changed.";
+    return su_recorded ? "Update cancelled. Your choice about C:apkg was saved."
+                       : "Update cancelled.";
 }
 
 static void su_decline(const char *how);
@@ -2473,12 +2475,12 @@ static void decline(const char *how)
         common_waiting = 0;
         rx_common_confirmation(j, -1);
         cur.common_decision = -1;
-        status("Cancelled. Nothing was changed.");
+        status("Cancelled.");
         return;
     }
     if (j) finish(j, RXJ_DECLINED, "", "nothing changed");
     busy(0);
-    status("Nothing was changed.");
+    status("Cancelled.");
 }
 
 /* ------------------------------------------------------ updating arospkg */
@@ -2582,7 +2584,7 @@ static void su_done(job_kind kind, int code, const char *why)
                                                    "C:apkg (%s)\n\n"
                                                    "Include this copy in current and future updates?",
                                            (IPTR)sujob.c_version);
-            if (a == 0) { busy(0); su_say("Update cancelled. Nothing was changed.", NULL); return; }
+            if (a == 0) { busy(0); su_say("Update cancelled.", NULL); return; }
             if (su_record(sujob.c_path, a == 1 ? in->drawer : "", &e) != PKG_OK) {
                 snprintf(line, sizeof line, "%s (%s)", e.summary, e.subject);
                 busy(0); su_show_failure(line); return;
@@ -2636,7 +2638,7 @@ static int takeover_offer(int ask)
                                    "Applications, settings and icons will remain in\n%s.\n\n"
                                    "After import, arospkg 0.8 can no longer manage\nthese applications.", (IPTR)root) != 1) {
         apkg_client_import_postpone(root, 1, NULL);
-        status("Nothing was imported. To do it later, choose Settings > Set up AROS Packages.");
+        status("Not imported. To import later, choose Settings > Set up AROS Packages.");
         return 1;
     }
     begin(JOB_TAKEOVER, NULL, "start");
@@ -2669,8 +2671,7 @@ static void su_at_start(void)
            would start this window again, and again. */
         LONG a = auto_yes ? 0 : MUI_Request(app, win, 0, (STRPTR)"PkgManager", (STRPTR)"_Repair now|_Later",
                                             (STRPTR)"An update of apkg and PkgManager was interrupted.\n\n"
-                                                    "PkgManager will close, finish or undo the update,\n"
-                                                    "and start again.", NULL);
+                                                    "PkgManager will restart to finish or undo it.", NULL);
         logline("self-update: unfinished update found; %s", a ? "repair" : "later");
         if (a) {
             static su_stage none;
@@ -2695,7 +2696,7 @@ static void su_at_start(void)
                                 "Until then, the system reports a changed file and its next update may stop.", (IPTR)wide) != 1) return;
         hits = su_system_copies(1, said, sizeof said, &doubt);
         logline("system copies put back: %d, %d in doubt: %s", hits, doubt, said);
-        wrap_text(said[0] ? said : "No file needed restoring.", 72, wide, sizeof wide);
+        wrap_text(said[0] ? said : "No files to restore.", 72, wide, sizeof wide);
         MUI_Request(app, win, 0, (STRPTR)"Repair the system's apkg", (STRPTR)"*_OK", (STRPTR)"%s", (IPTR)wide);
     }
 }
@@ -2747,9 +2748,10 @@ static void src_show(void)
     pm_source *s = src_selected();
     int off = busy_now();
     if (s == &arch_src) {
-        snprintf(text, sizeof text, "\33b%s\33n (%s)\naddress %s\nindex: %s\n"
-                                    "Archives uploaded by their authors, without signatures. Each installation is "
-                                    "confirmed separately.", s->name, s->enabled ? "enabled" : "disabled",
+        snprintf(text, sizeof text, "\33b%s\33n (%s)\n"
+                                    "address %s\n"
+                                    "index: %s\n"
+                                    "Archives are not signed. Each installation is confirmed separately.", s->name, s->enabled ? "enabled" : "disabled",
                  s->endpoint, s->has_index ? "kept" : "none");
         lk_show1(LK_PREFS, text);
     } else if (!s) lk_show1(LK_PREFS, srcs.n ? "Select a source." : "No software sources configured.");
@@ -2890,8 +2892,8 @@ static void dl_change(int clear)
     if (code) {
         const apkg_error_view *v = err ? apkg_error_get(err) : NULL;
         char why[300];
-        snprintf(why, sizeof why, "%.*s", v && v->message.size ? (int)v->message.size : 18,
-                 v && v->message.size ? v->message.data : "It was not changed");
+        snprintf(why, sizeof why, "%.*s", v && v->message.size ? (int)v->message.size : 13,
+                 v && v->message.size ? v->message.data : "unknown error");
         MUI_Request(app, win_prefs, 0, (STRPTR)"PkgManager: Downloads", (STRPTR)"*_OK", (STRPTR)"%s", (IPTR)why);
     }
     apkg_error_free(err);
@@ -3012,7 +3014,7 @@ static void src_toggle(void)
     snprintf(name, sizeof name, "%s", s->name);
     want = !s->enabled;
     code = apkg_client_source_enable(root, name, want, &e);
-    if (code == APKG_OK) snprintf(line, sizeof line, "%s %s", name, want ? "enabled" : "disabled; its applications are no longer listed");
+    if (code == APKG_OK) snprintf(line, sizeof line, "%s %s", name, want ? "enabled" : "disabled");
     else err_line(want ? "cannot enable the source" : "cannot disable the source", e, code, line, sizeof line);
     logline("source %s %s: %d", name, want ? "enable" : "disable", (int)code);
     apkg_error_free(e);
@@ -3161,10 +3163,10 @@ static void setup_start(void)
     /* None beside it (updated from arospkg 0.8): the engine carries it. */
     if (!setup_policy(policy, sizeof policy)) policy[0] = 0;
     if (MUI_Request(app, win, 0, (STRPTR)"Set up apkg", (STRPTR)"_Set up AROS Packages|_Cancel", (STRPTR)"%s%s%s",
-                    (IPTR)"Install and update applications from AROS Packages.\n\n"
-                          "This sets up ", (IPTR)root,
-                    (IPTR)" for applications and trusts the\nAROS Packages key included with PkgManager. "
-                          "System files are not changed.") != 1)
+                    (IPTR)"Set up ", (IPTR)root,
+                    (IPTR)" and add AROS Packages as its software source?\n\n"
+                          "Packages signed with the AROS Packages key will be trusted\n"
+                          "for applications, not for system files.") != 1)
         return;
     memset(&ja, 0, sizeof ja);
     ja.endpoint = policy; ja.channel = "";
@@ -3337,8 +3339,7 @@ static void first_run_offer(void)
     if (!strcmp(apps_state, "absent")) { setup_start(); return; }
     if (!strcmp(apps_state, "ready") && !srcs.n) {
         LONG r = MUI_Request(app, win, 0, (STRPTR)"Software Sources", (STRPTR)"Add _AROS Packages|Add _another source...|_Cancel",
-                             (STRPTR)"%s", (IPTR)"\33bNo software sources configured.\33n\n\n"
-                             "A software source lists the applications you can install.");
+                             (STRPTR)"%s", (IPTR)"\33bNo software sources configured.\33n");
         if (r == 1) add_address(apkg_client_packages_address());
         else if (r == 2) {
             SetAttrs(win_prefs, MUIA_Window_Open, TRUE, TAG_DONE);
@@ -3572,7 +3573,7 @@ static int on_message(pm_msg *m)
             else snprintf(line, sizeof line, "Could not start %s: %s", shown, why);
         } else if (kind == JOB_ARCHIVE_DOWNLOAD || kind == JOB_ARCHIVE_EXTRACT) {
             if (ok) snprintf(line, sizeof line, "%s", m->run.how);
-            else if (code == APKG_CANCELLED) snprintf(line, sizeof line, "Download cancelled. Nothing was saved.");
+            else if (code == APKG_CANCELLED) snprintf(line, sizeof line, "Download cancelled.");
             else snprintf(line, sizeof line, "Could not %s %s: %s", kind == JOB_ARCHIVE_EXTRACT ? "extract" : "download", shown, why);
         } else if (kind == JOB_PRESENT_FETCH || kind == JOB_PRESENT_GALLERY) {
             /* Pictures and dates are optional: a failure is said, not shown
@@ -3580,7 +3581,7 @@ static int on_message(pm_msg *m)
             if (ok) snprintf(line, sizeof line, "%s", kind == JOB_PRESENT_FETCH ? "Downloaded pictures and dates."
                                                                                : "Downloaded the screenshots.");
             else if (code == APKG_CANCELLED) snprintf(line, sizeof line, "Picture download cancelled.");
-            else snprintf(line, sizeof line, "Could not download the %s (%s). The list works without them.",
+            else snprintf(line, sizeof line, "Could not download the %s: %s",
                           kind == JOB_PRESENT_FETCH ? "pictures and dates" : "screenshots", why);
             todo[0] = 0;
         } else if (kind == JOB_COMMON_SOURCE_DISCOVER) {
@@ -3593,7 +3594,7 @@ static int on_message(pm_msg *m)
             todo[0] = 0;
         } else if (kind == JOB_COMMON_SETUP) {
             if (ok) snprintf(line, sizeof line, "AROS Packages is set up.");
-            else if (code == APKG_CANCELLED) snprintf(line, sizeof line, "Nothing was changed.");
+            else if (code == APKG_CANCELLED) snprintf(line, sizeof line, "Setup cancelled.");
             else snprintf(line, sizeof line, "Could not set up apkg: %s", why);
         } else if (kind == JOB_SIMILAR) {
             /* The answer and the reason are the similar window's: the
@@ -3611,7 +3612,7 @@ static int on_message(pm_msg *m)
             logline("refresh report: %s", m->common_record ? m->common_record : "-");
         } else if (kind == JOB_COMMON_UPGRADE_ALL) {
             size_t k;
-            if (declined) { k = (size_t)snprintf(line, sizeof line, "Nothing was changed."); todo[0] = 0; }
+            if (declined) { k = (size_t)snprintf(line, sizeof line, "Update cancelled."); todo[0] = 0; }
             else if (!m->all_done && !m->all_failed && !m->all_stopped)
                 k = (size_t)snprintf(line, sizeof line, "All applications are up to date.");
             else k = (size_t)snprintf(line, sizeof line, "Updated %d of %d application%s", m->all_done, m->all_n,
@@ -3624,7 +3625,7 @@ static int on_message(pm_msg *m)
                 k += (size_t)snprintf(line + k, sizeof line - k, "; %d could not be updated (first: %s, %s)", m->all_failed,
                                       m->all_first, why);
             if (!declined && m->all_stopped && k < sizeof line)
-                k += (size_t)snprintf(line + k, sizeof line - k, "; stopped, the others were not changed");
+                k += (size_t)snprintf(line + k, sizeof line - k, "; stopped before the others");
             if (m->note[0] && !m->all_report[0] && k < sizeof line) snprintf(line + k, sizeof line - k, " (%s)", m->note);
             if (!declined && m->all_report[0]) logline("update all: %s", m->all_report);
             /* A no to the list, or a stop, is one to what would follow it. */
@@ -3639,7 +3640,7 @@ static int on_message(pm_msg *m)
                 snprintf(line, sizeof line, "Updated apkg. Restart PkgManager to use the new version.");
                 restart = PM_RESTART_PROGRAM;
             } else if (ok) snprintf(line, sizeof line, "%s", "apkg is up to date.");
-            else if (code == APKG_CANCELLED) snprintf(line, sizeof line, "Update cancelled. Nothing was changed.");
+            else if (code == APKG_CANCELLED) snprintf(line, sizeof line, "Update cancelled.");
             else snprintf(line, sizeof line, "Could not update apkg: %s", why);
         } else {
             const char *verb = kind == JOB_COMMON_SOURCE_INSTALL ? (was_installed ? "update" : "install") : kind == JOB_COMMON_SOURCE_ADD ? "add the source"
@@ -3653,14 +3654,16 @@ static int on_message(pm_msg *m)
             else if (ok && kind == JOB_COMMON_SOURCE_INSTALL && !was_installed && cur.common_main[0])
                 snprintf(line, sizeof line, "Installed %s in %s.", shown, cur.root);
             else if (ok) snprintf(line, sizeof line, "%s %s.", past, shown);
-            else if (code == APKG_CANCELLED) snprintf(line, sizeof line, "Cancelled. Nothing was changed.");
+            else if (code == APKG_CANCELLED) snprintf(line, sizeof line, "Cancelled.");
             else snprintf(line, sizeof line, "Could not %s %s: %s", verb, shown, why);
         }
         if (kind == JOB_COMMON_SOURCE_ADD && (code == APKG_TRUST || code == APKG_SIGNATURE)) {
-            snprintf(line, sizeof line, "%s was not added: this system does not trust its publisher's key.", name);
-            snprintf(todo, sizeof todo, "Nothing was changed. To trust this publisher, add its trust policy as the\n"
-                                        "repository's instructions describe (apkg policy), or ask the maker of your "
-                                        "distribution.");
+            snprintf(line, sizeof line, code == APKG_TRUST
+                     ? "%s was not added: this system does not trust its publisher's key."
+                     : "%s was not added: its signature is not valid.", name);
+            todo[0] = 0;
+            if (code == APKG_TRUST) snprintf(todo, sizeof todo, "To trust this publisher, add the trust policy supplied by the repository\n"
+                                        "(apkg policy), or contact the maker of your distribution.");
         }
         if (m->common_outcome == APKG_NEEDS_RECOVERY) {
             snprintf(line, sizeof line, "The operation was interrupted. Recovery is required before further changes.");
@@ -3777,7 +3780,7 @@ static int on_message(pm_msg *m)
             if (restart == PM_RESTART_PROGRAM)
                 MUI_Request(app, win, 0, (STRPTR)title, (STRPTR)"*_OK",
                             (STRPTR)"apkg and PkgManager were changed.\n"
-                                    "Quit PkgManager and start it again to use the installed version.", NULL);
+                                    "Restart PkgManager to use the installed version.", NULL);
             else
                 {
                     /* An address in it is longer than the screen is wide. */
@@ -4049,9 +4052,10 @@ static void filters_clear(int view)
 static void rx_show(rexx_msg *m, const rx_req *r)
 {
     pm_app *sel;
-    if (busy_now()) { rx_fail(m, RX_RC_WARN, "BUSY wait for the current operation before SHOW"); return; }
+    /* During an operation the list is the one already read, as when searching. */
+    if (busy_now() && !apps.n) { rx_fail(m, RX_RC_WARN, "BUSY wait for the current operation before SHOW"); return; }
     filters_clear(ST_ALL);
-    rows_kept = apps.n > 0 && rows_current();
+    rows_kept = apps.n > 0 && (busy_now() || rows_current());
     refill("", r->package, "arexx show");
     rows_kept = 0;
     sel = selected();
@@ -4069,7 +4073,7 @@ static void rx_outdated(rexx_msg *m, const rx_req *r)
     size_t k = 0;
     int i, rc, names = !strcmp(r->field, "names"), count = !strcmp(r->field, "count");
     if (r->field[0] && !names && !count) { rx_fail(m, RX_RC_FAIL, "BADARGS unknown field \"%s\"; fields: count names", r->field); return; }
-    if (r->show && !busy_now()) { filters_clear(ST_UPDATES); rows_kept = apps.n > 0 && rows_current(); refill("", NULL, "arexx outdated show"); rows_kept = 0; window_front(); }
+    if (r->show && (!busy_now() || apps.n)) { filters_clear(ST_UPDATES); rows_kept = apps.n > 0 && (busy_now() || rows_current()); refill("", NULL, "arexx outdated show"); rows_kept = 0; window_front(); }
     else if (r->field[0]) rx_rows();
     if (!r->field[0]) {
         view_fresh();
@@ -4656,8 +4660,9 @@ static int real_main(int argc, char **argv)
                         End),
                         Child, lk_view(LK_PREFS, 4, LK_V_FRAME, 64),
                         Child, (HGroup,
-                            Child, (btn_src_add     = help_button("Add...", "Add a source by its address.")),
-                            Child, (btn_src_remove  = help_button("Remove...", "Remove the selected source from the list. Installed applications are kept.")),
+                            Child, (btn_src_add     = help_button("Add...", "Add a software source.")),
+                            Child, (btn_src_remove  = help_button("Remove...", "Remove the selected source. Installed "
+                                                                               "applications are kept.")),
                             Child, (btn_src_toggle  = help_button("Enable/Disable", "Enable or disable the selected source.")),
                             Child, (btn_src_refresh = help_button("Refresh", "Download the selected source's index now.")),
                         End),
@@ -4775,7 +4780,7 @@ static int real_main(int argc, char **argv)
     lk_add_field(LK_ABOUT, "Project website", AROSPKG_HOMEPAGE);
     lk_add(LK_ABOUT, "\n\n" AROSPKG_ABOUT_TAIL, NULL, 0);
     lk_end(LK_ABOUT);
-    about_text("Updates have not been checked yet.");
+    about_text("Not checked for updates.");
     SetAttrs(btn_selfupdate, MUIA_Disabled, TRUE, MUIA_ShortHelp,
              (IPTR)"Install the available update of apkg and PkgManager.", TAG_DONE);
 

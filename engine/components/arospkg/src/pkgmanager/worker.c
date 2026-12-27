@@ -167,7 +167,7 @@ static void worker_main(void)
                 if (!j->confirmed || strcmp(sig, j->plan_sig)) {
                     st = e.status = PKG_E_REQUIRES;
                     snprintf(e.summary, sizeof e.summary, "the plan changed since it was shown");
-                    snprintf(e.detail, sizeof e.detail, "Nothing was changed. Press Install again to see it.");
+                    snprintf(e.detail, sizeof e.detail, "Press Install again to see it.");
                 } else st = pkg_install_plan_run(c, j->index, pl, PKG_STOP_NONE, &e);
             } else if (st == PKG_OK)
                 st = pkg_install_plan_run(c, j->index, pl, PKG_STOP_NONE, &e);

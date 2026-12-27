@@ -111,15 +111,14 @@ static const char *choose(const su_facts *f, char *buf, size_t n)
     int k;
     list_candidates(f);
     if (!IsInteractive(Input())) {
-        pr_text("Choose with --drawer <drawer> or --apkg-only and run it again; the choice is recorded. "
-                "Nothing was changed.", 0);
+        pr_text("Repeat the command with --drawer <drawer> or --apkg-only. The choice is recorded.", 0);
         return NULL;
     }
     printf("Which installation is it part of? [0-%d, Return cancels] ", f->ncand);
     fflush(stdout);
-    if (!fgets(ans, sizeof ans, stdin) || ans[0] < '0' || ans[0] > '9') { pr_text("Nothing was changed.", 0); return NULL; }
+    if (!fgets(ans, sizeof ans, stdin) || ans[0] < '0' || ans[0] > '9') { pr_text("Cancelled.", 0); return NULL; }
     k = atoi(ans);
-    if (k < 0 || k > f->ncand) { pr_text("Nothing was changed.", 0); return NULL; }
+    if (k < 0 || k > f->ncand) { pr_text("Cancelled.", 0); return NULL; }
     snprintf(buf, n, "%s", k ? f->cand[k - 1] : "");
     return buf;
 }
@@ -191,9 +190,9 @@ static int system_copies(int apply)
         if (hits || doubt) putchar('\n');
         return 0;
     }
-    if (doubt) pr_text("Nothing was overwritten. The next update of the system can bring its own file back; "
-                       "apkg verify names the files that differ.", 0);
-    else if (!hits) printf("Nothing to repair: no apkg of the system was replaced by an update.\n");
+    if (doubt) pr_text("These files were not restored. A system update can restore them; apkg verify lists the "
+                       "differences.", 0);
+    else if (!hits) printf("Nothing to repair.\n");
     return doubt ? 10 : 0;
 }
 
@@ -227,7 +226,7 @@ int apkg_self_update(const char *current, const char *root, const su_opts *o)
                     "Update it by hand from https://github.com/tomaszstaniak/arospkg/releases");
     if (self_path(self, sizeof self) != 0)
         return fail("cannot find the file this apkg was started from",
-                    "A resident apkg is not updated; start it from its file and try again.");
+                    "A resident apkg cannot be updated. Start it from its file and try again.");
     if (o->check) {
         if (su_journal_pending()) printf("An earlier update of apkg was interrupted. To finish or undo it: apkg self-update\n\n");
     } else if ((rc = recover_first()) != 0) return rc;
@@ -240,7 +239,7 @@ int apkg_self_update(const char *current, const char *root, const su_opts *o)
         if ((rc = refused(&in, o->check)) >= 0) return rc;
         if (o->check) {
             list_candidates(&f);
-            printf("Run apkg self-update to choose one. Updates were not checked.\n");
+            printf("Run apkg self-update to choose one.\n");
             return 0;
         }
         if (!(chosen = choose(&f, chosen_buf, sizeof chosen_buf))) return 5;
@@ -266,13 +265,12 @@ int apkg_self_update(const char *current, const char *root, const su_opts *o)
                 int y = yes_no("Include this copy in current and future updates?");
                 if (su_record(cp, y ? in.drawer : "", &e) != PKG_OK) {
                     fail_e(&e);
-                    printf("Nothing was changed.\n");
                     return 10;
                 }
                 if (y && su_add_copy(&in, cp) != 0) return fail("cannot read the copy", cp);
                 printf("Recorded: %s %s.\n\n", cp, y ? "belongs to this installation" : "is standalone");
             } else
-                printf("It was not updated. To choose, run this command in a Shell window, or add the copy with\n"
+                printf("Not updated. Run this command interactively, or add the copy with\n"
                        "  \"%s\" self-update --drawer \"%s\"\n\n", cp, in.drawer);
         }
     }
@@ -322,7 +320,7 @@ int apkg_self_update(const char *current, const char *root, const su_opts *o)
     }
     if (!st.nreplace && !st.managed) {
         u_deltree(stage);
-        pr_word(PR_GREEN, "Up to date"); printf(": every file already is the release's.\n");
+        pr_word(PR_GREEN, "Up to date"); printf(".\n");
         return 0;
     }
     putchar('\n');
@@ -332,7 +330,6 @@ int apkg_self_update(const char *current, const char *root, const su_opts *o)
     if (st.managed)
         printf("  The package arospkg in %s is replaced as an upgrade (%s -> %s).\n",
                in.root, in.managed_version, st.version);
-    printf("  Icons and settings are kept.\n");
     rc = su_apply(&in, &st, root, &e);
     u_deltree(stage);
     SetSignal(0L, SIGBREAKF_CTRL_C);       /* a break during the swap waited for it */
@@ -392,7 +389,7 @@ int apkg_self_update_apply(const char *handoff)
     }
     /* The window first: it closes, its worker ends, its announcement goes. */
     if (su_wait_gone(&rs, 60) != 0) {
-        tell("PkgManager did not close within a minute, so nothing was changed.");
+        tell("PkgManager did not close within one minute. Update cancelled.");
         return 10;
     }
     if (s == PKG_OK && su_journal_pending()) {
@@ -403,7 +400,7 @@ int apkg_self_update_apply(const char *handoff)
         else if (st.version[0]) {
             s = e.status = PKG_E_CONFLICT;
             snprintf(e.summary, sizeof e.summary, "an earlier interrupted update was recovered first (%s)", steps);
-            snprintf(e.detail, sizeof e.detail, "Nothing else was changed. Check for updates again.");
+            snprintf(e.detail, sizeof e.detail, "Check for updates again.");
         }
     }
     if (s == PKG_OK) s = su_apply(&in, &st, rs.root, &e);
@@ -464,8 +461,7 @@ int apkg_self_rollback(const char *root)
     int inside = there && SameLock(there, GetProgramDir()) == LOCK_SAME;
     if (there) UnLock(there);
     if (!inside && self_path(own, sizeof own) == 0) {
-        printf("This apkg is a separate copy and was not changed. To go on with the\n"
-               "previous version here too:\n  Copy \"%s/apkg\" \"%s\"\n", drawer, own);
+        printf("This apkg is a separate copy. To restore the previous version here too:\n  Copy \"%s/apkg\" \"%s\"\n", drawer, own);
     }
     return 0;
 }

@@ -125,6 +125,80 @@ done:
         bad = tree_matches(c, tree, raw, 0, 0);
     return bad;
 }
+/* A drawer that is held itself (a Shell path, an assign, PROGDIR: of a running
+ * program) keeps its object: its entries move to old-N and the new ones move
+ * in, so what holds it finds the new files there. Markers of participant N:
+ * "swap" before anything of it is touched, "swap-out" when every old entry is
+ * in old-N, "swap-undone" when an undo has taken every new entry out again.
+ * An entry is moved by one rename and so is always in exactly one place. */
+static int swap_mark(const char *txn, const char *what, size_t i, int write) {
+    char p[AK_PATH], leaf[64];
+    snprintf(leaf, sizeof leaf, "%s-%zu", what, i);
+    if (write)
+        return marker(txn, leaf);
+    return ak_path(p, txn, leaf) ? -1 : ak_exists(p);
+}
+static int move_entries(const char *from, const char *to, int point) {
+    for (;;) {
+        char a[AK_PATH], b[AK_PATH], name[256] = "";
+        DIR *d = opendir(from);
+        struct dirent *entry;
+        if (!d)
+            return -1;
+        errno = 0;
+        while (!*name && (entry = readdir(d)))
+            if (strcmp(entry->d_name, ".") && strcmp(entry->d_name, ".."))
+                snprintf(name, sizeof name, "%s", entry->d_name);
+        int bad = !*name && errno;
+        closedir(d);
+        if (bad)
+            return -1;
+        if (!*name)
+            return ak_sync_dir(from) || ak_sync_dir(to);
+        if (ak_path(a, from, name) || ak_path(b, to, name) || ak_publish(a, b) ||
+            ak_fault(point))
+            return -1;
+    }
+}
+/* The drawer's own mode and attributes, as `raw` records them. */
+static int drawer_attributes(const char *tree, const char *raw) {
+    ak_json j = {0};
+    uint64_t mode;
+    if (ak_json_parse(raw, strlen(raw), &j))
+        return -1;
+    int bad = ak_u64(&j, ak_member(&j, 0, "mode"), &mode) || mode > 0777 ||
+              chmod(tree, (mode_t)mode) || stage_attributes(tree, &j, 0, mode);
+    ak_json_free(&j);
+    return bad;
+}
+static int swap_do(const char *txn, size_t i, const char *live, const char *backup,
+                   const char *staged, const char *was, const char *to) {
+    return swap_mark(txn, "swap", i, 1) || ak_fault(110) || mkdir(backup, 0700) ||
+           ak_sync_dir(txn) || move_entries(live, backup, 111) ||
+           drawer_attributes(backup, was) || swap_mark(txn, "swap-out", i, 1) ||
+           ak_fault(112) || move_entries(staged, live, 113) ||
+           drawer_attributes(live, to) || ak_sync_dir(live);
+}
+/* Back to the old entries, from any point of swap_do or of itself. */
+static int swap_undo(const char *txn, size_t i, const char *live, const char *backup,
+                     const char *staged, const char *was) {
+    int out = swap_mark(txn, "swap-out", i, 0), undone = swap_mark(txn, "swap-undone", i, 0),
+        held = ak_exists(backup);
+    if (out < 0 || undone < 0 || held < 0)
+        return -1;
+    if (out && !undone && (move_entries(live, staged, 114) || swap_mark(txn, "swap-undone", i, 1)))
+        return -1;
+    if (!held)
+        return 0;
+    return move_entries(backup, live, 115) || drawer_attributes(live, was) ||
+           ak_sync_dir(live) || rmdir(backup) || ak_sync_dir(txn);
+}
+/* The drawer that held the package before the change, whatever is in it now. */
+static int same_drawer(const char *path, uint64_t dev, uint64_t ino) {
+    ak_identity st = {0};
+    return !ak_lstat(path, &st) && S_ISDIR(st.metadata.st_mode) &&
+           (!ino || ((st.by_path || (uint64_t)st.st_ino == ino) && (uint64_t)st.st_dev == dev));
+}
 static int changes_validate(apkg_ctx *c, const ak_json *plan, int *array) {
     int b = ak_member(plan, 0, "body");
     uint64_t dev, ino;
@@ -222,7 +296,7 @@ static apkg_status recover_changes_locked(apkg_ctx *c, apkg_result *r,
          i = plan->tokens[i].next, index++) {
         char name[256], live[AK_PATH], backup[AK_PATH], *was = NULL, *to = NULL;
         uint64_t dev, ino;
-        int bad = 0, held;
+        int bad = 0, held, swap = swap_mark(txn, "swap", index, 0);
         ak_string(plan, ak_member(plan, (int)i, "name"), name, sizeof name);
         ak_u64(plan, ak_member(plan, (int)i, "dev"), &dev);
         ak_u64(plan, ak_member(plan, (int)i, "ino"), &ino);
@@ -239,6 +313,15 @@ static apkg_status recover_changes_locked(apkg_ctx *c, apkg_result *r,
             /* Never moved. What a program wrote to it since is no part of
              * this change and does not stand in the way of its recovery. */
             bad = held != 0 || ak_exists(live) != 1;
+        else if (swap < 0)
+            bad = 1;
+        else if (swap && decision)
+            bad = finishing ? tree_stands(c, live, to, dev, ino) || tree_stands(c, backup, was, 0, 0)
+                            : tree_matches(c, live, to, dev, ino) || tree_matches(c, backup, was, 0, 0);
+        else if (swap)
+            /* Entries of both versions may be in either place, and a running
+             * program may have written its own; each goes back by its name. */
+            bad = !same_drawer(live, dev, ino) || (held && !same_drawer(backup, 0, 0));
         else if (decision && finishing)
             bad = tree_stands(c, live, to, 0, 0) ||
                   (strcmp(to, "null") && new_identity(txn, index, live, 0)) ||
@@ -279,9 +362,18 @@ static apkg_status recover_changes_locked(apkg_ctx *c, apkg_result *r,
                 change_path(backup, txn, "old", index) ||
                 change_path(restored, txn, "restored", index))
                 goto done;
-            int held_old = ak_exists(backup), present = ak_exists(live);
-            if (held_old < 0 || present < 0)
+            int held_old = ak_exists(backup), present = ak_exists(live), swap = swap_mark(txn, "swap", index, 0);
+            if (held_old < 0 || present < 0 || swap < 0)
                 goto done;
+            if (swap) {
+                char staged[AK_PATH], *was = ak_slice(plan, oldtok);
+                int bad = !was || change_path(staged, txn, "new", index) ||
+                          swap_undo(txn, index, live, backup, staged, was);
+                free(was);
+                if (bad || ak_fault(106))
+                    goto done;
+                continue;
+            }
             if (held_old == 1) {
                 if (present == 1 &&
                     (ak_publish(live, restored) || ak_sync_dir(c->root) ||
@@ -369,11 +461,14 @@ static int changes_preflight(apkg_ctx *c, const apkg_plan *p, const ak_json *j,
          i = j->tokens[i].next, index++) {
         char name[256], path[AK_PATH], *raw;
         uint64_t dev = 0, ino = 0;
-        int bad, keeps = ak_change_keeps(j, i);
+        int bad, keeps = ak_change_keeps(j, i),
+                 swap = after && !keeps ? swap_mark(txn, "swap", index, 0) : 0;
+        if (swap < 0)
+            return -1;
         if (ak_string(j, ak_member(j, (int)i, "name"), name, sizeof name) ||
             ak_path(path, c->root, name))
             return -1;
-        if (!after || keeps) {
+        if (!after || keeps || swap) {
             ak_u64(j, ak_member(j, (int)i, "dev"), &dev);
             ak_u64(j, ak_member(j, (int)i, "ino"), &ino);
         }
@@ -382,13 +477,15 @@ static int changes_preflight(apkg_ctx *c, const apkg_plan *p, const ak_json *j,
             return -1;
         bad = contents ? tree_matches(c, path, raw, dev, ino)
                        : tree_stands(c, path, raw, dev, ino);
-        if (!bad && after && !keeps && strcmp(raw, "null"))
+        if (!bad && after && !keeps && !swap && strcmp(raw, "null"))
             bad = new_identity(txn, index, path, 0);
         if (!bad && after && !keeps) {
             char backup[AK_PATH];
             char *old = ak_slice(j, ak_member(j, (int)i, "before"));
             ak_u64(j, ak_member(j, (int)i, "dev"), &dev);
             ak_u64(j, ak_member(j, (int)i, "ino"), &ino);
+            if (swap)
+                dev = ino = 0;
             if (!old || change_path(backup, txn, "old", index))
                 bad = 1;
             else
@@ -402,10 +499,11 @@ static int changes_preflight(apkg_ctx *c, const apkg_plan *p, const ak_json *j,
     }
     return 0;
 }
-/* Refuse while something holds the live tree of participant i, which the
- * change would rename into the journal. 0 free or nothing to move. */
+/* Refuse while something holds a file or a drawer inside the live tree of
+ * participant i, which the change would move into the journal. 0 free or
+ * nothing to move; `drawer` is set when only the drawer itself is held. */
 static apkg_status change_in_use(apkg_ctx *c, const ak_json *j, size_t i,
-                                 int point, apkg_error **e) {
+                                 int point, int *drawer, apkg_error **e) {
     char name[256], live[AK_PATH], held[AK_PATH];
     int before = ak_member(j, (int)i, "before"), busy;
     if (before < 0 || j->tokens[before].type == 'n' || ak_change_keeps(j, i))
@@ -413,7 +511,8 @@ static apkg_status change_in_use(apkg_ctx *c, const ak_json *j, size_t i,
     if (ak_string(j, ak_member(j, (int)i, "name"), name, sizeof name) ||
         ak_path(live, c->root, name))
         return APKG_IO;
-    busy = ak_in_use(live, held, sizeof held);
+    *drawer = 0;
+    busy = ak_in_use(live, held, sizeof held, drawer);
     if (!busy && ak_fault(point)) {
         snprintf(held, sizeof held, "%s", live);
         busy = 1;
@@ -423,9 +522,8 @@ static apkg_status change_in_use(apkg_ctx *c, const ak_json *j, size_t i,
     if (!busy)
         return APKG_OK;
     return ak_fail(e, APKG_BUSY,
-                   "in use; close what uses it and repeat the operation. If "
-                   "no program using it is running, a library or driver may "
-                   "still hold it; restarting the system releases it",
+                   "in use; close the program that uses it and try again. If none "
+                   "is running, restart the system",
                    held);
 }
 static apkg_status execute_changes_locked(apkg_ctx *c, const apkg_plan *p,
@@ -470,7 +568,8 @@ static apkg_status execute_changes_locked(apkg_ctx *c, const apkg_plan *p,
         goto done;
     /* First check, before anything is written: a refusal leaves nothing. */
     for (i = (size_t)arr + 1; i < j.tokens[arr].next; i = j.tokens[i].next) {
-        code = change_in_use(c, &j, i, 1301, e);
+        int drawer;
+        code = change_in_use(c, &j, i, 1301, &drawer, e);
         if (code)
             goto done;
     }
@@ -613,10 +712,22 @@ static apkg_status execute_changes_locked(apkg_ctx *c, const apkg_plan *p,
         change_path(staged, txn, "new", index);
         /* Second check, right before this tree leaves its name. Trees
          * already moved go back through the journal. */
-        code = change_in_use(c, &j, i, index ? 1303 : 1302, e);
+        int drawer;
+        code = change_in_use(c, &j, i, index ? 1303 : 1302, &drawer, e);
         if (code)
             goto fail;
         code = APKG_IO;
+        /* A removal takes the drawer away whoever holds it: what holds it
+         * keeps an object without a name, and the archive keeps the files. */
+        if (drawer && j.tokens[before].type != 'n' && j.tokens[next].type != 'n') {
+            char *was = ak_slice(&j, before), *to = ak_slice(&j, next);
+            int bad = !was || !to || swap_do(txn, index, live, backup, staged, was, to);
+            free(was);
+            free(to);
+            if (bad)
+                goto fail;
+            goto applied;
+        }
         if (j.tokens[before].type != 'n' &&
             (ak_publish(live, backup) || ak_sync_dir(c->root) ||
              ak_sync_dir(txn)))
@@ -627,6 +738,7 @@ static apkg_status execute_changes_locked(apkg_ctx *c, const apkg_plan *p,
             (ak_publish(staged, live) || ak_sync_dir(c->root) ||
              ak_sync_dir(txn)))
             goto fail;
+    applied:
         if (ak_fault(102) || ak_fault(3))
             goto fail;
         if (emit(o, r, &seq, APKG_PHASE_APPLY, 1, name)) {

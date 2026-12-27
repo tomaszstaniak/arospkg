@@ -167,7 +167,7 @@ class Setup(unittest.TestCase):
             with serve(repo) as (url, _):
                 preview = cli('setup', fresh, '--target', TARGET_V11, '--policy', policy, '--address', url)
                 self.assertNotEqual(preview.returncode, 0)
-                self.assertIn('repeat the command with --yes', preview.stderr)
+                self.assertIn('Repeat the command with --yes', preview.stderr)
                 self.assertFalse((fresh / '.apkg/state').exists())
                 done = cli('setup', fresh, '--target', TARGET_V11, '--policy', policy, '--address', url, '--yes')
                 self.assertEqual(done.returncode, 0, done.stdout + done.stderr)

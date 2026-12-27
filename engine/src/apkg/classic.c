@@ -251,7 +251,7 @@ static pkg_status show_package(pkg_ctx *c, const char *index, const char *id, pk
     }
     if (d.in_index) {
         printf("  target:       %s, ABI %s", d.e.arch[0] ? d.e.arch : "?", d.e.abi[0] ? d.e.abi : "?");
-        if (d.nvariants > 1) printf(" (the index lists: %s)", d.variants);
+        if (d.nvariants > 1) printf(" (the catalogue lists: %s)", d.variants);
         printf("\n");
     }
     printf("  compatibility: "); verdict(pkg_compat_word(d.compat)); printf(" -- %s\n", d.compat_why);
@@ -634,14 +634,13 @@ static int plan_confirmed(void)
     if (assume_yes) return 1;
     if (!interactive()) {
         declined = 1;
-        pr_text("Nothing was changed. This operation also changes other packages: use --yes to continue, or "
-                "--dry-run to preview it.", 0);
+        pr_text("This operation also changes other packages. Use --yes to confirm, or --dry-run to preview it.", 0);
         return 0;
     }
     printf("Continue? [y/N] ");
     fflush(stdout);
     if (!fgets(ans, sizeof ans, stdin) || (ans[0] != 'y' && ans[0] != 'Y')) {
-        pr_text("Nothing was changed.", 0);
+        pr_text("Cancelled.", 0);
         declined = 1;
         return 0;
     }
@@ -655,14 +654,13 @@ static int archive_confirmed(const char *verb)
     if (assume_yes) return 1;
     declined = 1;
     if (!interactive()) {
-        pr_text("Nothing was changed. The archive is not signed and its author cannot be verified. Use --yes to "
-                "install it.", 0);
+        pr_text("The archive is not signed and its author cannot be verified. Use --yes to install it.", 0);
         return 0;
     }
     printf("The archive is not signed and its author cannot be verified. %s it? [y/N] ", verb);
     fflush(stdout);
     if (!fgets(ans, sizeof ans, stdin) || (ans[0] != 'y' && ans[0] != 'Y')) {
-        pr_text("Nothing was changed.", 0);
+        pr_text("Cancelled.", 0);
         return 0;
     }
     declined = 0;
@@ -673,7 +671,7 @@ static void archive_start_hint(pkg_ctx *c, const char *id)
     pkg_app_info a; pkg_err e2;
     memset(&e2, 0, sizeof e2);
     if (view_app(c, id, &a, &e2) == PKG_OK && a.state == PKG_RUN_NO_DESCRIPTION)
-        pr_text("apkg cannot tell which program to start. Start it from its drawer.", 0);
+        pr_text("The archive does not say which program to start. Start it from its drawer.", 0);
 }
 
 /* What `show` lists under Relations. */
@@ -1042,7 +1040,7 @@ static int outdated(pkg_ctx *c, const char *index, const char *root, int all, in
         snprintf(line, sizeof line, "Upgrade one: %s", cmd);
         pr_text(line, 0);
         cmd_hint(cmd, sizeof cmd, root, "upgrade --all");
-        snprintf(line, sizeof line, "Upgrade all%s: %s", u.confirm ? " (unsigned ones are confirmed separately)" : " that can be", cmd);
+        snprintf(line, sizeof line, "Upgrade all%s: %s", u.confirm ? " (unsigned ones are confirmed separately)" : "", cmd);
         pr_text(line, 0);
     }
     if (!all) {
@@ -1051,8 +1049,8 @@ static int outdated(pkg_ctx *c, const char *index, const char *root, int all, in
             if (u.rows[i].state != PKG_UPD_CURRENT && !u.rows[i].newer) other++;
         if (other) {
             cmd_hint(cmd, sizeof cmd, root, "outdated --all");
-            snprintf(line, sizeof line, "%d more installed package%s neither current nor upgradable (newer than "
-                     "the catalogue, not in it, or not comparable): %s", other, other == 1 ? " is" : "s are", cmd);
+            snprintf(line, sizeof line, "%d more installed package%s no update to offer (newer than the "
+                     "catalogue, not in it, or not comparable): %s", other, other == 1 ? " has" : "s have", cmd);
             pr_text(line, 0);
         }
     }
@@ -1080,7 +1078,7 @@ static int upgrade_all(pkg_ctx *c, const char *index, const char *root, pkg_stop
     if ((*last = pkg_updates_get(c, index, 1, &u, &e)) != PKG_OK) { show(&e); return -1; }
     if (u.catalogue != PKG_CAT_OK) {
         pkg_updates_free(&u);
-        pr_text("No readable catalogue, so there is nothing to upgrade to. Run apkg update first.", 0);
+        pr_text("No readable catalogue. Run apkg update first.", 0);
         return -1;
     }
     pr_heading("Upgrade plan");
@@ -1109,8 +1107,7 @@ static int upgrade_all(pkg_ctx *c, const char *index, const char *root, pkg_stop
         pkg_updates_free(&u);
         return 0;
     }
-    snprintf(line, sizeof line, "%d package%s, upgraded one at a time. Files you changed are checked first; a "
-                                "failure does not affect the other packages.", n, n == 1 ? "" : "s");
+    snprintf(line, sizeof line, "%d package%s to upgrade.", n, n == 1 ? "" : "s");
     pr_text(line, 0);
     for (k = 0; k < 2 * u.n; k++) {
         const pkg_update_row *r = &u.rows[i = k % u.n];
@@ -1268,8 +1265,7 @@ void apkg_classic_usage(void)
            "  self-update --apkg-only     Update only apkg, without PkgManager\n"
            "  self-update --recover       Finish or undo an interrupted update\n"
            "  self-update --repair        Restore the system's own apkg if arospkg 0.8\n"
-           "                              replaced it\n"
-           "\n"
+           "                              replaced it\n\n"
            "Options:\n"
            "  --root <dir>      Package directory (default: SYS:Packages)\n"
            "  --to <dir>        With install, download and extract: the target drawer\n"
@@ -1282,7 +1278,8 @@ void apkg_classic_usage(void)
            "  --color=<mode>    Colour output: auto, always or never\n"
            "  --json            JSON output for search, list, outdated and recent\n"
            "  --all             With outdated: include packages without updates\n"
-           "  --yes             Confirm changes without asking\n"
+           "  --yes             Confirm changes without asking (except the import from\n"
+           "                    arospkg 0.8)\n"
            "  --dry-run         Preview install, remove, upgrade or rollback\n"
            "  --limit <n>       With recent: number of entries (default 10; 0 = all)\n"
            "  --days <n>        With recent: the last n days\n"
@@ -1296,8 +1293,7 @@ void apkg_classic_usage(void)
            "  --about           Show author, project and licence information\n"
            "  --help            Show this help\n"
            "  --help-all        Include advanced and testing options\n"
-           "  --help-testing    Show testing options\n"
-           "\n"
+           "  --help-testing    Show testing options\n\n"
            "Example:\n"
            "  apkg update\n"
            "  apkg outdated\n"
@@ -1342,7 +1338,7 @@ void apkg_classic_usage_all(void)
 static int takes_word(const char *w)
 {
     static const char *const with[] = { "--root", "--index", "--index-url", "--limit", "--days", "--since", "--abi",
-        "--expect", "--report", "--run-id", "--machine", "--cancel-at", "--target", "--to", "--category", "--default", NULL };
+        "--expect", "--report", "--run-id", "--machine", "--cancel-at", "--target", "--to", "--category", "--default", "--maturity", NULL };
     for (int i = 0; with[i]; i++) if (!strcmp(w, with[i])) return 1;
     return 0;
 }
@@ -1378,6 +1374,8 @@ int apkg_classic_wanted(int argc, char **argv)
     if (!is_command(command)) return root && argv[1][0] == '-';
     if (root || !first || !strcmp(command, "assert-hash") || !strcmp(command, "place") ||
         !strcmp(command, "cache")) return 1;
+    /* A text to look for may hold any character; a drawer comes with one. */
+    if (!strcmp(command, "search") && words == 1) return 1;
     if (!strcmp(command, "run") && strpbrk(first, ":/")) {
         /* run DRAWER [ARGUMENTS] is the drawer of a program; run ROOT NAME
            names a drawer that apkg manages. */
@@ -1407,7 +1405,9 @@ static int agree_all(void *user, const apkg_plan *plan, const char *text)
 }
 /* The applications of arospkg 0.8, in place. What happens goes to the error
    stream: the output of the command that needed it stays its own. */
-static int import_now(const char *root)
+/* out: stdout when the import is what was asked for; stderr before another
+   command, whose own output stays as it is. */
+static int import_now(const char *root, FILE *out)
 {
     char *report = NULL;
     apkg_error *err = NULL;
@@ -1418,11 +1418,11 @@ static int import_now(const char *root)
     for (const char *p = report; p && *p; p = strchr(p, '\n') ? strchr(p, '\n') + 1 : NULL) {
         if (!strncmp(p, "kept ", 5)) kept++;
         else if (!strncmp(p, "left ", 5)) {
-            if (!left++) fputs("Not imported (their files were left as they are):\n", stderr);
-            fprintf(stderr, "  %.*s\n", (int)strcspn(p + 5, "\n"), p + 5);
+            if (!left++) fputs("Not imported (files unchanged):\n", out);
+            fprintf(out, "  %.*s\n", (int)strcspn(p + 5, "\n"), p + 5);
         }
     }
-    if (kept) fprintf(stderr, "Imported %d application%s.\n", kept, kept == 1 ? "" : "s");
+    if (kept) fprintf(out, "Imported %d application%s.\n", kept, kept == 1 ? "" : "s");
     apkg_client_text_free(report);
     apkg_client_import_postpone(root, 0, NULL);
     return 0;
@@ -1446,12 +1446,36 @@ static int setup(const char *root, int must)
     return 0;
 }
 /* A drawer arospkg 0.8 manages is imported before the first change, and only
-   with the user's agreement: asked in a window, given by a script that runs
-   the command. Someone who said "not now" is not asked again. 0 or the exit
-   code. */
-static int before_change(const char *root, const char *command)
+   when its user says so: by answering here, or with `apkg import`, which is
+   also what a script does. --yes is no answer to it: in 0.8 it agreed to a
+   plan that changes other packages. Someone who said "not now" is not asked
+   again. 0 or the exit code. */
+static int import_wanted(const char *root, const char *cmd, int json)
 {
-    char *state = NULL, cmd[PKG_MAXPATH + 40], due[AK_PATH], ans[16];
+    char ans[16];
+    if (!json && interactive() && !apkg_client_import_postponed(root)) {
+        printf("The applications in %s are managed by arospkg 0.8. They must be\n"
+               "imported before apkg can change them. Import now? [y/N] ", root);
+        fflush(stdout);
+        if (fgets(ans, sizeof ans, stdin) && (ans[0] == 'y' || ans[0] == 'Y')) return 1;
+        apkg_client_import_postpone(root, 1, NULL);
+        printf("Not imported. To import later: %s\n", cmd);
+        return 0;
+    }
+    if (json) {
+        pkg_err e;
+        memset(&e, 0, sizeof e);
+        pkg_fail(&e, PKG_E_CONFLICT, "the applications must be imported from arospkg 0.8 first", root, root);
+        snprintf(e.detail, sizeof e.detail, "Run: %s", cmd);
+        json_error(&e);
+    } else
+        fprintf(stderr, "The applications in %s are managed by arospkg 0.8.\n"
+                        "Import them before making changes: %s\n", root, cmd);
+    return 0;
+}
+static int before_change(const char *root, const char *command, int json)
+{
+    char *state = NULL, cmd[PKG_MAXPATH + 40], due[AK_PATH];
     apkg_error *err = NULL;
     int fetches = !strcmp(command, "update") || !strcmp(command, "install") || !strcmp(command, "sources");
     apkg_status code = apkg_client_root_status(root, 0, &state, &err);
@@ -1461,27 +1485,13 @@ static int before_change(const char *root, const char *command)
     if (absent) return fetches ? setup(root, 1) : 0;
     if (ak_day_legacy(root)) {
         cmd_hint(cmd, sizeof cmd, root, "import");
-        if (apkg_client_import_postponed(root)) {
-            fprintf(stderr, "The applications in %s are still managed by arospkg 0.8, as you chose.\n"
-                            "To change them with this apkg, import them first: %s\nNothing was changed.\n", root, cmd);
-            return 5;
-        }
-        if (interactive() && !assume_yes) {
-            printf("The applications in %s were installed by arospkg 0.8 and must be\n"
-                   "imported before they can be changed. No files are moved.\nImport them now? [y/N] ", root);
-            fflush(stdout);
-            if (!fgets(ans, sizeof ans, stdin) || (ans[0] != 'y' && ans[0] != 'Y')) {
-                apkg_client_import_postpone(root, 1, NULL);
-                printf("Nothing was changed. To import them later: %s\n", cmd);
-                return 5;
-            }
-        }
-        int rc = import_now(root);
+        if (!import_wanted(root, cmd, json)) return 5;
+        int rc = import_now(root, stderr);
         return rc ? rc : setup(root, 0);
     }
     /* An import that was agreed to and cut off is finished. */
     if (!ak_path(due, root, ".apkg-legacy/takeover") && ak_exists(due) == 1) {
-        int rc = import_now(root);
+        int rc = import_now(root, stderr);
         return rc ? rc : setup(root, 0);
     }
     /* One that could not reach AROS Packages owes the source. */
@@ -1494,15 +1504,15 @@ static int import_command(const char *root, int later)
     char mark[AK_PATH], cmd[PKG_MAXPATH + 40];
     int cut = !ak_path(mark, root, ".apkg-legacy/takeover") && ak_exists(mark) == 1;
     if (!cut && !ak_day_legacy(root)) {
-        printf("There is nothing to import in %s.\n", root);
+        printf("Nothing to import in %s.\n", root);
         return 0;
     }
     if (!later) {
-        int rc = import_now(root);
+        int rc = import_now(root, stdout);
         return rc ? rc : setup(root, 0);
     }
     if (cut) {
-        printf("An interrupted import into %s must be finished first: apkg import\n", root);
+        printf("Finish the interrupted import into %s first: apkg import\n", root);
         return 10;
     }
     apkg_status code = apkg_client_import_postpone(root, 1, &err);
@@ -1534,16 +1544,15 @@ static int own_program(pkg_ctx *c, const char *command, const char *root, const 
         return 0;
     if (pkg_info(c, name, &text, &e) == PKG_OK) { free(text); return 0; }
     if (!strcmp(command, "rollback")) {
-        fputs("apkg and PkgManager are no longer installed as a package,\n"
-              "so there is no package version to go back to.\n", stdout);
+        fputs("apkg and PkgManager are no longer installed as a package,\nso there is no package version to restore.\n", stdout);
         if (!ak_path(record, root, ".apkg-legacy/db/previous/arospkg.json") && ak_exists(record) == 1) {
             cmd_hint(cmd, sizeof cmd, root, "rollback arospkg");
-            printf("The version from before the import can be restored together\n"
-                   "with the package list of arospkg 0.8:\n"
-                   "  apkg migrate back \"%s\"\n  %s\n"
+            printf("To restore the version from before the import, return the drawer\n"
+                   "to arospkg 0.8:\n"
+                   "  apkg migrate back \"%s\"\n"
+                   "  %s\n"
                    "Applications installed, updated or removed since the import\n"
-                   "stay as they are now. arospkg 0.8 will not know about those\n"
-                   "changes.\n", root, cmd);
+                   "stay as they are; arospkg 0.8 has no record of those changes.\n", root, cmd);
         }
     } else if (!strcmp(command, "install") || !strcmp(command, "upgrade"))
         fputs("apkg and PkgManager are updated with: apkg self-update\n", stdout);
@@ -1578,14 +1587,22 @@ static pkg_status refresh(pkg_ctx *c, const char *root, const char *url, int jso
     char *report = NULL, line[600];
     apkg_error *err = NULL;
     apkg_status code;
-    int same = 0;
+    int same = 0, read = 0, unread = 0;
     if (view_legacy(c)) code = ak_day_legacy_refresh(root, url, &err);
     else if (url)
         return pkg_fail(e, PKG_E_CONFLICT, "this drawer has software sources, so the catalogue has no single address",
                         "Add a source with: apkg source-add", url);
     else {
         code = view_refresh(c, root, json, &same, &report, &err);
-        if (json && report) puts(report);
+        if (json && report) {
+            /* One answer: the report, or the error when no source was read. */
+            for (const char *p = report; (p = strstr(p, "\"result\":\"")); ) {
+                p += 10;
+                unread += !strncmp(p, "offline\"", 8);
+                read += !strncmp(p, "updated\"", 8) || !strncmp(p, "unchanged\"", 10);
+            }
+            if (!code && (read || !unread)) puts(report);
+        }
         for (const char *p = json ? NULL : report; p && *p;) {
             /* NAME, what happened, and why not. */
             const char *f[3]; int n[3];
@@ -1595,11 +1612,14 @@ static pkg_status refresh(pkg_ctx *c, const char *root, const char *url, int jso
             }
             p += strcspn(p, "\n"); if (*p) p++;
             int updated = n[1] == 7 && !strncmp(f[1], "updated", 7), same = n[1] == 9 && !strncmp(f[1], "unchanged", 9),
-                offline = n[1] == 7 && !strncmp(f[1], "offline", 7);
+                offline = n[1] == 7 && !strncmp(f[1], "offline", 7), none = n[1] == 4 && !strncmp(f[1], "none", 4);
+            read += updated || same;
+            unread += offline;
             snprintf(line, sizeof line, "%.*s: %.*s%s%.*s", n[0], f[0],
-                     updated || same || offline ? 60 : n[1],
-                     updated ? "updated" : same ? "nothing new" : offline ? "could not be reached; the last list is still used" : f[1],
-                     n[2] && !updated && !same ? ": " : "", updated || same ? 0 : n[2], f[2]);
+                     updated || same || offline || none ? 60 : n[1],
+                     updated ? "updated" : same ? "nothing new" : offline ? "could not be reached; the last list is still used"
+                     : none ? "no usable catalogue" : f[1],
+                     n[2] && !updated && !same && !(n[2] == 1 && *f[2] == '-') ? ": " : "", updated || same || (n[2] == 1 && *f[2] == '-') ? 0 : n[2], f[2]);
             pr_text(line, 2);
         }
         apkg_client_text_free(report);
@@ -1607,6 +1627,8 @@ static pkg_status refresh(pkg_ctx *c, const char *root, const char *url, int jso
     if (!same) view_reload(c);
     if (code) return view_error(e, code, err, root, root);
     apkg_error_free(err);
+    if (unread && !read)
+        return pkg_fail(e, PKG_E_NETWORK, "no software source could be reached", "The last catalogue is still used.", "");
     return PKG_OK;
 }
 
@@ -1727,17 +1749,32 @@ static void cache_usage(void)
            "Rollback does not use these archives. apkg prune also removes them.\n");
 }
 /* `apkg cache`: the drawer and its places together. */
+/* What only a drawer of apkg 1.x has, asked of one arospkg 0.8 manages. */
+static int still_legacy(const char *root, int json)
+{
+    pkg_err e;
+    char cmd[PKG_MAXPATH + 40];
+    if (!ak_day_legacy(root)) return 0;
+    memset(&e, 0, sizeof e);
+    pkg_fail(&e, PKG_E_CONFLICT, "the applications in this drawer are managed by arospkg 0.8", "", root);
+    cmd_hint(cmd, sizeof cmd, root, "import");
+    snprintf(e.detail, sizeof e.detail, "To manage them with apkg, run: %s", cmd);
+    if (json) json_error(&e); else show(&e);
+    return 10;
+}
 static int cache_command(const char *root, const char *limit, int clear, int json)
 {
     apkg_error *err = NULL;
     apkg_status code = APKG_OK;
     char a[32], b[32];
     uint64_t files = 0, bytes = 0, most = 0, gone = 0, freed = 0;
+    snprintf(doing, sizeof doing, "show the downloaded archives");
+    if (still_legacy(root, json)) return 10;
     if (limit) {
         char *end;
         unsigned long mib = strtoul(limit, &end, 10);
         if (*limit < '0' || *limit > '9' || *end || mib > APKG_DOWNLOADS_MOST) {
-            printf("apkg cache: --limit takes a number of MiB, 0 to %u. Nothing was changed.\n", APKG_DOWNLOADS_MOST);
+            printf("apkg cache: --limit takes a number of MiB, 0 to %u.\n", APKG_DOWNLOADS_MOST);
             return 5;
         }
         code = apkg_client_downloads_limit((unsigned)mib, &err);
@@ -1792,9 +1829,10 @@ static int sources_command(const char *root, const char *const *w, int n, int js
     snprintf(doing, sizeof doing, n ? "change the software sources" : "list the software sources");
     if (on) {
         /* The first thing said to a new drawer may well be this. */
-        int rc = before_change(root, "sources");
+        int rc = before_change(root, "sources", json);
         if (rc) return rc;
-    } else if (!json) {
+    } else if (still_legacy(root, json)) return 10;
+    else if (!json) {
         char *state = NULL, cmd[PKG_MAXPATH + 40];
         int absent = !apkg_client_root_status(root, 0, &state, NULL) && !strncmp(state, "absent", 6);
         apkg_client_text_free(state);
@@ -1966,13 +2004,13 @@ static int one(int argc, char **argv)
     }
     if (((view_to || remember) && strcmp(cmd, "install") &&
          (remember || (strcmp(cmd, "download") && strcmp(cmd, "extract")))) || (remember && !view_to)) {
-        printf("apkg %s: --to <dir> goes with install, download and extract, and --remember with --to. Nothing was changed.\n", cmd);
+        printf("apkg %s: --to <dir> goes with install, download and extract, and --remember with --to.\n", cmd);
         return 5;
     }
     /* A drawer named with --root is where the user wants it. */
     view_rules = !named_root;
     if (clear && strcmp(cmd, "cache")) {
-        printf("apkg %s: --clear goes with cache. Nothing was changed.\n", cmd);
+        printf("apkg %s: --clear goes with cache.\n", cmd);
         return 5;
     }
     if (!strcmp(cmd, "cache")) {
@@ -1982,7 +2020,7 @@ static int one(int argc, char **argv)
     if (!strcmp(cmd, "place")) return place_command(root, rest, nrest, category, usual, forget, leave, json);
     changing = !strcmp(cmd, "install") || !strcmp(cmd, "upgrade") || !strcmp(cmd, "remove") || !strcmp(cmd, "rollback");
     if (level && strcmp(cmd, "install") && strcmp(cmd, "show") && (strcmp(cmd, "upgrade") || all)) {
-        printf("apkg %s: --testing and --experimental go only with install, upgrade <id> and show. Nothing was changed.\n", cmd);
+        printf("apkg %s: --testing and --experimental go only with install, upgrade <id> and show.\n", cmd);
         return 5;
     }
     if (only && ((strcmp(cmd, "search") && strcmp(cmd, "list")) || (strcmp(only, "stable") && strcmp(only, "testing") &&
@@ -1996,7 +2034,7 @@ static int one(int argc, char **argv)
     /* --all stands for every name, so it goes with no name and only where it
        means something. Checked before anything reads or changes the drawer. */
     if (all && ((strcmp(cmd, "outdated") && strcmp(cmd, "upgrade")) || arg)) {
-        printf("apkg %s: --all goes only with outdated and upgrade, and without a name. Nothing was changed.\n", cmd);
+        printf("apkg %s: --all goes only with outdated and upgrade, and without a name.\n", cmd);
         return 5;
     }
     if (nrest && (!strcmp(cmd, "list") || !strcmp(cmd, "update") || !strcmp(cmd, "doctor") || !strcmp(cmd, "unlock") ||
@@ -2014,8 +2052,12 @@ static int one(int argc, char **argv)
         printf("apkg %s: which %s?\n", cmd, strcmp(cmd, "run") ? "package" : "application");
         return 5;
     }
+    if (dry && (!strcmp(cmd, "import") || (nrest && !strcmp(cmd, "sources")))) {
+        printf("apkg %s: --dry-run is not supported\n", cmd);
+        return 5;
+    }
     if (dry && !strcmp(cmd, "update")) {
-        printf("apkg update: there is no preview of it; it changes no installed package\n");
+        printf("apkg update: --dry-run is not supported; update changes no installed packages\n");
         return 5;
     }
 
@@ -2072,12 +2114,12 @@ static int one(int argc, char **argv)
             needed = view_would_change(look, index, cmd, all ? NULL : arg);
             pkg_close(look);
         }
-        if (needed && (i = before_change(root, cmd))) return i;
+        if (needed && (i = before_change(root, cmd, json))) return i;
     }
     if (!strcmp(cmd, "update")) {
         /* While 0.8 manages the drawer this renews its catalogue and leaves
            its applications to it. */
-        if (!ak_day_legacy(root) && (i = before_change(root, cmd))) return i;
+        if (!ak_day_legacy(root) && (i = before_change(root, cmd, json))) return i;
     }
     {
         pkg_mode mode = PKG_OPEN_WRITE;
@@ -2284,9 +2326,8 @@ static int one(int argc, char **argv)
         if (!strcmp(cmd, "install") && !index && view_archive(c, arg)) {
             const ak_archive *a = view_archive(c, arg);
             char l[600];
-            snprintf(l, sizeof l, "Would download %s (%llu KB) from %s and install it in its own drawer. The "
-                                  "contents are checked after the download; to inspect them without installing: apkg "
-                                  "extract %.80s. Nothing was changed.", a->file,
+            snprintf(l, sizeof l, "Would download %s (%llu KB) from %s and install it in its own drawer. The archive "
+                                  "is checked after the download. To inspect it first: apkg extract %.80s", a->file,
                      (unsigned long long)(a->size + 1023) / 1024, APKG_ARCHIVES_NAME, arg);
             if (json) printf("{ \"ok\": false, \"refusal\": \"an archive is known only after its download\" }\n");
             else pr_text(l, 0);
@@ -2493,7 +2534,7 @@ static int one(int argc, char **argv)
                     pr_text(line, 4);
                 }
                 if (rm.kept > rm.named) {
-                    snprintf(line, sizeof line, "and %d more you changed, listed in %s", rm.kept - rm.named, rm.list_file);
+                    snprintf(line, sizeof line, "and %d more you changed", rm.kept - rm.named);
                     pr_text(line, 4);
                 }
                 for (i = 0; i < rm.others_named; i++) {

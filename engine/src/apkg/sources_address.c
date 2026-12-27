@@ -370,7 +370,7 @@ static apkg_status discover(const char *address, const char *target,
     memset(out, 0, sizeof *out);
     n = strlen(address);
     if (!n || n >= sizeof base)
-        return ak_fail(e, APKG_INVALID, "give the repository's https:// address", address);
+        return ak_fail(e, APKG_INVALID, "enter the repository's https:// address", address);
     memcpy(base, address, n + 1);
     while (n && base[n - 1] == '/')
         base[--n] = 0;
@@ -613,16 +613,14 @@ apkg_status apkg_client_packages_setup(const char *root, const char *target,
     switch (r.state) {
     case APKG_ROOT_LEGACY:
         return ak_fail(e, APKG_UNSUPPORTED,
-                       "this drawer belongs to arospkg 0.8; nothing was changed", root);
+                       "this drawer is managed by arospkg 0.8", root);
     case APKG_ROOT_PENDING:
         return ak_fail(e, APKG_RECOVERY_REQUIRED,
-                       "an operation on this drawer did not finish; recover it first "
-                       "(apkg recover). Nothing was changed",
+                       "an operation on this drawer did not finish; recover it first (apkg recover)",
                        root);
     case APKG_ROOT_INVALID:
         return ak_fail(e, APKG_INTEGRITY,
-                       "this drawer's apkg records are damaged; it is not set up again over "
-                       "them. Nothing was changed",
+                       "this drawer's apkg records are damaged",
                        r.diagnostic[0] ? r.diagnostic : root);
     case APKG_ROOT_ABSENT: {
         unsigned char *policy = NULL;

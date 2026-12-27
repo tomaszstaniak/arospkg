@@ -170,8 +170,7 @@ apkg_status ak_fetch_watched(const char *url, const char *output,
         unlink(tmp);
         return ak_fail(e, code,
                        code == APKG_INTEGRITY
-                           ? "the downloaded file does not have the expected "
-                             "SHA-256; nothing was kept"
+                           ? "the downloaded file does not have the expected SHA-256"
                        : code == APKG_NOT_FOUND ? "the server has no such file"
                        : code == APKG_LIMIT
                            ? "the file is larger than the size limit"

@@ -1176,7 +1176,6 @@ static apkg_status run(mg *m, const char *source, const char *destination) {
                 puts(record.data);
         } else {
             summary(m, &seen, digest, environment_state);
-            puts("Nothing was changed.");
         }
         goto done;
     }
@@ -3307,7 +3306,7 @@ static apkg_status tk_back(mg *m, const char *typed, int quiet) {
             printf("Changed since the import from arospkg 0.8:\n%s", said.data);
             if (!m->agreed)
                 code = refuse(m, APKG_CANCELLED,
-                              "nothing was changed; to go back to arospkg 0.8 anyway, add --yes", "");
+                              "to return to arospkg 0.8 anyway, use --yes", "");
         }
         free(said.data);
     }

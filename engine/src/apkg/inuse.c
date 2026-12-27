@@ -5,7 +5,10 @@
  * A change renames the live tree into the journal. On AROS a lock follows its
  * object through a rename, so an assign, a current directory or an open file
  * that names the tree goes on naming the old one inside the history archive.
- * The engine therefore refuses while the tree is held.
+ * The engine therefore refuses while a file or a drawer inside the tree is
+ * held. A lock on the package's own drawer alone (a Shell path, an assign,
+ * PROGDIR: of a running program) is no obstacle to an upgrade: the drawer
+ * stays and its contents are exchanged (changes.inc).
  *
  * The test is an exclusive lock: DOS grants it only when nobody else holds a
  * lock on the object, and it is released at once. It is tried on the drawer,
@@ -13,6 +16,7 @@
 #include "internal.h"
 #include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #ifdef __AROS__
 #include <dos/dos.h>
@@ -61,29 +65,17 @@ int ak_running_system(const char *root) {
     UnLock(mine);
     return same;
 }
-/* The drawer this program was started from is held by this process itself for
- * as long as it runs. Updating the package that carries the running client is
- * an ordinary change, so that one lock does not count. */
-static int own_program_drawer(const char *path) {
-    BPTR mine = GetProgramDir(), lock;
-    int same;
-    if (!mine)
-        return 0;
-    lock = Lock((CONST_STRPTR)path, SHARED_LOCK);
-    if (!lock)
-        return 0;
-    same = SameLock(lock, mine) == LOCK_SAME;
-    UnLock(lock);
-    return same;
-}
-/* path is one buffer of AK_PATH bytes, extended and cut back in place. */
-static int walk(char *path, char *held, size_t size, int own) {
+/* path is one buffer of AK_PATH bytes, extended and cut back in place. With
+ * `top`, a lock on the drawer asked about sets it and is no answer yet. */
+static int walk(char *path, char *held, size_t size, int *top) {
     struct FileInfoBlock *fib;
     BPTR lock;
     size_t length = strlen(path);
     int result = probe(path);
-    if (result == 1 && own && own_program_drawer(path))
+    if (result == 1 && top) {
+        *top = 1;
         result = 0;
+    }
     if (result) {
         if (result == 1)
             snprintf(held, size, "%s", path);
@@ -105,7 +97,7 @@ static int walk(char *path, char *held, size_t size, int own) {
             errno = ENAMETOOLONG;
             result = -1;
         } else if (fib->fib_DirEntryType == ST_USERDIR)
-            result = walk(path, held, size, own);
+            result = walk(path, held, size, NULL);
         else if (fib->fib_DirEntryType < 0) {
             result = probe(path);
             if (result == 1)
@@ -122,7 +114,7 @@ static int walk(char *path, char *held, size_t size, int own) {
     UnLock(lock);
     return result;
 }
-int ak_in_use(const char *tree, char *held, size_t size) {
+int ak_in_use(const char *tree, char *held, size_t size, int *drawer) {
     char path[AK_PATH];
     if (!tree || !held || !size || strlen(tree) >= sizeof path) {
         errno = EINVAL;
@@ -130,10 +122,9 @@ int ak_in_use(const char *tree, char *held, size_t size) {
     }
     held[0] = 0;
     strcpy(path, tree);
-    return walk(path, held, size, 1);
+    return walk(path, held, size, drawer);
 }
-/* The same question for a tree about to be deleted: this program's own
- * drawer counts too, it still runs from there. */
+/* The same question for a tree about to be deleted: its own drawer counts. */
 int ak_held(const char *tree, char *held, size_t size) {
     char path[AK_PATH];
     if (!tree || !held || !size || strlen(tree) >= sizeof path) {
@@ -142,18 +133,25 @@ int ak_held(const char *tree, char *held, size_t size) {
     }
     held[0] = 0;
     strcpy(path, tree);
-    return walk(path, held, size, 0);
+    return walk(path, held, size, NULL);
 }
 #else
 /* A host lets an open file follow its tree without harm to the next reader
  * of the name, and has no lock that asks the question. The refusal and its
  * recovery are exercised there through the fault points of the caller. */
-int ak_in_use(const char *tree, char *held, size_t size) {
+int ak_in_use(const char *tree, char *held, size_t size, int *drawer) {
     if (!tree || !held || !size) {
         errno = EINVAL;
         return -1;
     }
     held[0] = 0;
+#ifdef APKG_TESTING
+    /* The name of the one drawer that is held, nothing below it. */
+    const char *name = getenv("APKG_TEST_HELD_DRAWER"), *leaf = strrchr(tree, '/');
+    if (drawer && name && !strcmp(leaf ? leaf + 1 : tree, name))
+        *drawer = 1;
+#endif
+    (void)drawer;
     return 0;
 }
 int ak_in_use_object(const char *path) {
@@ -161,7 +159,7 @@ int ak_in_use_object(const char *path) {
     return 0;
 }
 int ak_held(const char *tree, char *held, size_t size) {
-    return ak_in_use(tree, held, size);
+    return ak_in_use(tree, held, size, NULL);
 }
 int ak_running_system(const char *root) {
     (void)root;

@@ -124,7 +124,7 @@ int main(int argc, char **argv)
     pkg_sha256_final(&c, digest);
     if (memcmp(digest, t + 24, PKG_SHA256_LEN)) {
         snprintf(text, sizeof text, "%s is damaged (its checksum does not match).\n"
-                 "Nothing was written. Download it again.", self);
+                 "Download it again.", self);
         goto out;
     }
 
@@ -140,7 +140,7 @@ int main(int argc, char **argv)
     UnLock(lock);
     if ((lock = Lock((CONST_STRPTR)target, SHARED_LOCK)) || (lock = Lock((CONST_STRPTR)icon, SHARED_LOCK))) {
         UnLock(lock);
-        snprintf(text, sizeof text, "%s already exists. Nothing was written.\n"
+        snprintf(text, sizeof text, "%s already exists.\n"
                  "Rename or delete it, or use another drawer (TO <drawer>).", target);
         rc = 10;
         goto out;
@@ -151,7 +151,7 @@ int main(int argc, char **argv)
     if (!f || fwrite(zip, 1, (size_t)len, f) != len || fclose(f)) {
         f = NULL;
         DeleteFile((CONST_STRPTR)tmp);
-        snprintf(text, sizeof text, "Cannot write %s. Check that T: has free space. Nothing was unpacked.", tmp);
+        snprintf(text, sizeof text, "Cannot write %s. Check that T: has free space.", tmp);
         goto out;
     }
     f = NULL;

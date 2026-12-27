@@ -67,9 +67,9 @@ class Lists(unittest.TestCase):
         r = confirmed('source-add', self.root, 'main', where, CHANNEL)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
-    def run_(self, *args):
+    def run_(self, *args, code=0):
         r = cli('--root', self.root, '--plain', *args)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(r.returncode, code, r.stdout + r.stderr)
         return r.stdout + r.stderr
 
     def program(self):
@@ -119,7 +119,7 @@ class Lists(unittest.TestCase):
         self.add(self.url)
         self.answer = 500
         del self.asked[:]
-        self.assertIn('main: could not be reached', self.run_('update'))
+        self.assertIn('main: could not be reached', self.run_('update', code=10))
         self.assertNotIn('/current', self.asked)
 
     def test_the_tool_for_one_list_leaves_such_a_channel_alone(self):

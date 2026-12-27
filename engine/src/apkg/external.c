@@ -116,6 +116,23 @@ static int icon_of_program(const char *path) {
         fclose(f);
     return !(n > 48 && h[0] == 0xe3 && h[1] == 0x10) || h[48] == 3;
 }
+/* A file named Install... whose icon starts Installer or IconX with it, as
+ * Install-AmiSSL: the archive's own installer whatever else its name says. */
+static int starts_installer(const char *path) {
+    static const char *const by[] = {"Installer", "IconX"};
+    char b[16384];
+    FILE *f = fopen(path, "rb");
+    size_t n = f ? fread(b, 1, sizeof b, f) : 0;
+    if (f)
+        fclose(f);
+    for (size_t k = 0; k < sizeof by / sizeof *by; k++) {
+        size_t len = strlen(by[k]);
+        for (size_t i = 0; i + len < n; i++) /* a default tool: C:IconX, ends with NUL */
+            if (!b[i + len] && !strncasecmp(b + i, by[k], len))
+                return 1;
+    }
+    return 0;
+}
 typedef struct {
     char program[AK_PATH]; /* the one to start; "" when that is not certain */
     int shell;             /* it has no icon */
@@ -145,7 +162,10 @@ static apkg_status look(const char *directory, const ak_json *tree, const char *
         const char *leaf = leaf_of(path);
         if (depth_of(path) <= 1 &&
             ((!strcasecmp(leaf, "Install") && file_there(tree, path, ".info")) || !strcasecmp(leaf, "Install.script") ||
-             !strcasecmp(leaf, "Install.rexx") || !strcasecmp(leaf, "Install.rx") || !strcasecmp(leaf, "Install.sh")))
+             !strcasecmp(leaf, "Install.rexx") || !strcasecmp(leaf, "Install.rx") || !strcasecmp(leaf, "Install.sh") ||
+             (!strncasecmp(leaf, "Install", 7) && file_there(tree, path, ".info") &&
+              !ak_path(full, directory, path) && strlen(full) + 6 < sizeof full && strcat(full, ".info") &&
+              starts_installer(full))))
             return ak_fail(e, APKG_UNSUPPORTED,
                            "the archive has its own installer, which apkg does not run; extract it and follow its "
                            "instructions",
@@ -574,7 +594,7 @@ apkg_status apkg_client_archive_install(const char *root, const char *name, cons
         return ak_fail(e, APKG_NOT_FOUND, "AROS Archives is not enabled", name);
     code = ak_archives_read(root, target, &l);
     if (code)
-        return ak_fail(e, code, "the saved index of AROS Archives cannot be read", root);
+        return ak_fail(e, code, "the saved catalogue of AROS Archives cannot be read", root);
     const ak_archive *a = ak_archives_find(&l, name);
     code = a ? ak_archive_install(into, a, confirm, user, observer, out, e)
              : ak_fail(e, APKG_NOT_FOUND, "AROS Archives has no archive of this name", name);

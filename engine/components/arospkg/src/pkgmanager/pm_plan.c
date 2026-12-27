@@ -477,8 +477,8 @@ void pm_downloads_text(unsigned long long files, unsigned long long bytes, unsig
     else k = (size_t)snprintf(out, n, "\33bDownloaded archives:\33n %llu, %s\n", files, a);
     if (k >= n) return;
     if (limit) snprintf(out + k, n - k, "\33bLimit:\33n %s\n\n"
-                                        "Saved archives are used when an application is installed again.\n"
-                                        "When the limit is reached, the least recently used are removed first.", most);
+                                        "Saved archives are reused for reinstallation. The least recently used\n"
+                                        "are removed when the limit is reached.", most);
     else snprintf(out + k, n - k, "\33bLimit:\33n archives are not kept");
 }
 
@@ -526,6 +526,7 @@ pm_restart pm_explain(int status, const char *message, const char *subject, cons
     const char *t;
     char again[600];
     pm_recover_command(root, again, sizeof again);
+    if (status == APKG_BUSY && !strncmp(m, "in use;", 7)) m = "in use"; /* the advice is below */
     if (m[0] && subject && subject[0]) snprintf(what, whatn, "%s: %s", m, subject);
     else if (m[0]) snprintf(what, whatn, "%s", m);
     else snprintf(what, whatn, "refused (status %d)", status);
@@ -533,20 +534,19 @@ pm_restart pm_explain(int status, const char *message, const char *subject, cons
     case APKG_UNSUPPORTED:
         if (has(m, "running system")) {
             r = PM_RESTART_SYSTEM;
-            t = "System files that are in use cannot be replaced. Nothing was changed. To update the system, boot "
-                "from a newer AROS ISO and run S:apkg-update-system.";
-        } else t = has(m, "archive") || has(m, "import its applications") ? "Nothing was changed." : "This is not supported on this system. Nothing was changed.";
+            t = "System files in use cannot be replaced. To update the system, boot from a newer AROS ISO and run "
+                "S:apkg-update-system.";
+        } else t = has(m, "archive") || has(m, "import its applications") ? "" : "Unsupported on this system.";
         break;
     case APKG_BUSY:
         if (has(m, "could not finish")) {
             r = PM_RESTART_RECOVER;
-            snprintf(todo, todon, "A file was in use, so the operation was interrupted. Close the program "
-                     "that uses the file, or restart AROS. Then, in a Shell, run: %s", again);
+            snprintf(todo, todon, "The operation was interrupted because a file was in use. Close the application or "
+                                  "restart AROS, then in a Shell, run: %s", again);
             return r;
         }
         r = PM_RESTART_CLOSE;
-        t = "Close the program that uses this file and try again. If there is none, a library or driver may "
-            "be using it: restart AROS, then try again. Nothing was changed.";
+        t = "Close the program that uses it and try again. If none is running, restart AROS.";
         break;
     case APKG_RECOVERY_REQUIRED:
         snprintf(todo, todon, "An earlier operation was interrupted. In a Shell, run: %s\nIf it "
@@ -557,66 +557,69 @@ pm_restart pm_explain(int status, const char *message, const char *subject, cons
             r = PM_RESTART_SYSTEM;
             t = "System packages cannot be installed from application sources. To update the system, boot "
                 "from a newer AROS ISO and run S:apkg-update-system.";
-        } else t = "This system's package policy does not allow it. Nothing was changed.";
+        } else t = "Blocked by this system's package policy.";
         break;
     case APKG_NETWORK:
-        t = has(m, "saved index") ? "The source of this build cannot be reached. Try again later, or choose Refresh."
-                                  : "Check the network connection and the source's address, then choose Refresh. "
-                                    "The saved indexes still list the applications.";
+        t = has(m, "saved index") ? "The source is not available. Try again later, or choose Refresh."
+                                  : "Check the network connection and the source address, then choose Refresh.";
         break;
     case APKG_NOT_FOUND:
         t = has(m, "location is not available") ? "Make its volume available, or choose another location."
           : has(m, "lists no sources") ? "Add a software source in Settings > Preferences."
           : has(m, "disabled") ? "Enable a software source in Settings > Preferences."
           : has(m, "no saved index") ? "Refresh that source in Settings > Preferences, or disable it."
-          : "Choose Refresh: the sources may no longer offer it, or offer it under another name.";
+          : "It may have been removed or renamed. Choose Refresh.";
         break;
     case APKG_CONFLICT:
         t = has(m, "another publisher") || has(m, "other authority")
-            ? "The installed copy comes from another publisher. Remove it first if you want this build."
+            ? "The installed copy comes from another publisher. Remove it before installing this build."
             : has(m, "different authors") || has(m, "no defined order")
-            ? "Several sources offer this name and disagree. Disable all but one of them in Settings > Preferences, then try again."
+            ? "Several sources offer different packages under this name. Disable all but one of them in Settings > "
+              "Preferences."
             : has(m, "a location cannot") || has(m, "choose another one") || has(m, "own trust policy")
-            ? "Choose another location. Nothing was changed."
-            : "A file or drawer in the way belongs to another package or was changed by hand. Nothing was changed.";
+            ? "Choose another location."
+            : "An existing file or drawer belongs to another package or was modified locally.";
         break;
     case APKG_TARGET:
         t = "No enabled source has a build for this CPU and ABI.";
         break;
-    case APKG_TRUST: case APKG_SIGNATURE:
-        t = "This system's policy does not accept the package's signature or publisher. Nothing was installed. "
-            "Contact the source's publisher.";
+    /* Signed by someone this system does not trust; or a signature that does
+       not verify. An archive nobody signed is neither: it is confirmed. */
+    case APKG_TRUST:
+        t = has(m, "source") || has(m, "channel") ? "It is signed, but this system does not trust its publisher."
+                                                : "The package is signed, but this system does not trust its publisher.";
+        break;
+    case APKG_SIGNATURE:
+        t = "The signature is not valid. The package may be damaged or modified; contact its publisher.";
         break;
     case APKG_INTEGRITY:
-        t = "A downloaded file did not match its signed checksum. Nothing was installed. Choose Refresh and try "
-            "again; if it happens again, contact the source's publisher.";
+        t = "The download does not match its signed checksum. Choose Refresh and try again. If the error persists, "
+            "contact the publisher.";
         break;
     case APKG_STALE:
-        t = "The installation plan has changed. Nothing was changed. Start the operation again to review the new plan.";
+        t = "The installation plan is out of date. Start the operation again to review the new plan.";
         break;
     case APKG_DEPENDENCY: case APKG_REQUIREMENT:
         if (has(m, "another installed package needs it")) {
-            t = "Nothing was removed. Remove that package first if you do not need it either.";
+            t = "Remove the packages that need it first.";
             break;
         }
-        t = "Something the package needs is missing or cannot be installed; the message above names it. Install "
-            "that first, or ask the package's publisher.";
+        t = "Install the missing requirement first, or contact the publisher.";
         break;
     case APKG_IO:
-        t = "A file could not be read or written. Check that the volume has room and is not write-protected, "
-            "then try again.";
+        t = "Check that the volume has free space and is not write-protected.";
         break;
     case APKG_LIMIT:
-        t = "A limit of apkg was exceeded. Disable some software sources or close other programs, then try again.";
+        t = "An apkg limit was exceeded. Disable some software sources or close other programs, then try again.";
         break;
     case APKG_NOMEM:
-        t = "Close other programs to free memory, then try again.";
+        t = "Close other programs and try again.";
         break;
     case APKG_CANCELLED:
-        t = "Nothing was changed.";
+        t = "";
         break;
     default:
-        t = "The operation did not complete. In a Shell, apkg doctor shows whether recovery is required.";
+        t = "To check whether recovery is required, run in a Shell: apkg doctor";
         break;
     }
     snprintf(todo, todon, "%s", t);

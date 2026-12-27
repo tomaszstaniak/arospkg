@@ -178,14 +178,16 @@ void pm_takeover_text(const char *report, const char *root, const char *lead, ch
                               strchr(root, ' ') ? "\"" : "", root, strchr(root, ' ') ? "\"" : "");
     if (left && k < n) {
         int shown = 0;
-        k += (size_t)snprintf(out + k, n - k, "\n\nNot imported (their files were left as they are):");
+        k += (size_t)snprintf(out + k, n - k, "\n\nNot imported (files unchanged):");
         for (p = report; p && *p && k < n; p = strchr(p, '\n') ? strchr(p, '\n') + 1 : NULL)
             if (!strncmp(p, "left ", 5) && shown++ < 8)
                 k += (size_t)snprintf(out + k, n - k, "\n  %.*s", (int)strcspn(p + 5, "\n"), p + 5);
         if (left > 8 && k < n) k += (size_t)snprintf(out + k, n - k, "\n  and %d more", left - 8);
     }
     if (strcmp(source, "ok") && k < n)
-        snprintf(out + k, n - k, "\n\nAROS Packages was not added: %s\nPkgManager will try again the next time it starts.", source);
+        snprintf(out + k, n - k, "\n\n"
+                                 "AROS Packages was not added: %s\n"
+                                 "PkgManager will retry at the next start.", source);
 }
 
 int pm_su_check_text(const su_job *s, const pkg_release *r, const char *version, char *out, size_t n)
@@ -208,8 +210,7 @@ int pm_su_check_text(const su_job *s, const pkg_release *r, const char *version,
         if (may == SU_OWNED && owner && in->self.owner_system) {
             if (k < n) snprintf(out + k, n - k, "PkgManager %s is part of this AROS system (package %s)\n"
                                                 "and is updated with the system. See System Updates.\n"
-                                                "To use a newer version before the next system update, install the "
-                                                "package apkg.",
+                                                "To use a newer version now, install the package apkg.",
                                 version, owner);
             return 0;
         }
@@ -253,8 +254,7 @@ void pm_su_plan_text(const su_job *s, const char *version, char *out, size_t n)
     const su_install *in = &s->in;
     int i;
     size_t k = (size_t)snprintf(out, n, "\33bUpdate apkg and PkgManager from %s to %s\33n\n\n"
-                                "PkgManager will close and restart after the update.\n"
-                                "Your applications, settings and icons are kept.\n\n", version, s->st.version);
+                                        "PkgManager will restart.\n\n", version, s->st.version);
     if (s->st.managed && k < n)
         k += (size_t)snprintf(out + k, n - k, "The package arospkg in %s is replaced as an upgrade (%s -> %s).\n\n",
                               in->root, in->managed_version, s->st.version);

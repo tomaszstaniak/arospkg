@@ -303,7 +303,7 @@ static apkg_status upgrade_all(job *j, const apkg_observer *observer,
                     /* Not the plan the user accepted: refused, not cancelled. */
                     apkg_error_free(detail); detail = NULL;
                     one = APKG_STALE;
-                    if (snprintf(d->note, sizeof d->note, "the plan for %.120s changed after it was shown, so it was not carried out",
+                    if (snprintf(d->note, sizeof d->note, "the plan for %.120s is out of date",
                                  j->common_current) >= (int)sizeof d->note)
                         d->note[sizeof d->note - 1] = 0;
                 }
@@ -335,7 +335,7 @@ static apkg_status upgrade_all(job *j, const apkg_observer *observer,
     d->all_report[0] = 0;
     report_part(d, items, names, UP_UPDATED, "updated: ");
     report_part(d, items, names, UP_FAILED, "not updated, try again: ");
-    report_part(d, items, names, UP_CHANGED, "changed after it was shown, run Update all again to confirm: ");
+    report_part(d, items, names, UP_CHANGED, "plan out of date, run Update all again: ");
     report_part(d, items, names, UP_NOT_REACHED, "not started because the update was stopped: ");
     for (at = 0; at < d->all_n; at++) FreeVec(items[at].shown);
     FreeVec(items);

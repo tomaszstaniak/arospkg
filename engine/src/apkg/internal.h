@@ -247,8 +247,10 @@ int ak_fields(const ak_json *, int, const char *const *, size_t);
 int ak_empty(const ak_json *, int);
 apkg_status ak_fail(apkg_error **, apkg_status, const char *, const char *);
 /* 0 free, 1 held (the held drawer or file is named), -1 failure. */
-int ak_in_use(const char *tree, char *held, size_t size);
-/* The same without the exception for the drawer this program runs from. */
+/* `drawer`, when given, is set if the drawer itself is held; the answer then
+ * is about what is inside it. */
+int ak_in_use(const char *tree, char *held, size_t size, int *drawer);
+/* The same for a tree about to be deleted, the drawer itself included. */
 int ak_held(const char *tree, char *held, size_t size);
 /* One object alone: 0 free or absent, 1 held, -1 failure. */
 int ak_in_use_object(const char *path);

@@ -435,7 +435,7 @@ pkg_status su_locate(const char *started, int started_is_apkg, const char *root,
     f->started_is_apkg = started_is_apkg;
     if (canon(started, f->started, sizeof f->started) != 0)
         return pkg_fail(e, PKG_E_NOT_FOUND, "cannot find the file this program was started from",
-                        "A resident apkg is not updated; start it from its file and try again.", started);
+                        "A resident apkg cannot be updated. Start it from its file and try again.", started);
     parent_of(f->started, f->dir, sizeof f->dir);
     f->dir_managed = is_managed(f->dir, f->dir_root, sizeof f->dir_root);
     f->dir_is_home = f->dir_managed || is_home(f->dir);
@@ -695,7 +695,7 @@ pkg_status su_stage_release(su_install *in, const pkg_release *r, const char *ba
     u_join(st->zip, sizeof st->zip, stage_dir, st->archive);
 
     /* 1. The archive, complete, and the sum the release names for it. */
-    if (ask_cancel(&shim, "download", 1)) return pkg_fail(e, PKG_E_CANCELLED, "cancelled before the download", "Nothing was changed.", "");
+    if (ask_cancel(&shim, "download", 1)) return pkg_fail(e, PKG_E_CANCELLED, "cancelled before the download", "", "");
     if (net_open(why) != 0) return pkg_fail(e, PKG_E_NETWORK, "no network", why, st->url);
     net_set_progress(cb ? net_shim : NULL, &shim);
     i = net_fetch(st->url, st->zip, 32L * 1024 * 1024, why);
@@ -707,7 +707,7 @@ pkg_status su_stage_release(su_install *in, const pkg_release *r, const char *ba
         if (i != 0) {
             u_delete(part);
             if (shim.cancelled || !strcmp(why, "cancelled"))
-                return pkg_fail(e, PKG_E_CANCELLED, "download cancelled", "Nothing was changed.", st->url);
+                return pkg_fail(e, PKG_E_CANCELLED, "download cancelled", "", st->url);
             return pkg_fail(e, PKG_E_NETWORK, "cannot fetch the release archive", why, st->url);
         }
         if (!Rename((CONST_STRPTR)part, (CONST_STRPTR)st->zip)) { u_delete(part); return pkg_fail(e, PKG_E_IO, "cannot write the download", "", st->zip); }
@@ -715,8 +715,8 @@ pkg_status su_stage_release(su_install *in, const pkg_release *r, const char *ba
     st->size = u_size(st->zip);
     if (sha256_file(st->zip, got) != 0 || strcmp(got, st->sha) != 0)
         return pkg_fail(e, PKG_E_VERIFY, "the archive does not match the release's checksum",
-                        "Nothing was changed. The download may be damaged; try again later.", st->zip);
-    if (ask_cancel(&shim, "verify", 1)) return pkg_fail(e, PKG_E_CANCELLED, "cancelled after verification", "Nothing was changed.", "");
+                        "The download may be damaged. Try again later.", st->zip);
+    if (ask_cancel(&shim, "verify", 1)) return pkg_fail(e, PKG_E_CANCELLED, "cancelled after verification", "", "");
 
     /* 2. The programs' own sums, from the archive's BUILD.txt. */
     snprintf(member, sizeof member, "arospkg-%s.%s/BUILD.txt", st->version, st->target);
@@ -943,8 +943,8 @@ static pkg_status take_roots(roots *rs, const char *root, const char *managed_ro
         if (st != PKG_OK) {
             while (rs->n) pkg_close(rs->c[--rs->n]);
             if (st == PKG_E_LOCKED)
-                snprintf(e->detail, sizeof e->detail, "An apkg or PkgManager operation is running in %s. "
-                         "Try again when it has finished. Nothing was changed.", want[i]);
+                snprintf(e->detail, sizeof e->detail, "An apkg or PkgManager operation is running in %s. Try again "
+                                                      "when it has finished.", want[i]);
             return st;
         }
         rs->n++;
@@ -1073,7 +1073,7 @@ pkg_status su_precheck(const su_install *in, const char *root, int from_window, 
         u_join(lk, sizeof lk, roots[i], "db/lock.owner");
         if (u_exists(lk))
             return pkg_fail(e, PKG_E_LOCKED, "an apkg or PkgManager operation is running",
-                            "Try again when it has finished. Nothing was changed.", roots[i]);
+                            "Try again when it has finished.", roots[i]);
     }
     if ((have = u_read_all(SU_LOCK_FILE, NULL))) {
         unsigned long holder = strtoul(have, NULL, 16);
@@ -1085,12 +1085,12 @@ pkg_status su_precheck(const su_install *in, const char *root, int from_window, 
     if (mine > (from_window ? 1 : 0))
         return pkg_fail(e, PKG_E_LOCKED, from_window ? "another PkgManager runs from this installation"
                                                      : "PkgManager is running from this installation",
-                        from_window ? "Close the other PkgManager windows first. Nothing was changed."
-                                    : "Close it first, or use Update apkg in its About window. Nothing was changed.",
+                        from_window ? "Close the other PkgManager windows first."
+                                    : "Close it first, or use Update apkg in its About window.",
                         in->drawer);
     if (un && in->home != SU_HOME_NONE)
         return pkg_fail(e, PKG_E_LOCKED, "a PkgManager is running",
-                        "Close it first: an older PkgManager does not say where it runs from. Nothing was changed.", "");
+                        "Close it first. An older PkgManager does not report where it runs from.", "");
     return PKG_OK;
 }
 
@@ -1118,8 +1118,7 @@ pkg_status su_apply(su_install *in, const su_stage *st, const char *root, pkg_er
            journal is all that can settle it, and is never written over. */
         su_unlock();
         return pkg_fail(e, PKG_E_UNRESOLVED_TXN, "an earlier update of apkg was interrupted",
-                        "Nothing was changed. Run apkg self-update --recover, or choose Repair now "
-                        "in PkgManager, then update again.", SU_JOURNAL_FILE);
+                        "Run apkg self-update --recover, or choose Repair now in PkgManager, then update again.", SU_JOURNAL_FILE);
     }
     if ((s = take_roots(&rs, root, in->home == SU_HOME_MANAGED ? in->root : NULL, e)) != PKG_OK) { su_unlock(); return s; }
     if (in->home == SU_HOME_MANAGED) {
@@ -1137,7 +1136,7 @@ pkg_status su_apply(su_install *in, const su_stage *st, const char *root, pkg_er
             snprintf(now_v, sizeof now_v, "%s%s", now.managed_version[0] ? now.managed_version : "not installed",
                      now.managed_revision ? " (another revision)" : "");
             s = pkg_fail(e, PKG_E_CONFLICT, "the package arospkg changed since the update was planned",
-                         "Nothing was changed. Check for updates again.", now_v);
+                         "Check for updates again.", now_v);
             goto out;
         }
     }
@@ -1148,7 +1147,7 @@ pkg_status su_apply(su_install *in, const su_stage *st, const char *root, pkg_er
         int un = 0;
         if (running_from(in, &un) || (un && in->home != SU_HOME_NONE)) {
             s = pkg_fail(e, PKG_E_LOCKED, "PkgManager is running from this installation",
-                         "Close it first, or use Update apkg in its About window. Nothing was changed.", in->drawer);
+                         "Close it first, or use Update apkg in its About window.", in->drawer);
             goto out;
         }
     }
@@ -1161,13 +1160,12 @@ pkg_status su_apply(su_install *in, const su_stage *st, const char *root, pkg_er
         for (i = 0; i < in->n; i++) if (in->f[i].act == SU_REPLACE) f[n++] = &in->f[i];
         if (ask_owners(f, n, why, sizeof why) != 0) {
             s = pkg_fail(e, PKG_E_IO, "cannot tell whether these programs belong to an installed package",
-                         "Nothing was changed.", why);
+                         "", why);
             goto out;
         }
         for (i = 0; i < n; i++)
             if (f[i]->owner[0]) {
-                snprintf(why, sizeof why, "It belongs to the package %s in %s. Nothing was changed. "
-                         "Check for updates again.", f[i]->owner, f[i]->owner_root);
+                snprintf(why, sizeof why, "It belongs to the package %s in %s. Check for updates again.", f[i]->owner, f[i]->owner_root);
                 s = pkg_fail(e, PKG_E_CONFLICT, "a file of this update belongs to an installed package", why, f[i]->path);
                 goto out;
             }
@@ -1186,7 +1184,7 @@ pkg_status su_apply(su_install *in, const su_stage *st, const char *root, pkg_er
             /* Checked before the download, and in a window minutes ago:
                a file that changed since is not what the plan was made for. */
             for (; i >= 0; i--) { char p[PKG_MAXPATH + 8]; snprintf(p, sizeof p, "%s.new", in->f[i].path); if (in->f[i].act == SU_REPLACE) u_delete(p); }
-            s = pkg_fail(e, PKG_E_CONFLICT, "a file changed since it was checked", "Nothing was changed. Try again.", f->path);
+            s = pkg_fail(e, PKG_E_CONFLICT, "a file changed since it was checked", "Try again.", f->path);
             goto out;
         }
         staged_path(st, f->role, src, sizeof src);
@@ -1195,7 +1193,7 @@ pkg_status su_apply(su_install *in, const su_stage *st, const char *root, pkg_er
         if (++k == fail_at("write") || u_copy(src, nw) != 0 || !file_is(nw, f->want_sha)) {
             u_delete(nw);
             for (; i >= 0; i--) { char p[PKG_MAXPATH + 8]; snprintf(p, sizeof p, "%s.new", in->f[i].path); if (in->f[i].act == SU_REPLACE) u_delete(p); }
-            s = pkg_fail(e, PKG_E_IO, "cannot write the new file", "Nothing was changed.", nw);
+            s = pkg_fail(e, PKG_E_IO, "cannot write the new file", "", nw);
             goto out;
         }
         /* The new file gets the old one's protection bits, so it stays runnable. */
@@ -1207,7 +1205,7 @@ pkg_status su_apply(su_install *in, const su_stage *st, const char *root, pkg_er
     }
     if (write_journal(&j) != 0) {
         clean_news(&j);
-        s = pkg_fail(e, PKG_E_IO, "cannot write the update's journal", "Nothing was changed.", SU_JOURNAL_FILE);
+        s = pkg_fail(e, PKG_E_IO, "cannot write the update's journal", "", SU_JOURNAL_FILE);
         goto out;
     }
 
@@ -1300,7 +1298,7 @@ undo:
         } else {
             clean_news(&j);
             u_delete(SU_JOURNAL_FILE);
-            s = pkg_fail(e, PKG_E_IO, why, "The previous version is back; nothing was changed.", "");
+            s = pkg_fail(e, PKG_E_IO, why, "The previous version was restored.", "");
         }
     }
 out:
@@ -1545,13 +1543,13 @@ pkg_status su_handoff_load(const char *file, su_install *in, su_stage *st, su_re
         int i;
         char got[65];
         if (sha256_file(st->zip, got) != 0 || strcmp(got, st->sha) != 0)
-            return pkg_fail(e, PKG_E_VERIFY, "the downloaded archive changed after it was checked", "Nothing was changed.", st->zip);
+            return pkg_fail(e, PKG_E_VERIFY, "the downloaded archive changed after it was checked", "", st->zip);
         for (i = 0; i < in->n; i++) {
             char p[PKG_MAXPATH];
             if (in->f[i].act != SU_REPLACE) continue;
             staged_path(st, in->f[i].role, p, sizeof p);
             if (!file_is(p, in->f[i].want_sha))
-                return pkg_fail(e, PKG_E_VERIFY, "a downloaded file changed after it was checked", "Nothing was changed.", p);
+                return pkg_fail(e, PKG_E_VERIFY, "a downloaded file changed after it was checked", "", p);
         }
     }
     return PKG_OK;

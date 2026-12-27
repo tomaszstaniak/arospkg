@@ -435,8 +435,7 @@ done:;
     }
     if (code && error && !*error)
         ak_fail(error, code, "selected channel archive refused",
-                full ? "too little free space on the volume for the package's "
-                       "archive; nothing was changed"
+                full ? "too little free space on the volume for the package's archive"
                      : "");
     return code;
 }

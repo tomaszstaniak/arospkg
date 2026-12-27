@@ -28,7 +28,8 @@ Echo "apkg @VERSION@ for @SYSTEM@" >T:apkg-install.log
 Echo "" >T:apkg-install-detail
 
 If NOT EXISTS apkg
-  Echo "Install must run from the unpacked drawer. In a Shell, CD into that drawer first." >>T:apkg-install.log
+  Echo "Install must run from the unpacked drawer." >>T:apkg-install.log
+  Echo "In a Shell, CD into that drawer first." >>T:apkg-install.log
   Echo "RESULT failed: not started from the unpacked drawer" >>T:apkg-install.log
   Type T:apkg-install.log
   Quit 10
@@ -46,13 +47,13 @@ Protect >NIL: T:apkg-install-tool +rwed
 ; to and cut off is finished by the same command.
 If EXISTS SYS:Packages/db
   Echo "The applications in SYS:Packages were installed by arospkg 0.8."
-  Echo "apkg @VERSION@ can import them. Programs and settings stay where they are, and"
-  Echo "nothing is downloaded. Back-to-0.8 reverses the import."
+  Echo "apkg @VERSION@ can import them. Programs and settings stay where they are,"
+  Echo "and no application is downloaded. Back-to-0.8 reverses the import."
   Echo ""
   Echo "Quit the PkgManager of arospkg 0.8 first."
   Ask "Import the applications now? (y/N)"
   If NOT WARN
-    Echo "The applications were not imported. Nothing was changed." >>T:apkg-install.log
+    Echo "The applications were not imported." >>T:apkg-install.log
     Echo "To import them later, run Install again." >>T:apkg-install.log
     Echo "RESULT refused: arospkg 0.8 kept" >>T:apkg-install.log
     Delete >NIL: T:apkg-install-tool QUIET
@@ -100,7 +101,7 @@ If EXISTS C:apkg
   If "$known" EQ "0"
     Echo "Unrecognized version of C:apkg. It reports:" >>T:apkg-install.log
     Type >>T:apkg-install.log T:apkg-install-version
-    Echo "Nothing was changed. See README.txt." >>T:apkg-install.log
+    Echo "See README.txt." >>T:apkg-install.log
     Echo "RESULT refused: C:apkg is another program" >>T:apkg-install.log
     Type T:apkg-install.log
     Quit 10
@@ -121,7 +122,14 @@ EndIf
 
 If "$mode" EQ "managed"
   Echo "C:apkg was not replaced: it belongs to this system and is updated with it." >>T:apkg-install.log
-  Echo "To use a newer version now, run: apkg install apkg" >>T:apkg-install.log
+  Search >NIL: T:apkg-install-version "apkg 1.0" QUIET
+  If WARN
+    Echo "To use a newer version now, run: apkg install apkg" >>T:apkg-install.log
+  Else
+    Echo "To use a newer version now, run:" >>T:apkg-install.log
+    Echo "  apkg source-install SYS:Packages apkg --yes" >>T:apkg-install.log
+    Echo "and start PkgManager from SYS:Packages/apkg." >>T:apkg-install.log
+  EndIf
 Else
   If "$mode" EQ "unmanaged"
     If "$keep" EQ "apkg-0.8"
@@ -153,7 +161,8 @@ Set pm $dest/PkgManager
 If "$mode" EQ "managed"
   If EXISTS SYS:Utilities/PkgManager
     Set pm SYS:Utilities/PkgManager
-    Echo "This system has its own PkgManager ($pm). It was not replaced." >>T:apkg-install.log
+    Echo "This system has its own PkgManager, which was not replaced:" >>T:apkg-install.log
+    Echo "  $pm" >>T:apkg-install.log
   EndIf
 EndIf
 If "$pm" EQ "$dest/PkgManager"
@@ -181,7 +190,8 @@ If EXISTS SYS:Packages/.apkg-legacy
   Copy >NIL: Back-to-0.8 Back-to-0.8.info $dest CLONE QUIET
   Copy >NIL: apkg $dest/apkg-back CLONE QUIET
   Protect >NIL: $dest/apkg-back +rwed
-  Echo "To go back to arospkg 0.8: double-click $dest/Back-to-0.8." >>T:apkg-install.log
+  Echo "To return to arospkg 0.8, double-click Back-to-0.8 in" >>T:apkg-install.log
+  Echo "$dest." >>T:apkg-install.log
 EndIf
 
 ; The applications drawer is set up with this archive's apkg, the engine of

@@ -536,8 +536,7 @@ done:
             left < 2 * unit + 131072u) {
             code = APKG_IO;
             snprintf(detail, sizeof detail, "%s", directory);
-            why = "too little free space on the volume to unpack the author's "
-                  "archive; nothing was changed";
+            why = "too little free space on the volume to unpack the author's archive";
         }
     }
     /* Stopped by the user: that is not a fault of the download. */

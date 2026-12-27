@@ -98,7 +98,7 @@ static int absolute(const char *p) {
 static apkg_status tidy(const char *path, char out[AK_PATH], apkg_error **e) {
     size_t n = path ? strlen(path) : 0;
     if (!n || n >= 900 || !absolute(path))
-        return ak_fail(e, APKG_INVALID, "give the full path of the location, for example Work:Programs", path ? path : "");
+        return ak_fail(e, APKG_INVALID, "enter the full path of the location, for example Work:Programs", path ? path : "");
     for (const char *p = path; *p; p++)
         if ((unsigned char)*p < 32 || *p == '"' || *p == '\\')
             return ak_fail(e, APKG_INVALID, "a location cannot contain \\, \" or a control character", path);
@@ -515,7 +515,7 @@ apkg_status apkg_client_place_check(const char *main_root, const char *place, ch
     if (code)
         return code;
     if (!volume_there(tidied))
-        return ak_fail(e, APKG_NOT_FOUND, "that location is not available; nothing was installed", tidied);
+        return ak_fail(e, APKG_NOT_FOUND, "that location is not available", tidied);
     if (strlen(tidied) >= size)
         return APKG_LIMIT;
     strcpy(path, tidied);

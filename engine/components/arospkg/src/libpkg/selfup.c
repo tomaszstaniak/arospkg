@@ -196,18 +196,18 @@ int su_may_update(const su_install *in, char *summary, size_t sn, char *why, siz
     summary[0] = why[0] = 0;
     if (!in->owners_known) {
         snprintf(summary, sn, "cannot tell whether these programs belong to an installed package");
-        snprintf(why, n, "%s%sNothing was changed.", in->owners_why, in->owners_why[0] ? "\n" : "");
+        snprintf(why, n, "%s", in->owners_why);
         return SU_UNKNOWN;
     }
     if (!(f = owned_home(in))) return SU_FREE;
     if (f->owner_system) {
         snprintf(summary, sn, "%s is part of this AROS system", su_role_name(f->role));
-        snprintf(why, n, "%s belongs to the system package %s and is updated with the system. Nothing was changed.\n"
-                         "To use a newer version before the next system update: apkg install apkg",
+        snprintf(why, n, "%s belongs to the system package %s and is updated with the system.\n"
+                         "To use a newer version now: apkg install apkg",
                  f->path, f->owner);
     } else {
         snprintf(summary, sn, "%s is installed as the package %s", su_role_name(f->role), f->owner);
-        snprintf(why, n, "Update it as an application in %s: apkg upgrade %s\nNothing was changed.",
+        snprintf(why, n, "Update it as an application in %s: apkg upgrade %s",
                  f->owner_root, f->owner);
     }
     return SU_OWNED;
@@ -225,8 +225,7 @@ int su_plan(su_install *in, const char *release, char *why, size_t n)
     if (su_may_update(in, line, sizeof line, why, n) != SU_FREE) return -1;
     if (in->home == SU_HOME_MANAGED && in->managed_version[0]
         && pkg_release_vercmp(in->managed_version, release) > 0) {
-        snprintf(why, n, "the package arospkg in %s is %s, newer than the release (%s); nothing is "
-                 "changed", in->root, in->managed_version, release);
+        snprintf(why, n, "the package arospkg in %s is %s, newer than the release (%s)", in->root, in->managed_version, release);
         return -1;
     }
     for (i = 0; i < in->n; i++) {
@@ -236,7 +235,7 @@ int su_plan(su_install *in, const char *release, char *why, size_t n)
         if (!f->want_sha[0] || !strcmp(f->sha, f->want_sha)) continue;
         if (!f->sha[0]) {
             /* Without its checksum it could never be put back. */
-            snprintf(why, n, "%s cannot be read; nothing is changed", f->path);
+            snprintf(why, n, "%s cannot be read", f->path);
             return -1;
         }
         /* A managed home at the release already: its files are the
@@ -245,7 +244,7 @@ int su_plan(su_install *in, const char *release, char *why, size_t n)
             && pkg_release_vercmp(in->managed_version, release) >= 0) continue;
         if ((f->role == SU_APKG || f->role == SU_PKGMANAGER) && f->version[0]
             && pkg_release_vercmp(f->version, release) > 0) {
-            snprintf(why, n, "%s is %s, newer than the release (%s); nothing is changed", f->path,
+            snprintf(why, n, "%s is %s, newer than the release (%s)", f->path,
                      f->version, release);
             return -1;
         }

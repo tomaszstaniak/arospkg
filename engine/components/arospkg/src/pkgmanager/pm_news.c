@@ -126,5 +126,6 @@ void pm_trouble_words(const pm_trouble *t, const pm_sources *s, char *out, size_
     }
     if (list[0][0]) k = (size_t)snprintf(out, n, "Could not reach %s; using the last downloaded catalogue.", list[0]);
     if (list[1][0] && k < n)
-        snprintf(out + k, n - k, "%s%s was refused: its signature or key does not match this system's trust policy.", k ? " " : "", list[1]);
+        snprintf(out + k, n - k, "%s%s was refused: its signature is not valid or its key is not trusted by this "
+                                 "system.", k ? " " : "", list[1]);
 }

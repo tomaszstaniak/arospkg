@@ -88,7 +88,7 @@ class Life(Install):
         before = self.state()
         r = cli('--root', self.root, '--plain', '--dry-run', 'install', 'viewer')
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn('Nothing was changed', ' '.join(r.stdout.split()))
+        self.assertIn('Would download', ' '.join(r.stdout.split()))
         self.assertEqual(self.state(), before)
         base = self.root.with_name('root.apkg-sources')
         for name, age in (('work-0011223344556677', 90000), ('work-8899aabbccddeeff', 60)):
@@ -210,6 +210,8 @@ class Life(Install):
         x = program()
         cases = {
             'installer': ({'T/Install': b'; script', 'T/Install.info': DOCUMENT, 'T/T': x}, 'its own installer'),
+            'named-installer': ({'T/Install-T': b'; script', 'T/T': x,
+                                 'T/Install-T.info': DOCUMENT + b'\0\0\0\x18SYS:Utilities/Installer\0'}, 'its own installer'),
             'handler': ({'T/T': x, 'T/L/foo-handler': x}, "files for system drawers"),
             'library': ({'lib/foo.library': x, 'include/foo.h': b''}, 'no program'),
             'documents': ({'Readme': b'text'}, 'no program'),
@@ -221,7 +223,6 @@ class Life(Install):
                 before = self.state()
                 said = ' '.join(self.install(name, code=10).split())
                 self.assertIn(why, said)
-                self.assertIn('Nothing was changed', said)
                 self.assertEqual((self.state(), self.there()), (before, []))
                 self.assertEqual([p.name for p in self.root.rglob('work-*')], [])
         # They can still be taken as they are.
@@ -252,7 +253,7 @@ class Life(Install):
                     self.assertEqual(json.loads(found[0].read_text())['launch']['executable'], starts)
                 else:
                     self.assertEqual(found, [])
-                    self.assertIn('cannot tell which program', said)
+                    self.assertIn('does not say which program', said)
                 self.run_('verify', name)
 
     def test_the_place_is_the_users_choice(self):

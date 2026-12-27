@@ -136,7 +136,7 @@ int pm_source_check_add(const pm_sources *existing, const char *name, const char
 {
     size_t i, len;
     char id[33];
-    if (!name || !name[0]) { snprintf(why, whyn, "Give the source a name."); return -1; }
+    if (!name || !name[0]) { snprintf(why, whyn, "Enter a name."); return -1; }
     len = strlen(name);
     if (len > 63 || !isalnum((unsigned char)name[0])) {
         snprintf(why, whyn, "The name must start with a letter or digit and have at most 63 characters.");
@@ -144,30 +144,30 @@ int pm_source_check_add(const pm_sources *existing, const char *name, const char
     }
     for (i = 0; i < len; i++)
         if (!isalnum((unsigned char)name[i]) && !strchr("._-", name[i])) {
-            snprintf(why, whyn, "The name may only have letters, digits and the characters . _ -");
+            snprintf(why, whyn, "The name can contain only letters, digits and . _ -");
             return -1;
         }
     if (pm_sources_find(existing, name)) { snprintf(why, whyn, "A source named %s is already listed.", name); return -1; }
-    if (!endpoint || !endpoint[0]) { snprintf(why, whyn, "Give the address of the source."); return -1; }
+    if (!endpoint || !endpoint[0]) { snprintf(why, whyn, "Enter an address."); return -1; }
     len = strlen(endpoint);
     if (len >= PM_SOURCE_URL) { snprintf(why, whyn, "The address is too long."); return -1; }
     for (i = 0; i < len; i++)
         if (endpoint[i] < 0x20 || endpoint[i] > 0x7e || endpoint[i] == '"' || endpoint[i] == '\\') {
-            snprintf(why, whyn, "The address may only have printable ASCII characters, without \" and \\.");
+            snprintf(why, whyn, "The address can contain only printable ASCII characters, without \" and \\.");
             return -1;
         }
     if (strncmp(endpoint, "http://", 7) && strncmp(endpoint, "https://", 8) && !strchr(endpoint, ':')) {
-        snprintf(why, whyn, "The address must start with http:// or https://, or name a drawer (VOLUME:path).");
+        snprintf(why, whyn, "Enter an http:// or https:// address, or a drawer (VOLUME:path).");
         return -1;
     }
     if (!channel || strlen(channel) != 32) {
-        snprintf(why, whyn, "The channel id has 32 hexadecimal digits; it is published with the source.");
+        snprintf(why, whyn, "The channel id must have 32 hexadecimal digits.");
         return -1;
     }
     for (i = 0; i < 32; i++) {
         char c = (char)tolower((unsigned char)channel[i]);
         if (!isdigit((unsigned char)c) && !(c >= 'a' && c <= 'f')) {
-            snprintf(why, whyn, "The channel id may only have the digits 0-9 and a-f.");
+            snprintf(why, whyn, "The channel id can contain only the digits 0-9 and a-f.");
             return -1;
         }
         id[i] = c;
@@ -286,9 +286,9 @@ const char *pm_state_text(const char *state)
     if (!strcmp(state, "current")) return "Up to date.";
     if (!strcmp(state, "older")) return "The installed version is newer than the one offered.";
     if (!strcmp(state, "other-authority"))
-        return "The sources offer it from a different publisher, so the installed version is kept.";
+        return "The sources offer it from a different publisher.";
     if (!strcmp(state, "conflict"))
-        return "The sources offer conflicting versions or publishers, so none is selected.";
+        return "The sources offer conflicting versions or publishers.";
     if (!strcmp(state, "system"))
         return "System package. To update it, boot from a newer AROS ISO "
                "and run S:apkg-update-system.";
@@ -302,7 +302,7 @@ const char *pm_state_text(const char *state)
     if (!strcmp(state, "archive-gone"))
         return "Installed from AROS Archives. The source is disabled or no longer lists it.";
     if (!strcmp(state, "archive-other"))
-        return "Another source's version is installed. Remove it before installing this one.";
+        return "Installed from another source. Remove it before installing this version.";
     if (!strcmp(state, "archive-format"))
         return "Archive format not supported for installation. Download only.";
     if (!strcmp(state, "archive-unavailable")) return "Cannot be installed; see Compatibility.";

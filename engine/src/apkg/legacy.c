@@ -44,7 +44,7 @@ static int approval(void *user, const apkg_plan *plan,
     if (choice->digest && !strcmp(choice->digest, digest))
         return 1;
     fprintf(stderr,
-            "Confirmation required. Nothing was changed. To make these changes, repeat the command with --confirm %s or --yes\n",
+            "Confirmation required. Repeat the command with --confirm %s or --yes\n",
             digest);
     return 0;
 }

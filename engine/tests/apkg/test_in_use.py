@@ -112,7 +112,7 @@ class InUse(unittest.TestCase):
                 self.assertEqual(subject, str(root.resolve() / 'demo'))
                 self.assertIn('in use', message)
                 self.assertIn('close', message)
-                self.assertIn('restarting the system', message)
+                self.assertIn('restart the system', message)
                 # No draft, no journal, no archive: nothing to recover.
                 self.assertEqual(siblings(root), names)
                 self.assertEqual((root / '.apkg/state').read_bytes(), state)
@@ -223,6 +223,146 @@ class InUse(unittest.TestCase):
                 self.assertEqual(code, 0)
                 self.assertEqual(run(c, p)[:2], (0, COMMITTED))
                 lib.apkg_test_fault(0, 0)
+                lib.apkg_plan_free(p)
+                lib.apkg_close(c)
+
+
+class HeldDrawer(unittest.TestCase):
+    """The package's own drawer is held (a Shell path, an assign, a running
+    program) and nothing inside it: the drawer stays, its contents change."""
+    OLD = [payload('Tool', 'one'), payload('Data/a', 'a1'), payload('Data/b', 'b1'), payload('Gone', 'x'), payload('Same', 's')]
+    NEW = [payload('Tool', 'two'), payload('Data/a', 'a2'), payload('More/c', 'c2'), payload('Same', 's'), payload('Zed', 'z')]
+
+    def setUp(self):
+        os.environ['APKG_TEST_HELD_DRAWER'] = 'demo'
+
+    def tearDown(self):
+        del os.environ['APKG_TEST_HELD_DRAWER']
+        lib.apkg_test_fault(0, 0)
+
+    def version(self, files, number):
+        drawers = {f['path'].split('/')[0] for f in files if '/' in f['path']}
+        files = sorted([*files, *(dict(path=x, type='directory') for x in drawers)], key=lambda f: f['path'])
+        obj = json.loads(descriptor(files=files))
+        obj['body']['version'] = number
+        return json.dumps(obj, sort_keys=True, separators=(',', ':')).encode()
+
+    def prepared(self, d):
+        root = Path(d) / 'root'
+        c = init(root)
+        install(c, self.version(self.OLD, '1.0'))
+        (root / 'demo/Mine').write_text('settings')
+        data = self.version(self.NEW, '2.0')
+        code, s = snapshot(c)
+        self.assertEqual(code, 0)
+        code, pkg = package(c, data, sign(data))
+        self.assertEqual(code, 0)
+        p = C.c_void_p()
+        self.assertEqual(lib.apkg_plan_upgrade(c, s, pkg, C.byref(p), None), 0)
+        lib.apkg_snapshot_free(s)
+        lib.apkg_package_free(pkg)
+        return root, c, p
+
+    def content(self, root):
+        return {str(x.relative_to(root)): x.read_text() for x in sorted((root / 'demo').rglob('*')) if x.is_file()}
+
+    def held(self, root):
+        """What a lock on the drawer names, whatever becomes of its name."""
+        fd = os.open(root / 'demo', os.O_RDONLY)
+        self.addCleanup(os.close, fd)
+        return fd
+
+    def test_upgrade_and_rollback_keep_the_drawer(self):
+        with tempfile.TemporaryDirectory() as d:
+            root, c, p = self.prepared(d)
+            before, fd = self.content(root), self.held(root)
+            self.assertEqual(run(c, p)[:2], (0, COMMITTED))
+            lib.apkg_plan_free(p)
+            after = self.content(root)
+            self.assertEqual((after['demo/Tool'], after['demo/Mine']), ('two', 'settings'))
+            self.assertNotIn('demo/Gone', after)
+            self.assertEqual(os.fstat(fd).st_ino, (root / 'demo').stat().st_ino)
+            self.assertIn('Zed', os.listdir(fd))
+            self.assertEqual(recover(c), (0, UNCHANGED))
+            history = next(x for x in archives(root) if (x / 'old-0').exists())
+            self.assertEqual((history / 'old-0/Tool').read_text(), 'one')
+            code, p = op(c, 'rollback', str(history))
+            self.assertEqual(code, 0)
+            self.assertEqual(run(c, p)[:2], (0, COMMITTED))
+            lib.apkg_plan_free(p)
+            self.assertEqual(self.content(root), before)
+            self.assertEqual(os.fstat(fd).st_ino, (root / 'demo').stat().st_ino)
+            code, p = op(c, 'remove')
+            self.assertEqual(code, 0)
+            self.assertEqual(run(c, p)[:2], (0, COMMITTED))
+            lib.apkg_plan_free(p)
+            self.assertFalse((root / 'demo/Tool').exists())
+            lib.apkg_close(c)
+
+    def killed(self, root, c, act, point, skip=0):
+        pid = os.fork()
+        if pid == 0:
+            lib.apkg_test_fault_after(point, 2, skip)
+            act()
+            os._exit(98)
+        return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+
+    def test_an_exchange_cut_off_anywhere_is_put_right(self):
+        cuts = [(p, n) for p in (110, 111, 112, 113) for n in range(8)] + [(p, 0) for p in (101, 102, 3, 4, 5, 6, 7)]
+        seen = set()
+        for point, skip in cuts:
+            with self.subTest(point=point, skip=skip), tempfile.TemporaryDirectory() as d:
+                root, c, p = self.prepared(d)
+                before, fd = self.content(root), self.held(root)
+                if self.killed(root, c, lambda: run(c, p), point, skip) == 98:
+                    continue
+                seen.add(point)
+                # What the running program writes meanwhile stays its own.
+                late = point in (111, 113)
+                if late:
+                    (root / 'demo/Later').write_text('log')
+                code, outcome = recover(c)
+                self.assertEqual(code, 0)
+                now = self.content(root)
+                if point in (4, 5, 6, 7):
+                    self.assertEqual((outcome, now['demo/Tool'], now['demo/Mine']), (COMMITTED, 'two', 'settings'))
+                else:
+                    now.pop('demo/Later', None)
+                    self.assertEqual((outcome, now), (RESTORED, before))
+                self.assertEqual(os.fstat(fd).st_ino, (root / 'demo').stat().st_ino)
+                self.assertEqual(recover(c), (0, UNCHANGED))
+                lib.apkg_plan_free(p)
+                lib.apkg_close(c)
+        self.assertLessEqual({110, 111, 112, 113, 102, 3, 4, 5}, seen)
+
+    def test_a_recovery_cut_off_is_repeated(self):
+        reached = set()
+        for point, skip in [(111, 2), (112, 0), (113, 0), (113, 2), (102, 0)]:
+            for again in (114, 115, 106, 7):
+                for n in range(7):
+                    with self.subTest(point=point, skip=skip, again=again, n=n), tempfile.TemporaryDirectory() as d:
+                        root, c, p = self.prepared(d)
+                        before, fd = self.content(root), self.held(root)
+                        self.assertEqual(self.killed(root, c, lambda: run(c, p), point, skip), 99)
+                        if self.killed(root, c, lambda: recover(c), again, n) == 98:
+                            break
+                        reached.add(again)
+                        self.assertEqual(recover(c), (0, RESTORED))
+                        self.assertEqual(self.content(root), before)
+                        self.assertEqual(os.fstat(fd).st_ino, (root / 'demo').stat().st_ino)
+                        lib.apkg_plan_free(p)
+                        lib.apkg_close(c)
+        self.assertEqual(reached, {114, 115, 106, 7})
+
+    def test_a_failed_move_puts_everything_back(self):
+        for point in (110, 111, 112, 113, 102):
+            with self.subTest(point=point), tempfile.TemporaryDirectory() as d:
+                root, c, p = self.prepared(d)
+                before = self.content(root)
+                lib.apkg_test_fault(point, 1)
+                self.assertEqual(run(c, p)[1], RESTORED)
+                lib.apkg_test_fault(0, 0)
+                self.assertEqual(self.content(root), before)
                 lib.apkg_plan_free(p)
                 lib.apkg_close(c)
 

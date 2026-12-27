@@ -28,8 +28,7 @@ static int confirm(void *user, const apkg_plan *plan, const char *text) {
     puts(text);
     if (expected && !strcmp(expected, digest))
         return 1;
-    fprintf(stderr, "Confirmation required. Nothing was changed. To make these changes, repeat "
-                    "the command with --confirm %s\n",
+    fprintf(stderr, "Confirmation required. Repeat the command with --confirm %s\n",
             digest);
     return 0;
 }
@@ -38,7 +37,7 @@ static int setup_preview(void *user, const apkg_plan *plan, const char *text) {
     (void)user;
     (void)plan;
     puts(text);
-    fprintf(stderr, "Nothing was changed. To make these changes, repeat the command with --yes.\n");
+    fprintf(stderr, "Confirmation required. Repeat the command with --yes.\n");
     return 0;
 }
 static int json_preview(void *user, const apkg_plan *plan,
@@ -427,9 +426,7 @@ static int apkg_main(int argc, char **argv) {
         char devices[96];
         int same = pkg_fs_volumes_named(argv[i], devices, sizeof devices);
         if (same > 1) {
-            fprintf(stderr, "apkg: %d mounted volumes have the name in %s\n"
-                    "Name the disk by its device instead: %s\n"
-                    "Nothing was changed.\n", same, argv[i], devices);
+            fprintf(stderr, "apkg: %d mounted volumes have the name in %s\nUse the device name instead: %s\n", same, argv[i], devices);
             return APKG_CONFLICT;
         }
     }
@@ -626,6 +623,13 @@ static int apkg_main(int argc, char **argv) {
         printf("apkg %s\n", APKG_RELEASE);
         return APKG_OK;
     }
+    /* As in 0.8, --root may come before it. */
+    if (argc == 4 && !strcmp(argv[1], "--root") && !strcmp(argv[3], "self-update")) {
+        char *where = argv[2];
+        argv[1] = argv[3];
+        argv[2] = "--root";
+        argv[3] = where;
+    }
 #ifdef APKG_RELEASE_UPDATE
     /* self-update [--check | --recover | --drawer DIR | --apkg-only] [--root ROOT]
      * is apkg and its PkgManager to the latest release; with a ROOT and a
@@ -655,8 +659,8 @@ static int apkg_main(int argc, char **argv) {
                 color = PR_COLOR_NEVER;
             else if (!strcmp(argv[i], "--color=auto"))
                 color = PR_COLOR_AUTO;
-            else if (!strcmp(argv[i], "--verbose"))
-                ; /* the addresses and places are always said */
+            else if (!strcmp(argv[i], "--verbose") || !strcmp(argv[i], "--yes"))
+                ; /* the addresses and places are always said, and nothing here asks what --yes agrees to */
             else if (!strcmp(argv[i], "--apkg-only"))
                 o.drawer = "";
             else if (!strcmp(argv[i], "--drawer") && i + 1 < argc)
@@ -669,12 +673,12 @@ static int apkg_main(int argc, char **argv) {
                 su_test_from(argv[++i]); /* tests */
             else {
                 fputs("Usage: apkg self-update [--check | --recover | --repair] [--drawer DRAWER | --apkg-only] [--root ROOT]\n", stderr);
-                return APKG_INVALID;
+                return 5;
             }
         }
         if (o.record && (!o.drawer || o.check || o.recover || o.repair)) {
             fputs("apkg self-update --record needs --drawer DRAWER or --apkg-only\n", stderr);
-            return APKG_INVALID;
+            return 5;
         }
         pr_init(0, plain, color);
         return apkg_self_update(APKG_RELEASE, root, &o);
@@ -1717,8 +1721,8 @@ static int apkg_main(int argc, char **argv) {
     if (!initialize_yes) {
         if (!isatty(STDIN_FILENO)) {
             fprintf(stderr,
-                    "Nothing was set up. Run init in a terminal to review the plan "
-                    "and type its digest, or give --yes to accept this target and trust policy.\n");
+                    "Run init in a terminal to review the plan and type its digest, or use --yes to accept this target "
+                    "and trust policy.\n");
             code = APKG_CANCELLED;
             goto done;
         }

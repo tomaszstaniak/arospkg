@@ -220,7 +220,7 @@ static void explain(void)
                      what, sizeof what, todo, sizeof todo) == PM_RESTART_CLOSE);
     CHECK(pm_explain(APKG_BUSY, "in use, so the update could not finish", "x", "SYS:Packages",
                      what, sizeof what, todo, sizeof todo) == PM_RESTART_RECOVER);
-    CHECK(strstr(todo, "run: apkg doctor --retry") != NULL && !strstr(todo, "--root") && !strstr(todo, "recover"));
+    CHECK(strstr(todo, "apkg doctor --retry") != NULL && !strstr(todo, "--root") && !strstr(todo, "recover"));
     CHECK(pm_explain(APKG_RECOVERY_REQUIRED, "an earlier operation is unfinished", "", "Work:My Apps",
                      what, sizeof what, todo, sizeof todo) == PM_RESTART_RECOVER);
     CHECK(strstr(todo, "apkg doctor --retry --root \"Work:My Apps\"") != NULL);

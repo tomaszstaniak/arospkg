@@ -621,7 +621,7 @@ static refresh_result refresh_one(apkg_ctx *c, const ak_source *r,
             *status = APKG_OK;
             goto done;
         }
-        snprintf(detail, 160, "the index cannot be saved");
+        snprintf(detail, 160, "the catalogue cannot be saved");
         goto failed;
     }
     if (!code)
@@ -637,7 +637,7 @@ static refresh_result refresh_one(apkg_ctx *c, const ak_source *r,
             snprintf(detail, 160,
                      "the source serves other content at the kept sequence");
         } else if ((code = ak_source_keep(c->root, r, live)) != APKG_OK)
-            snprintf(detail, 160, "the index cannot be saved");
+            snprintf(detail, 160, "the catalogue cannot be saved");
         if (!code) {
             result = have && v->sequence == info.sequence ? R_UNCHANGED
                                                           : R_UPDATED;

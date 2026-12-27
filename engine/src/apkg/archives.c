@@ -431,7 +431,7 @@ apkg_status ak_archives_refresh(const char *root, int *changed, char detail[160]
     *changed = 0;
     *detail = 0;
     if (file_of(root, "archives.idx", 1, path) || file_of(root, "archives.at", 1, at)) {
-        snprintf(detail, 160, "the index cannot be saved");
+        snprintf(detail, 160, "the catalogue cannot be saved");
         return APKG_IO;
     }
     snprintf(url, sizeof url, "%s/%s", base(), ARCHIVES_INDEX);
@@ -585,7 +585,7 @@ apkg_status apkg_client_archives_search(const char *root, const char *text, int 
     apkg_client_text_free(status);
     code = ak_archives_read(root, target, &l);
     if (code)
-        return ak_fail(e, code, "the saved index of AROS Archives cannot be read", root);
+        return ak_fail(e, code, "the saved catalogue of AROS Archives cannot be read", root);
     b.max = ARCHIVES_INDEX_MAX * 2;
     ak_buf_add(&b, "{\"archives\":[");
     for (size_t i = 0; i < l.n; i++) {
@@ -602,7 +602,7 @@ apkg_status apkg_client_archives_search(const char *root, const char *text, int 
     ak_archives_free(&l);
     if (b.bad) {
         free(b.data);
-        return ak_fail(e, (apkg_status)b.bad, "the index of AROS Archives is too large", root);
+        return ak_fail(e, (apkg_status)b.bad, "the catalogue of AROS Archives is too large", root);
     }
     *out = b.data;
     return APKG_OK;
@@ -634,7 +634,7 @@ apkg_status ak_archive_fetch_observed(const ak_archive *a, const char *path, con
             *e = NULL;
         }
         return ak_fail(e, APKG_INTEGRITY,
-                       "the archive's size does not match the index; refresh the sources and try again", url);
+                       "the archive's size does not match the catalogue; refresh the sources and try again", url);
     }
     return code;
 }
@@ -654,7 +654,7 @@ apkg_status ak_archive_download(const ak_archive *a, const char *directory, char
     if (beside(directory, a->file, path))
         return ak_fail(e, APKG_LIMIT, "the path is too long", directory);
     if (ak_exists(path) != 0)
-        return ak_fail(e, APKG_CONFLICT, "a file of this name already exists; nothing was downloaded", path);
+        return ak_fail(e, APKG_CONFLICT, "a file of this name already exists", path);
     return ak_archive_fetch_observed(a, path, observer, digest, e);
 }
 apkg_status ak_archive_extract(const ak_archive *a, const char *directory, char path[AK_PATH], const apkg_observer *observer,
@@ -671,7 +671,7 @@ apkg_status ak_archive_extract(const ak_archive *a, const char *directory, char 
     if (beside(directory, a->id, path) || beside(directory, leaf, packed))
         return ak_fail(e, APKG_LIMIT, "the path is too long", directory);
     if (ak_exists(path) != 0 || ak_exists(packed) != 0)
-        return ak_fail(e, APKG_CONFLICT, "a file or drawer of this name already exists; nothing was extracted",
+        return ak_fail(e, APKG_CONFLICT, "a file or drawer of this name already exists",
                        ak_exists(path) ? path : packed);
     apkg_status code = ak_archive_fetch_observed(a, packed, observer, digest, e);
     if (code)

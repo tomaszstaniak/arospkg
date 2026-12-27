@@ -7,8 +7,11 @@ import hashlib
 import json
 import os
 import re
+import subprocess
+import tempfile
 import unittest
 from unittest.mock import patch
+import test_client as clients
 import test_takeover
 from support import *
 from test_channel import CHANNEL
@@ -87,6 +90,29 @@ class Classic(test_takeover.Takeover):
         self.run_('install', code=5)
         self.run_('list', '--nonsense', code=5)
         self.assertEqual(sorted(x.split()[0] for x in self.run_('list').splitlines()), ['same'])
+
+    def test_what_0_8_accepted(self):
+        self.ok(cli('source-add', self.root, 'main', self.s.main, CHANNEL, '--yes'))
+        self.run_('update')
+        # A name in another case is the installed one.
+        self.assertIn('upgraded newer 2.0', self.run_('upgrade', 'Newer').lower())
+        self.assertIn('rolled back newer 1.0', self.run_('rollback', 'NEWER').lower())
+        self.assertIn('removed local', self.run_('remove', 'Local').lower())
+        self.assertNotIn('local', self.run_('list'))
+        # Any text may be looked for.
+        for text in ('a/b', 'a:b'):
+            r = cli('--root', self.root, 'search', text)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        r = cli('--maturity', 'stable', '--root', self.root, 'search', 'newer')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('newer', r.stdout)
+
+    def test_a_long_list_of_kept_files_ends_with_a_number(self):
+        for i in range(13):
+            (self.root / f'newer/mine{i}').write_text('x')
+        said = self.run_('remove', 'local', 'newer')
+        self.assertNotIn('listed in', said)
+        self.assertIn('more', said)
 
     def test_remove_does_not_read_the_catalogue(self):
         # A removal needs the installed records only. Reading and checking the
@@ -188,8 +214,14 @@ class Classic(test_takeover.Takeover):
             self.assertIn('main: updated', self.run_('update'))
             self.assertIn('fresh', self.run_('search', 'fresh'))
         # No server: the kept catalogue stays in use and says why.
-        self.assertIn('main: ', self.run_('update'))
+        said = self.run_('update', code=10)
+        self.assertIn('no software source could be reached', said)
+        self.assertNotIn('Updated the package catalogue', said)
         self.assertIn('fresh', self.run_('search', 'fresh'))
+        # As JSON: one object, the error.
+        r = cli('--root', self.root, 'update', '--json')
+        self.assertEqual(r.returncode, 10)
+        self.assertIn('no software source could be reached', json.dumps(json.loads(r.stdout)), r.stderr)
 
     def kept(self, kind):
         return [p for p in self.d.rglob('*') if self.s.main not in p.parents and p.parent.name == kind]
@@ -328,6 +360,15 @@ class BeforeImport(test_takeover.Takeover):
                 self.assertEqual(everything(self.root), before)
         self.assertEqual(sorted(self.run_('list').split()), ['arospkg', 'local', 'newer', 'same'])
 
+    def test_what_only_apkg_1_has_says_who_manages_the_drawer(self):
+        before = everything(self.root)
+        for args in (['sources'], ['sources', '--json'], ['sources', 'disable', 'AROS Archives'], ['cache'], ['cache', '--clear']):
+            with self.subTest(args=args):
+                said = self.run_(*args, code=10)
+                self.assertIn('managed by arospkg 0.8', said)
+                self.assertIn('import', said)
+                self.assertEqual(everything(self.root), before)
+
     def test_not_now_is_kept_and_can_be_taken_back(self):
         self.assertIn('apkg', self.run_('import', '--later'))
         before = everything(self.root)
@@ -343,8 +384,68 @@ class BeforeImport(test_takeover.Takeover):
         self.run_('import', '--target', TARGET_V11)
         self.assertFalse((self.root / '.apkg-import-later').exists())
         self.assertEqual(sorted(self.run_('list').split()), ['local', 'newer', 'same'])
-        self.assertIn('nothing to import', self.run_('import'))
+        self.assertIn('Nothing to import', self.run_('import'))
         self.assertIn('Removed local', self.run_('remove', 'local'))
+
+    CHANGES = (['remove', 'local'], ['remove', 'local', '--yes'], ['rollback', 'newer'], ['rollback', 'newer', '--yes'],
+               ['install', 'local'], ['upgrade', 'newer', '--yes'], ['sources', 'enable', 'AROS Archives'],
+               ['sources', 'enable', 'AROS Archives', '--yes'])
+
+    def test_a_script_does_not_import_by_changing_something(self):
+        """Input or output that is no terminal is no consent, and neither is
+        --yes: in 0.8 it agreed to a plan that changes other packages."""
+        before = everything(self.root)
+        for args in self.CHANGES:
+            with self.subTest(args=args):
+                r = cli('--root', self.root, *args)
+                self.assertIn(r.returncode, (5, 10), r.stdout + r.stderr)
+                self.assertEqual(everything(self.root), before)
+        r = cli('--root', self.root, 'remove', 'local', '--yes')
+        self.assertEqual((r.returncode, r.stdout), (5, ''))
+        self.assertRegex(r.stderr, r'apkg.* import')
+        r = cli('--root', self.root, 'remove', 'local', '--json')
+        self.assertEqual(r.returncode, 5, r.stdout + r.stderr)
+        self.assertIn('import', json.loads(r.stdout)['error'])
+        for args in (['import', '--dry-run'], ['sources', 'enable', 'AROS Archives', '--dry-run']):
+            self.assertIn('--dry-run', self.run_(*args, code=5))
+            self.assertEqual(everything(self.root), before)
+        # What a script says once, and may say on every run.
+        self.run_('import', '--target', TARGET_V11)
+        self.assertIn('Nothing to import', self.run_('import'))
+        self.assertIn('Removed local', self.run_('remove', 'local'))
+
+    def asked(self, answer, *args, out=None):
+        """The command in a terminal; its output may go elsewhere."""
+        import pty
+        ours, theirs = pty.openpty()
+        p = subprocess.Popen([str(clients.CLI), '--root', str(self.root), *args], stdin=theirs,
+                             stdout=out or theirs, stderr=out or theirs)
+        os.close(theirs)
+        os.write(ours, answer)
+        said = b''
+        while True:
+            try: part = os.read(ours, 4096)
+            except OSError: break
+            if not part: break
+            said += part
+        os.close(ours)
+        return p.wait(), said.decode()
+
+    def test_a_terminal_is_asked_also_with_yes_and_no_is_kept(self):
+        before = everything(self.root)
+        with tempfile.TemporaryFile() as out:       # apkg remove local >file
+            code, said = self.asked(b'y\n', 'remove', 'local', out=out)
+            self.assertEqual(code, 5, said)
+            self.assertNotIn('[y/N]', said)
+            self.assertEqual(everything(self.root), before)
+        code, said = self.asked(b'n\n', 'remove', 'local', '--yes')
+        self.assertEqual(code, 5, said)
+        self.assertIn('Import now? [y/N]', said)
+        self.assertIn('Not imported.', said)
+        code, said = self.asked(b'y\n', 'remove', 'local')
+        self.assertEqual(code, 5, said)
+        self.assertNotIn('[y/N]', said)
+        self.assertTrue((self.root / 'db/installed/local.json').exists())
 
     def test_nothing_to_change_imports_nothing(self):
         before = everything(self.root)

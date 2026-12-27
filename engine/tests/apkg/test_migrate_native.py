@@ -86,7 +86,6 @@ class NativeMigration(unittest.TestCase):
         plain = run('check', self.source)
         self.assertEqual(plain.returncode, 0)
         self.assertIn('mini 1.1 revision 3', plain.stdout)
-        self.assertIn('Nothing was changed.', plain.stdout)
 
     def test_missing_recorded_file_and_delivered_icon_are_reported(self):
         (self.source / 'mini/Mini').unlink()
