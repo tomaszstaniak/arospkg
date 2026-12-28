@@ -208,7 +208,9 @@ void pm_system_text(const pm_system_facts *f, char *out, size_t n)
     say(out, n, "\33bSystem:\33n AROS %s, ABI%s\n", f->cpu, f->abi);
     if (f->build[0]) say(out, n, "\33bAROS build:\33n %s\n", f->build);
     else if (f->exec) {
-        const char *v = !strncmp(f->exec, "$VER: ", 6) ? f->exec + 6 : f->exec;
+        /* Version scans the executable for the first version tag. */
+        const char *v = f->exec;
+        if (*v == '$' && !strncmp(v + 1, "VER: ", 5)) v += 6;
         int len = (int)strcspn(v, "\r\n");
         if (len) say(out, n, "\33bRunning kernel:\33n %.*s\n", len, v);
     }
