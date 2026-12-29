@@ -831,7 +831,7 @@ static int legacy_root(void) { return !strcmp(apps_state, "legacy"); }
 static const char *where_is(const pm_app *a) { return pm_places_path(&places, a ? a->place : 0, root); }
 
 /* What a drawer has installed, as pm_apps_build reads it. */
-static char *installed_lines(const char *root, apkg_status *code)
+static char *installed_lines(const char *root, apkg_status *code, int *may_have_archives)
 {
     pm_common_installed *in = NULL;
     size_t total = 1, i, k = 0;
@@ -847,6 +847,8 @@ static char *installed_lines(const char *root, apkg_status *code)
     out[0] = 0;
     for (i = 0; i < in->count; i++) {
         const pm_common_installed_row *r = &in->rows[i];
+        if (may_have_archives && pm_view_may_be_archive(r->view.authority.value.data))
+            *may_have_archives = 1;
         k += (size_t)snprintf(out + k, total - k, "%.*s\t%s\t%s\t%s\n", (int)r->view.name.value.size,
                               r->view.name.value.data, r->version_label ? r->version_label : "",
                               r->summary ? r->summary : "", r->category ? r->category : "");
@@ -929,7 +931,7 @@ static char *facts_now(void)
     int i;
     apkg_error_free(e);
     root_state_read(root, state, sizeof state, diag, sizeof diag);
-    if (code == APKG_OK && list && (inst = installed_lines(root, &ic)) != NULL) {
+    if (code == APKG_OK && list && (inst = installed_lines(root, &ic, NULL)) != NULL) {
         size_t n = strlen(list) + strlen(inst) + strlen(state) + 3;
         if ((out = (char *)malloc(n))) snprintf(out, n, "%s\n%s\n%s", state, list, inst);
         free(inst);
@@ -951,7 +953,7 @@ static char *facts_now(void)
         for (i = 0; out && i < now.n; i++) {
             char *more;
             size_t n;
-            inst = now.v[i].here ? installed_lines(now.v[i].path, &ic) : NULL;
+            inst = now.v[i].here ? installed_lines(now.v[i].path, &ic, NULL) : NULL;
             n = strlen(out) + strlen(now.v[i].path) + (inst ? strlen(inst) : 0) + 16;
             if ((more = (char *)malloc(n)))
                 snprintf(more, n, "%s\n%s %s\n%s", out, now.v[i].path, now.v[i].here ? "here" : "away", inst ? inst : "");
@@ -999,7 +1001,7 @@ static void places_read(void)
             logline("place %s: not there now (%s)", places.v[i].path, places.v[i].names);
             continue;
         }
-        inst = installed_lines(places.v[i].path, &ic);
+        inst = installed_lines(places.v[i].path, &ic, NULL);
         if (!inst || !inst[0]) {
             if (!inst && !place_trouble[0]) {
                 if (ic == APKG_RECOVERY_REQUIRED)
@@ -1023,6 +1025,7 @@ static void catalogue_read(void)
     char *json = NULL, *inst;
     apkg_error *e = NULL;
     apkg_status sc, ic;
+    int may_have_archives = 0;
     int enabled = 0, kept = 0, i, newest_at = -1;
     long long newest = -1;
     pm_apps_free(&apps);
@@ -1046,17 +1049,17 @@ static void catalogue_read(void)
         free(old);
     } else {
         sc = enabled ? apkg_client_source_search(root, "", 1, &json, &e) : APKG_NOT_FOUND;
-        inst = installed_lines(root, &ic);
+        inst = installed_lines(root, &ic, &may_have_archives);
         if (pm_apps_build(sc == APKG_OK ? json : NULL, inst, &apps) != 0) {
             logline("catalogue: the search answer could not be read");
             pm_apps_build(NULL, inst, &apps);
         }
-        start_apply(0);
     }
     places_read();
     present_apply();
     archives_hidden = 0;
-    if (!strcmp(apps_state, "ready")) {
+    if (!strcmp(apps_state, "ready") &&
+        (arch_src.enabled || may_have_archives || places.n || !inst)) {
         /* The archives last: each has a row of its own, under the same
            search, categories and views. */
         char *rows = (view_fresh(), pm_view_archive_rows(root, all_systems)), *at;
@@ -1064,8 +1067,8 @@ static void catalogue_read(void)
         if (rows && (at = strstr(rows, "\"hidden\":\"")) != NULL) archives_hidden = atoi(at + 10);
         logline("AROS Archives: %s, %d for other systems not listed", arch_src.enabled ? "on" : "off", archives_hidden);
         free(rows);
-        start_apply(0);
     }
+    if (!legacy_root()) start_apply(0);
     pm_apps_sort(&apps);
     last_read();
     sources_enabled = enabled;

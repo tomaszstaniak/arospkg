@@ -37,6 +37,7 @@ char *pm_view_legacy_installed(const char *root);
 int pm_view_legacy_verify(const char *root, const char *id, char **report, char *why, size_t n);
 int pm_view_legacy_folder(const char *root, const char *id, char *folder, size_t size, char *why, size_t n);
 int pm_view_legacy_refresh(const char *root, char *why, size_t n);
+int pm_view_may_be_archive(const char *authority);
 /* The rows of AROS Archives (view_archive_rows in src/apkg/view.h), malloc'd,
    or NULL. all: those for other systems too. */
 char *pm_view_archive_rows(const char *root, int all);

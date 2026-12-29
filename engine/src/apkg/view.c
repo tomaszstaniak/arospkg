@@ -1698,6 +1698,9 @@ static void archive_row(ak_buf *b, pkg_ctx *top, const char *id, const ak_archiv
     }
     ak_buf_add(b, "}");
 }
+int view_may_be_archive(const char *authority) {
+    return !authority || !*authority || ak_authority_reserved(authority);
+}
 char *view_archive_rows(pkg_ctx *c, int all) {
     ak_archives *l = archives(c);
     ak_buf b = {0};

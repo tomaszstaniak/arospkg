@@ -24,6 +24,10 @@ static apkg_event_action stop(void *user, const apkg_event *event)
 static int parts(void)
 {
     char line[200];
+    assert(pm_view_may_be_archive(NULL));
+    assert(pm_view_may_be_archive(""));
+    assert(pm_view_may_be_archive("00000000000000000000000000000000"));
+    assert(!pm_view_may_be_archive("00000000000000000000000000000001"));
     assert(pm_view_has_field("category", 8) && !pm_view_has_field("cat", 3) && !pm_view_has_field("source", 6));
     assert(!strcmp(pm_view_error_code(APKG_BUSY, "", 0), "LOCKED"));
     assert(!strcmp(pm_view_error_code(APKG_REQUIREMENT, "", 0), "REQUIRES"));

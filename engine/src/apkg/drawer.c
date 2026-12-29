@@ -162,7 +162,10 @@ static char *view(const ak_json *j, const char *drawer) {
         return NULL;
     }
     const ak_token *a = &j->tokens[list];
-    ak_buf_add(&b, "%.*s[", (int)a->start, j->text);
+    /* AROS printf may scan to the end even for a short precision.
+       Copy each JSON span once, including on large manifests. */
+    ak_buf_put(&b, j->text, a->start);
+    ak_buf_put(&b, "[", 1);
     for (size_t i = (size_t)list + 1; i < a->next && !b.bad;
          i = j->tokens[i].next) {
         int t = ak_member(j, (int)i, "path");
@@ -180,12 +183,14 @@ static char *view(const ak_json *j, const char *drawer) {
             continue;
         }
         const ak_token *row = &j->tokens[i], *p = &j->tokens[t];
-        ak_buf_add(&b, "%s%.*s", rows++ ? "," : "",
-                   (int)(p->start - row->start), j->text + row->start);
+        if (rows++)
+            ak_buf_put(&b, ",", 1);
+        ak_buf_put(&b, j->text + row->start, p->start - row->start);
         ak_buf_path(&b, path + n + 1);
-        ak_buf_add(&b, "%.*s", (int)(row->end - p->end), j->text + p->end);
+        ak_buf_put(&b, j->text + p->end, row->end - p->end);
     }
-    ak_buf_add(&b, "]%.*s", (int)(j->size - a->end), j->text + a->end);
+    ak_buf_put(&b, "]", 1);
+    ak_buf_put(&b, j->text + a->end, j->size - a->end);
     if (b.bad) {
         free(b.data);
         errno = b.bad == APKG_NOMEM ? ENOMEM : EINVAL;

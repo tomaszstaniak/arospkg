@@ -364,6 +364,11 @@ int pm_view_legacy_refresh(const char *root, char *why, size_t n)
     return code;
 }
 
+int pm_view_may_be_archive(const char *authority)
+{
+    return view_may_be_archive(authority);
+}
+
 char *pm_view_archive_rows(const char *root, int all)
 {
     char why[200], *rows;
