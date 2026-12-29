@@ -16,6 +16,7 @@ the archives, the test CA, catalogues for managed installs, a "user's"
 PkgManager icon, and the guest scripts with every expected hash written in.
 RUNID prefixes every result file name, so no run overwrites another's.
 """
+from pathlib import Path
 import hashlib, json, os, shutil, struct, sys, zipfile, zlib
 
 run, rel060, b1, r2, r3, certdir, reldir, stage = sys.argv[1:9]
@@ -73,7 +74,13 @@ release_dir("bad", zr2, "%s  %s\n" % ("0" * 64, name2))
 release_dir("i386only", zr2, "%s  %s\n" % (sha(open(zr2, "rb").read()),
                                            name2.replace(T, "i386-aros-v0")))
 os.makedirs(os.path.join(reldir, "slowidx"))
-shutil.copy(os.path.expanduser("~/Work/AROS-dev/arospkg-index/index-v3.json"),
+index = os.environ.get("AROSPKG_INDEX")
+if not index:
+    index = next((base / "arospkg-index" for base in Path(__file__).resolve().parents
+                  if (base / "arospkg-index/index-v3.json").is_file()), None)
+if not index:
+    sys.exit("Set AROSPKG_INDEX to an arospkg-index checkout")
+shutil.copy(Path(index) / "index-v3.json",
             os.path.join(reldir, "slowidx", "index-v3.json"))
 
 

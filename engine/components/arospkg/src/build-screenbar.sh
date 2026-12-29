@@ -10,7 +10,14 @@
 #   TARGET=raspi sh src/build-screenbar.sh   native Raspberry Pi, aarch64 ABIv1
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
-SCREENBAR_DIR=${SCREENBAR_DIR:-$HERE/../../aros-screenbar/aros-screenbar-public}
+if [ -z "$SCREENBAR_DIR" ]; then
+    base=$HERE
+    while [ "$base" != / ]; do
+        base=$(dirname "$base")
+        SCREENBAR_DIR=$base/aros-screenbar/aros-screenbar-public
+        [ -f "$SCREENBAR_DIR/include/screenbar.h" ] && [ -f "$SCREENBAR_DIR/src/provider.c" ] && break
+    done
+fi
 [ -f "$SCREENBAR_DIR/include/screenbar.h" ] && [ -f "$SCREENBAR_DIR/src/provider.c" ] || {
     echo "No ScreenBar SDK at $SCREENBAR_DIR: set SCREENBAR_DIR to a ScreenBar checkout" >&2; exit 1; }
 L=$HERE/libpkg

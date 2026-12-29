@@ -12,6 +12,11 @@
 set -e
 HERE=$(cd "$(dirname "$0")/../.." && pwd)
 OUT=$1; [ -n "$OUT" ] || { echo "usage: $0 STAGEDIR"; exit 2; }
+INDEX=${AROSPKG_INDEX:-$HERE/../arospkg-index}
+if [ -z "${AROSPKG_INDEX:-}" ] && [ ! -d "$INDEX/manifests" ]; then
+    INDEX=$HERE/../../../../arospkg-index
+fi
+[ -d "$INDEX/manifests" ] || { echo "Set AROSPKG_INDEX to an arospkg-index checkout" >&2; exit 1; }
 PACK="python3 $HERE/tools/apkg-pack"
 W=$(mktemp -d)
 rm -rf "$OUT"; mkdir -p "$OUT"
@@ -30,7 +35,7 @@ $PACK init "$W/src/UxPack" --non-interactive --id uxpack --version 1.2 \
 $PACK check "$W/src/UxPack" | tee "$OUT/host-check.txt"
 $PACK build "$W/src/UxPack" --output "$W/uxpack.x86_64-aros-v11.zip" | tee "$OUT/host-build.txt"
 
-git clone -q "$HERE/../arospkg-index" "$W/index"
+git clone -q "$INDEX" "$W/index"
 $PACK submit "$URL" --index "$W/index" --use-local-copy "$W/uxpack.x86_64-aros-v11.zip" | tee "$OUT/host-submit.txt"
 (cd "$W/index" && git add -A && git -c user.name=t -c user.email=t@t commit -qm submit)
 python3 "$HERE/tools/ci_check_index.py" "$W/index" --base HEAD~1 --use-local-copies "$W" \
