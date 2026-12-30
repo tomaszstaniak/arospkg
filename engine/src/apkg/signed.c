@@ -15,6 +15,32 @@ static char *field(const ak_json *j, int body, const char *name, size_t max) {
     }
     return p;
 }
+/* One operation meets the same signed object several times. The object is
+ * hashed each time; the signature over that hash, by the same key, has one
+ * answer, and the good ones are remembered here in full. A task that finds
+ * the table in use calculates. */
+#define SIGNED_KNOWN 128
+static int signature_holds(const unsigned char sig[64], const unsigned char message[83],
+                           const unsigned char key[32]) {
+    static unsigned char known[SIGNED_KNOWN][64 + 83];
+    static char busy;
+    unsigned char *at = known[message[19] % SIGNED_KNOWN];
+    int held = 0;
+    if (!__atomic_test_and_set(&busy, __ATOMIC_ACQUIRE)) {
+        held = !memcmp(at, sig, 64) && !memcmp(at + 64, message, 83);
+        __atomic_clear(&busy, __ATOMIC_RELEASE);
+    }
+    if (held)
+        return 1;
+    if (pkg_ed25519_verify(sig, message, 83, key))
+        return 0;
+    if (!__atomic_test_and_set(&busy, __ATOMIC_ACQUIRE)) {
+        memcpy(at, sig, 64);
+        memcpy(at + 64, message, 83);
+        __atomic_clear(&busy, __ATOMIC_RELEASE);
+    }
+    return 1;
+}
 /* Pure domain-separated verification; role/target authorization belongs to
  * the caller. No trust is created by a valid cryptographic envelope. */
 apkg_status ak_signature_check(apkg_bytes object, apkg_bytes signature,
@@ -64,9 +90,7 @@ apkg_status ak_signature_check(apkg_bytes object, apkg_bytes signature,
         message[11 + i] = (unsigned char)(length >> (56 - 8 * i));
     memcpy(message + 19, digest->bytes, 32);
     memcpy(message + 51, key, 32);
-    code = pkg_ed25519_verify(bytes, message, sizeof message, key)
-               ? APKG_SIGNATURE
-               : APKG_OK;
+    code = signature_holds(bytes, message, key) ? APKG_OK : APKG_SIGNATURE;
 done:
     ak_json_free(&sig);
     return code;

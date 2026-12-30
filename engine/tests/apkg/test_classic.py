@@ -272,7 +272,9 @@ class Classic(test_takeover.Takeover):
             self.assertIn('Removed 1 downloaded archive, ', self.run_('cache', '--limit', '1'))
             self.assertEqual(self.kept('archives'), [one])
             self.assertEqual(setting.read_text(), '1\n')
-            # The next change keeps to it by itself.
+            # The next change keeps to it by itself. Files are dated in whole
+            # seconds, and both installations may fall into one.
+            os.utime(one, (1_600_000_000, 1_600_000_000))
             self.run_('install', 'six')
             self.assertEqual(len(self.kept('archives')), 1)
             self.assertFalse(one.exists())

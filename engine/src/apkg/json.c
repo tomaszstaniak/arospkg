@@ -102,6 +102,18 @@ static int string_end(const char *s, size_t n, size_t *at) {
 static int decode(const char *s, size_t a, size_t b, char *out, size_t cap,
                   size_t *length) {
     size_t p = a + 1, n = 0;
+    if (b - a >= 2 && !memchr(s + p, '\\', b - a - 2)) {
+        n = b - a - 2;
+        if (out) {
+            if (n >= cap)
+                return -1;
+            memcpy(out, s + p, n);
+            out[n] = 0;
+        }
+        if (length)
+            *length = n;
+        return 0;
+    }
     while (p + 1 < b) {
         unsigned char c = (unsigned char)s[p++];
         if (c == '\\') {
@@ -342,8 +354,11 @@ int ak_equal(const ak_json *j, int i, const char *s) {
     if (i < 0 || (size_t)i >= j->count || j->tokens[i].type != '"')
         return 0;
     raw = j->tokens[i].end - j->tokens[i].start - 2; /* without quotes */
+    /* An escape only makes the text shorter than its token. */
+    if (raw < n || (raw == n && memcmp(j->text + j->tokens[i].start + 1, s, n)))
+        return 0;
     if (!memchr(j->text + j->tokens[i].start + 1, '\\', raw))
-        return raw == n && !memcmp(j->text + j->tokens[i].start + 1, s, n);
+        return raw == n;
     if (raw >= sizeof small && !(b = malloc(raw + 1))) {
         errno = ENOMEM;
         return 0;
