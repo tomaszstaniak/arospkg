@@ -8,7 +8,7 @@ The ABIv1 builds, for the PC and for the Raspberry Pi, need a nightly from 2026-
 
 ## Fixed
 
-- PkgManager shows the saved list much sooner after it is started. With ten installed programs on an emulated x86_64 PC this took about 10 seconds in 1.1.0 and takes about 1 second now.
+- PkgManager shows the saved list much sooner after it is started. With ten installed programs on an emulated x86_64 PC this took 8 to 10 seconds in 1.1.0 and takes about 1 second now.
 - `apkg list`, `search`, `show`, `update`, `install` and `remove` take less time.
 - PkgManager and `apkg install apkg` no longer offer an apkg that is not newer than the one already in use, for example on a snapshot or a distribution that includes it. A newer version is offered as before.
 - On a system that includes apkg, the command `apkg` starts a newer apkg installed with `apkg install apkg`. In 1.1.0 only PkgManager did.
