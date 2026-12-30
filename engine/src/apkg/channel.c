@@ -151,8 +151,11 @@ apkg_status ak_channel_validate(const ak_json *j) {
             code = parsed == -2 ? APKG_NOMEM : APKG_INVALID;
             goto done;
         }
+        /* What is wrong with the descriptor is said before what is wrong
+         * with its signature. */
+        apkg_status signed_ = ak_signature_check(d, s, "descriptor", key, &hash);
         errno = 0;
-        if (!ak_descriptor(&package)) {
+        if (signed_ ? !ak_descriptor(&package) : !ak_descriptor_of(&package, &hash)) {
             code = errno == ENOMEM    ? APKG_NOMEM
                    : errno == ENOEXEC ? APKG_TARGET
                    : errno == EIO     ? APKG_INTEGRITY
@@ -160,7 +163,7 @@ apkg_status ak_channel_validate(const ak_json *j) {
             ak_json_free(&package);
             goto done;
         }
-        code = ak_signature_check(d, s, "descriptor", key, &hash);
+        code = signed_;
         if (code) {
             ak_json_free(&package);
             goto done;

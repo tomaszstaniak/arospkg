@@ -150,7 +150,7 @@ apkg_status ak_package_read_in(apkg_ctx *c, const apkg_snapshot *in,
         goto fail;
     ak_tohex(p->key, 32, key);
     errno = 0;
-    if (!ak_descriptor(&p->json)) {
+    if (!ak_descriptor_of(&p->json, &p->digest)) {
         r = errno == ENOMEM    ? APKG_NOMEM
             : errno == ENOEXEC ? APKG_TARGET
             : errno == EIO     ? APKG_INTEGRITY

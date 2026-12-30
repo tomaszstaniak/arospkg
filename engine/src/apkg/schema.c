@@ -449,3 +449,25 @@ int ak_descriptor(const ak_json *j) {
     }
     return path_set_valid(j, arr);
 }
+#define DESCRIPTORS_KNOWN 128
+int ak_descriptor_of(const ak_json *j, const apkg_digest *digest) {
+    static unsigned char known[DESCRIPTORS_KNOWN][33]; /* the last byte: in use */
+    static char busy;
+    unsigned char *at = known[digest->bytes[0] % DESCRIPTORS_KNOWN];
+    int held = 0;
+    /* Never waited for: a task that finds the table in use looks itself. */
+    if (!__atomic_test_and_set(&busy, __ATOMIC_ACQUIRE)) {
+        held = at[32] && !memcmp(at, digest->bytes, 32);
+        __atomic_clear(&busy, __ATOMIC_RELEASE);
+    }
+    if (held)
+        return 1;
+    if (!ak_descriptor(j))
+        return 0;
+    if (!__atomic_test_and_set(&busy, __ATOMIC_ACQUIRE)) {
+        memcpy(at, digest->bytes, 32);
+        at[32] = 1;
+        __atomic_clear(&busy, __ATOMIC_RELEASE);
+    }
+    return 1;
+}

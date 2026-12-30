@@ -868,6 +868,9 @@ apkg_status ak_plan_heads(apkg_ctx *, const apkg_snapshot *, const char *, const
                           apkg_plan **, apkg_error **);
 int ak_cancelled(const apkg_observer *);
 int ak_descriptor(const ak_json *);
+/* ak_descriptor for bytes with this SHA-256: those found good before are not
+ * gone through again. */
+int ak_descriptor_of(const ak_json *, const apkg_digest *);
 int ak_presentation_valid(const ak_json *, int);
 /* APKG_LEVEL_STABLE, _TESTING or _EXPERIMENTAL (presentation.c): of a build,
  * of the installed one, and as the operation was asked for. */
