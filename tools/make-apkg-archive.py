@@ -239,7 +239,9 @@ def main():
         'PkgManager.info': (HERE / 'release/icons/PkgManager.info').read_bytes(),
         'Icons/PackageManager.info': icon('drawer'),
         'Config/policy-apps.json': policy_bytes,
-        'Licenses/apkg': (lic / 'LICENSE').read_bytes(),
+        # Not Licenses/apkg: apkg 1.1.0 of a system takes the first file named
+        # apkg in the package for the program to start.
+        'Licenses/apkg.txt': (lic / 'LICENSE').read_bytes(),
         'Licenses/arospkg': (HERE / 'release/LICENSE').read_bytes(),
         'Licenses/mbedtls': (lic / 'third_party/mbedtls/LICENSE').read_bytes(),
         'Licenses/cacert': (lic / 'third_party/cacert/README.md').read_bytes()

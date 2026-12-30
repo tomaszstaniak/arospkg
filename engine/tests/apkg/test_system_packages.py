@@ -746,7 +746,9 @@ class SystemPackages(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d) / 'Packages'
             c = init(root)
-            files = [dict(path='apkg', type='directory'), payload('apkg/apkg', 'program')]
+            # Its licence, of the same name, comes first in the list and is not the program.
+            files = [dict(path='apkg', type='directory'), dict(path='apkg/Licenses', type='directory'),
+                     payload('apkg/Licenses/apkg', 'licence'), payload('apkg/apkg', 'program')]
             data = json.loads(descriptor(name='apkg', files=files))
             data['body']['version'] = '1.2'
             install_bundle(self, c, json.dumps(data, sort_keys=True, separators=(',', ':')).encode())

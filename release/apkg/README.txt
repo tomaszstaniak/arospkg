@@ -200,7 +200,7 @@ Known limitations
 Licences
 --------
 
-apkg and PkgManager are released under the MIT licence (Licenses/apkg,
+apkg and PkgManager are released under the MIT licence (Licenses/apkg.txt,
 Licenses/arospkg). They contain Mbed TLS (Apache-2.0, Licenses/mbedtls),
 the Mozilla CA certificate list (MPL-2.0, Licenses/cacert), zlib
 (Licenses/zlib) and zunekit's Linktext (Licenses/zunekit).

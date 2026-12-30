@@ -51,6 +51,7 @@ int apkg_client_newer_program(const char *root, const char *leaf, const char *ve
         goto done;
     for (size_t i = 0; i < s->nrows && !*want; i++) {
         ak_json files = {0};
+        size_t depth = 0;
         if (strcmp(s->rows[i].name.value.data, "apkg"))
             continue;
         if (ak_version_compare(s->rows[i].version.value.data, version) <= 0)
@@ -63,14 +64,20 @@ int apkg_client_newer_program(const char *root, const char *leaf, const char *ve
         for (size_t k = list < 0 ? 0 : (size_t)list + 1; list >= 0 && k < files.tokens[list].next; k = files.tokens[k].next) {
             /* An archive may hold one drawer with everything in it. */
             const char *name;
+            size_t level = 0;
             if (ak_path_string(&files, ak_member(&files, (int)k, "path"), rel, sizeof rel))
                 continue;
             name = strrchr(rel, '/');
             if (strcmp(name ? name + 1 : rel, leaf) || ak_equal(&files, ak_member(&files, (int)k, "type"), "directory"))
                 continue;
+            /* The program is above its licence, Licenses/apkg. */
+            for (const char *p = rel; *p; p++)
+                level += *p == '/';
+            if (*want && level >= depth)
+                continue;
+            depth = level;
             if (ak_string(&files, ak_member(&files, (int)k, "sha256"), want, sizeof want) || ak_path(path, drawer, rel))
                 *want = 0;
-            break;
         }
         ak_json_free(&files);
         break;
