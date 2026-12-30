@@ -919,6 +919,19 @@ static const char *search_among(const hit *group, size_t n, size_t *chosen, int 
     *chosen = 0;
     return all ? "unavailable" : NULL;
 }
+/* What the group is in this root: a version of the running program that is no
+ * newer needs no installation. */
+static const char *offer_state(const char *root, const hit *group, size_t n, size_t *chosen) {
+    const char *state = search_state(group, n, chosen);
+    if (state && !strcmp(state, "install")) {
+        char name[256], version[256];
+        ak_text_into(name, sizeof name, group[*chosen].row->name);
+        ak_text_into(version, sizeof version, group[*chosen].row->version);
+        if (ak_own_included(root, name, version))
+            return "included";
+    }
+    return state;
+}
 static apkg_status collect(const apkg_snapshot *s, apkg_channel *channel,
                            size_t source, const char *text, hit **hits,
                            size_t *nhits, size_t *cap) {
@@ -975,10 +988,10 @@ static void field_json(ak_buf *b, apkg_bytes presentation, const char *field) {
         ak_buf_add(b, "null");
     apkg_client_text_free(text);
 }
-static void emit_group(ak_buf *b, int json, const ak_source *rows,
+static void emit_group(ak_buf *b, const char *root, int json, const ak_source *rows,
                        const hit *group, size_t n, size_t emitted) {
     size_t chosen, also = 0;
-    const char *state = search_state(group, n, &chosen);
+    const char *state = offer_state(root, group, n, &chosen);
     const hit *h = &group[chosen];
     char *summary = NULL;
     apkg_presentation_field(h->row->presentation, "summary", &summary, NULL);
@@ -1097,7 +1110,7 @@ apkg_status apkg_client_source_search(const char *root, const char *text,
         size_t n = 1;
         while (g + n < nhits && same(hits[g].row->name, hits[g + n].row->name))
             n++;
-        emit_group(&b, json, rows, hits + g, n, emitted++);
+        emit_group(&b, c->root, json, rows, hits + g, n, emitted++);
         g += n;
     }
     if (!code && json) {
@@ -1164,7 +1177,7 @@ apkg_status ak_offers_open(const char *root, ak_offers *o, apkg_error **e) {
         for (n = 1; g + n < nhits && same(hits[g].row->name, hits[g + n].row->name); n++)
             ;
         ak_offer *v = &o->v[o->n++];
-        v->state = search_state(hits + g, n, &chosen);
+        v->state = offer_state(o->ctx->root, hits + g, n, &chosen);
         v->row = hits[g + chosen].row;
         v->source = &o->sources[hits[g + chosen].source];
         v->maturity = hits[g + chosen].maturity;

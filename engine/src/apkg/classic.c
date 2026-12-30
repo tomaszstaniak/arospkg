@@ -160,6 +160,10 @@ static void show_rich(pkg_ctx *c, const char *index, const char *id, const pkg_d
                  d->e.preview_maturity);
         pr_field("Also offered", text, -1);
     }
+    if (!strcmp(view_state(c, id), "included")) {
+        snprintf(text, sizeof text, "%s; the catalogue has no newer version", VERSION);
+        pr_field("Running", text, -1);
+    }
     /* Before the technical sections: "needs the original game data" is
        what decides whether to install at all. */
     print_notes(d, 0);
@@ -262,6 +266,7 @@ static pkg_status show_package(pkg_ctx *c, const char *index, const char *id, pk
         else if (d.e.size >= 0) printf("  download:     %ld KB from %s\n", (d.e.size + 1023) / 1024, d.url);
         else printf("  download:     %s\n", d.url);
         if (*view_source(c, id)) printf("  offered by:   %s\n", view_source(c, id));
+        if (!strcmp(view_state(c, id), "included")) printf("  running:      %s; the catalogue has no newer version\n", VERSION);
         if (d.sha256[0]) printf("  sha256:       %s\n", d.sha256);
     }
     if (d.source[0])  printf("  source:       %s\n", d.source);
@@ -2176,6 +2181,12 @@ static int one(int argc, char **argv)
                    "         when the next operation recovers them.\n", pending);
     }
 
+    if (!strcmp(cmd, "install") && arg && !index && !strcmp(view_state(c, arg), "included")) {
+        if (json) printf("{ \"ok\": true, \"id\": \"%s\", \"state\": \"included\" }\n", arg);
+        else printf("Nothing to install: %s is running, and the catalogue has no newer version.\n", VERSION);
+        pkg_close(c);
+        return 0;
+    }
     if (!strcmp(cmd, "list") && (json || only)) {
         pkg_entries es;
         st = pkg_installed(c, index, &es, &e);

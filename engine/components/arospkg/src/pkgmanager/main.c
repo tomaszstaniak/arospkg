@@ -1630,6 +1630,11 @@ static void show_detail(void)
                                                : "unknown");
     else if (a->source[0] && !strcmp(a->state, "install"))
         tb_add(&b, "\33bSignature:\33n checked during installation\n\33bPublisher trust:\33n trusted by this system\n");
+    if (!strcmp(a->state, "included")) {
+        char from[PKG_MAXPATH];
+        if (!GetProgramDir() || !NameFromLock(GetProgramDir(), (STRPTR)from, sizeof from)) from[0] = 0;
+        tb_add(&b, "\33bRunning:\33n PkgManager " PM_VERSION "%s%s\n", from[0] ? ", from " : "", from);
+    }
     if (a->also[0]) tb_add(&b, "\33bAlso offered by:\33n %s\n", a->also);
     if (r && exact && (r->app_first_added[0] || r->updated[0])) {
         tb_add(&b, "\33bPublished:\33n");
@@ -2193,6 +2198,9 @@ static int script_gate(rx_job *j, job_kind kind)
     } else if (kind == JOB_COMMON_SOURCE_INSTALL && a->installed) {
         code = "EXISTS";
         snprintf(why, sizeof why, "%s is already installed (version %s).", pm_app_title(a), a->installed_version);
+    } else if (kind == JOB_COMMON_SOURCE_INSTALL && !strcmp(a->state, "included")) {
+        code = "EXISTS";
+        snprintf(why, sizeof why, "%s", pm_state_text(a->state));
     } else if (kind != JOB_COMMON_SOURCE_INSTALL && !a->installed) {
         code = "NOTFOUND";
         snprintf(why, sizeof why, "%s is not installed.", pm_app_title(a));
@@ -4384,6 +4392,7 @@ static int real_main(int argc, char **argv)
      * with the readers this program installs apkg 0.8 packages with. */
     apkg_client_unpacker(ak_unpack_author_archive);
     ak_legacy_describe = ak_day_describe;
+    apkg_client_own_program("SYS:Packages", PM_VERSION);
 
     self.wb = argc == 0;
     {

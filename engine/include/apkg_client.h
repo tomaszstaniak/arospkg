@@ -637,6 +637,11 @@ apkg_status apkg_client_owners(const char *const *file, size_t count,
  * "apkg" in ROOT, when it is newer than VERSION and as it was installed:
  * 1 with its path. 0 in every other case, and on any doubt. */
 int apkg_client_newer_program(const char *root, const char *leaf, const char *version, char *path, size_t);
+/* own_program: this program is apkg or PkgManager of VERSION and works on ROOT
+ * by default. The package "apkg" of that version or an earlier one is then
+ * reported as "included" there, not as something to install; which build of
+ * the same version it is does not count. NULL: not such a program. */
+void apkg_client_own_program(const char *root, const char *version);
 #ifdef __AROS__
 /* hand_over: runs that program in this Shell process, with the arguments
  * this one got; 1 with its return code. */

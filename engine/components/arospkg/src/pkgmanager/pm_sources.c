@@ -353,6 +353,7 @@ const char *pm_state_text(const char *state)
 {
     if (!strcmp(state, "install")) return "Available for this system.";
     if (!strcmp(state, "upgrade")) return "Update available.";
+    if (!strcmp(state, "included")) return "Nothing to install: the apkg and PkgManager in use are this version or newer.";
     if (!strcmp(state, "current")) return "Up to date.";
     if (!strcmp(state, "older")) return "The installed version is newer than the one offered.";
     if (!strcmp(state, "other-authority"))

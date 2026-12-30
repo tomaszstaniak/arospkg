@@ -867,6 +867,8 @@ apkg_status ak_channel_head_check(const apkg_snapshot *, const apkg_id *,
 apkg_status ak_plan_heads(apkg_ctx *, const apkg_snapshot *, const char *, const char *,
                           apkg_plan **, apkg_error **);
 int ak_cancelled(const apkg_observer *);
+/* The package NAME in ROOT is this very program, no newer (apkg_client.h). */
+int ak_own_included(const char *root, const char *name, const char *version);
 int ak_descriptor(const ak_json *);
 /* ak_descriptor for bytes with this SHA-256: those found good before are not
  * gone through again. */

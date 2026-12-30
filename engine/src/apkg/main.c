@@ -1796,8 +1796,10 @@ static int apkg_start(int argc, char **argv) {
      * system's own update steps always run the program they were given. */
     if (argc > 1 && !strcmp(argv[1], "--system")) {
         argv[1] = argv[0];
+        apkg_client_own_program("SYS:Packages", APKG_RELEASE);
         return apkg_quietly(argc - 1, argv + 1);
     }
+    apkg_client_own_program("SYS:Packages", APKG_RELEASE);
     if (!(argc > 1 && !strncmp(argv[1], "system-", 7)) &&
         apkg_client_hand_over("SYS:Packages", "apkg", APKG_RELEASE, &rc))
         return rc;

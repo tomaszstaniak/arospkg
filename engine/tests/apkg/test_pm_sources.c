@@ -194,6 +194,7 @@ static void test_catalogue(void)
     assert(pm_apps_build("{\"results\":{}}", NULL, &a) == -1);
     assert(pm_action_for("older", 1) == PM_ACT_INSTALLED && pm_action_for("unavailable", 0) == PM_ACT_NONE);
     assert(pm_action_for("other-authority", 1) == PM_ACT_INSTALLED);
+    assert(pm_action_for("included", 0) == PM_ACT_NONE && pm_state_text("included")[0]);
     assert(pm_state_text("conflict")[0] && !pm_state_text("unknown-word")[0]);
 }
 

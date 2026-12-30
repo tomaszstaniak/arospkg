@@ -46,6 +46,41 @@ def kept(root):
     return sources_dir(root)
 
 
+class RunningProgram(unittest.TestCase):
+    def tearDown(self):
+        lib.apkg_client_own_program(None, None)
+
+    def test_the_running_apkg_is_not_offered_again(self):
+        """Only a newer version than the running one is something to install."""
+        lib.apkg_client_own_program.argtypes = [C.c_char_p, C.c_char_p]
+        lib.apkg_client_own_program.restype = None
+        lib.apkg_client_source_search.argtypes = [C.c_char_p, C.c_char_p, C.c_int, C.POINTER(C.c_char_p), C.c_void_p]
+
+        def states(root):
+            out = C.c_char_p()
+            self.assertEqual(lib.apkg_client_source_search(str(root).encode(), b'', 1, C.byref(out), None), 0)
+            return {r['name']: r['state'] for r in json.loads(out.value)['results']}
+        with tempfile.TemporaryDirectory() as d:
+            s = Sources(Path(d)); s.offer(s.main, 'apkg', '1.1.1', b'one'); s.offer(s.main, 'client', '1.0', b'two')
+            self.assertEqual(confirmed('source-add', s.root, 'main', s.main, CHANNEL).returncode, 0)
+            self.assertEqual(states(s.root), {'apkg': 'install', 'client': 'install'})
+            for running, expected in (('1.1.0', 'install'), ('1.1.1', 'included'), ('1.1.2', 'included'), ('1.10', 'included')):
+                with self.subTest(running=running):
+                    lib.apkg_client_own_program(str(s.root).encode(), running.encode())
+                    self.assertEqual(states(s.root), {'apkg': expected, 'client': 'install'})
+            # Another drawer than the program's own is prepared for somebody else.
+            lib.apkg_client_own_program(str(Path(d) / 'other').encode(), b'1.1.1')
+            self.assertEqual(states(s.root)['apkg'], 'install')
+            # Installed as a package it is one like any other.
+            result = confirmed('source-install', s.root, 'apkg')
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            lib.apkg_client_own_program(str(s.root).encode(), b'1.1.1')
+            self.assertEqual(states(s.root)['apkg'], 'current')
+            s.offer(s.main, 'apkg', '1.1.2', b'three')
+            self.assertEqual(cli('source-refresh', s.root).returncode, 0)
+            self.assertEqual(states(s.root)['apkg'], 'upgrade')
+
+
 class EnabledState(unittest.TestCase):
     def test_disabled_source_is_listed_but_not_searched_refreshed_or_installed(self):
         with tempfile.TemporaryDirectory() as d:

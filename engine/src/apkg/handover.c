@@ -10,9 +10,26 @@
  * apkg away. */
 #include "apkg_client.h"
 #include "internal.h"
+#include "pkg_fs.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+static char own_root[AK_PATH], own_version[64];
+void apkg_client_own_program(const char *root, const char *version) {
+    *own_version = 0;
+    if (!root || !version || strlen(root) >= sizeof own_root || strlen(version) >= sizeof own_version)
+        return;
+    strcpy(own_root, root);
+    strcpy(own_version, version);
+}
+int ak_own_included(const char *root, const char *name, const char *version) {
+    char mine[AK_PATH];
+    return *own_version && !strcmp(name, "apkg") &&
+           (!strcmp(root, own_root) ||
+            (!pkg_fs_canonical_dir(own_root, mine, sizeof mine) && !strcmp(root, mine))) &&
+           ak_version_compare(version, own_version) <= 0;
+}
 
 int apkg_client_newer_program(const char *root, const char *leaf, const char *version, char *out, size_t size) {
     apkg_open_options options = {0};
