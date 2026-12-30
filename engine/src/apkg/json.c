@@ -53,6 +53,19 @@ int ak_text_path_valid(const char *text, size_t n) {
 static int string_end(const char *s, size_t n, size_t *at) {
     size_t p = *at + 1, k;
     while (p < n) {
+        /* Eight at a time while none is a control character, a quote, a
+         * backslash or part of a longer sequence. A borrow between the
+         * bytes can only send plain ones to the loop below. */
+        while (n - p >= 8) {
+            const uint64_t ones = 0x0101010101010101u, high = ones * 0x80;
+            uint64_t x, quote, slash;
+            memcpy(&x, s + p, 8);
+            quote = x ^ ones * '"';
+            slash = x ^ ones * '\\';
+            if ((x | (x - ones * 32) | (quote - ones) | (slash - ones)) & high)
+                break;
+            p += 8;
+        }
         unsigned char c = (unsigned char)s[p++];
         /* Nearly all of a catalogue: plain characters, with nothing to check. */
         if (c >= 32 && c < 0x80 && c != '"' && c != '\\')
@@ -133,12 +146,9 @@ static int decode(const char *s, size_t a, size_t b, char *out, size_t cap,
         *length = n;
     return 0;
 }
-static int parse(ak_json *j, size_t *p, unsigned depth) {
-    size_t id = j->count++, last = 0;
-    char prev[256], key[256];
-    int have = 0;
-    if (depth > 32 || *p >= j->size)
-        return -1;
+/* A place for one more token, or -1. */
+static int token_add(ak_json *j, size_t start) {
+    size_t id = j->count++;
     if (id >= j->capacity) {
         /* No object holds more tokens than half its bytes plus one. */
         size_t most = j->size / 2 + 1, cap = j->capacity * 4;
@@ -164,8 +174,31 @@ static int parse(ak_json *j, size_t *p, unsigned depth) {
         j->tokens = grown;
         j->capacity = cap;
     }
-    j->tokens[id].start = *p;
-    j->tokens[id].type = j->text[*p];
+    j->tokens[id].start = start;
+    j->tokens[id].type = j->text[start];
+    return (int)id;
+}
+/* A key as it compares: its bytes in the text, or decoded into `room` when
+ * it holds an escape. -1 for one that is too long or names a NUL. */
+static int key_at(const ak_json *j, size_t a, size_t b, char room[256],
+                  const char **key, size_t *n) {
+    *key = j->text + a + 1;
+    *n = b - a - 2;
+    if (!memchr(*key, '\\', *n))
+        return *n < 256 ? 0 : -1;
+    if (decode(j->text, a, b, room, 256, n) || memchr(room, 0, *n))
+        return -1;
+    *key = room;
+    return 0;
+}
+static int parse(ak_json *j, size_t *p, unsigned depth) {
+    int id;
+    if (depth > 32 || *p >= j->size) {
+        j->count++;
+        return -1;
+    }
+    if ((id = token_add(j, *p)) < 0)
+        return -1;
     if (j->text[*p] == '"') {
         if (!string_end(j->text, j->size, p))
             return -1;
@@ -173,22 +206,35 @@ static int parse(ak_json *j, size_t *p, unsigned depth) {
         char end = j->text[(*p)++] == '{' ? '}' : ']';
         if (*p < j->size && j->text[*p] == end)
             (*p)++;
-        else
+        else {
+            char rooms[2][256];
+            const char *key, *last = NULL;
+            size_t n, nlast = 0;
+            int turn = 0;
             for (;;) {
                 if (end == '}') {
-                    size_t a = *p, b = *p, keylen;
+                    size_t a = *p, b = *p;
+                    int k;
                     if (a >= j->size || j->text[a] != '"' ||
                         !string_end(j->text, j->size, &b) || b - a > 1048576)
                         return -1;
-                    if (decode(j->text, a, b, key, sizeof key, &keylen) ||
-                        memchr(key, 0, keylen))
+                    if (key_at(j, a, b, rooms[turn], &key, &n))
                         return -1;
-                    if (have && strcmp(prev, key) >= 0)
+                    /* Keys ascend, each once. */
+                    if (last) {
+                        int order = memcmp(last, key, nlast < n ? nlast : n);
+                        if (order > 0 || (!order && nlast >= n))
+                            return -1;
+                    }
+                    last = key;
+                    nlast = n;
+                    turn = !turn;
+                    if (depth >= 32 || (k = token_add(j, a)) < 0)
                         return -1;
-                    memcpy(prev, key, strlen(key) + 1);
-                    have = 1;
-                    if (parse(j, p, depth + 1) < 0 || *p >= j->size ||
-                        j->text[(*p)++] != ':')
+                    j->tokens[k].end = b;
+                    j->tokens[k].next = j->count;
+                    *p = b;
+                    if (*p >= j->size || j->text[(*p)++] != ':')
                         return -1;
                 }
                 if (parse(j, p, depth + 1) < 0)
@@ -202,6 +248,7 @@ static int parse(ak_json *j, size_t *p, unsigned depth) {
                 if (j->text[(*p)++] != ',')
                     return -1;
             }
+        }
     } else {
         const char *v = j->text + *p;
         size_t n = j->size - *p;
@@ -214,10 +261,9 @@ static int parse(ak_json *j, size_t *p, unsigned depth) {
         else
             return -1;
     }
-    last = *p;
-    j->tokens[id].end = last;
+    j->tokens[id].end = *p;
     j->tokens[id].next = j->count;
-    return (int)id;
+    return id;
 }
 int ak_json_parse(const void *v, size_t n, ak_json *j) {
     return ak_json_parse_within(v, n, j, SIZE_MAX);

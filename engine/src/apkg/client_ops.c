@@ -73,7 +73,7 @@ static apkg_status read_adoptions(apkg_ctx *c, const char *path,
                 e < 0 || j->tokens[descriptor].type != '{')
                 return APKG_INVALID;
             code = ak_unsigned_package(
-                c,
+                c, NULL,
                 (apkg_bytes){(const unsigned char *)j->text +
                                  j->tokens[descriptor].start,
                              j->tokens[descriptor].end -
@@ -728,7 +728,7 @@ apkg_status apkg_client_folder(const char *root, const char *name, char **out,
         int system = 0;
         for (i = 0; i < s->nrows; i++)
             if (!strcmp(name, s->rows[i].name.value.data)) {
-                code = ak_verified_entry(c, s->records[i], &installed);
+                code = ak_verified_entry(c, s, s->records[i], &installed);
                 if (code)
                     goto done;
                 system = ak_package_system(installed);

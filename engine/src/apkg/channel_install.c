@@ -217,7 +217,7 @@ apkg_status ak_plan_channels_install(apkg_ctx *ctx, const apkg_snapshot *s,
     }
     seen[requested_channel][requested] = 1;
     for (size_t i = 0; i < s->nrows; i++) {
-        code = ak_verified_entry(ctx, s->records[i], &installed[i]);
+        code = ak_verified_entry(ctx, s, s->records[i], &installed[i]);
         if (code)
             goto done;
     }

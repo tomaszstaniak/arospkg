@@ -84,10 +84,11 @@ static char *text_field(const ak_json *j, int body, const char *name,
 }
 /* Read an unsigned descriptor as a package object. The result can only be
  * registered through adoption or carried in installed state. */
-apkg_status ak_unsigned_package(apkg_ctx *c, apkg_bytes descriptor,
-                                apkg_package **out) {
+apkg_status ak_unsigned_package(apkg_ctx *c, const apkg_snapshot *in,
+                                apkg_bytes descriptor, apkg_package **out) {
     apkg_package *p;
-    apkg_snapshot *s = NULL;
+    apkg_snapshot *own = NULL;
+    const apkg_snapshot *s = in;
     apkg_status code = APKG_INVALID;
     int body;
     if (!out)
@@ -135,9 +136,13 @@ apkg_status ak_unsigned_package(apkg_ctx *c, apkg_bytes descriptor,
         goto done;
     }
     ak_hash(descriptor.data, descriptor.size, &p->digest);
-    code = apkg_snapshot_read(c, &s, NULL);
-    if (code)
-        goto done;
+    code = APKG_OK;
+    if (!s) {
+        code = apkg_snapshot_read(c, &own, NULL);
+        if (code)
+            goto done;
+        s = own;
+    }
     if (s->view.state != APKG_ROOT_READY)
         code = s->view.state == APKG_ROOT_PENDING ? APKG_RECOVERY_REQUIRED
                                                   : APKG_POLICY;
@@ -148,7 +153,7 @@ apkg_status ak_unsigned_package(apkg_ctx *c, apkg_bytes descriptor,
         p = NULL;
     }
 done:
-    apkg_snapshot_free(s);
+    apkg_snapshot_free(own);
     apkg_package_free(p);
     return code;
 }

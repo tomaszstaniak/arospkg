@@ -448,8 +448,9 @@ done:
     ak_json_free(&guards);
     return code;
 }
-apkg_status ak_verified_entry(apkg_ctx *c, const char *entry,
-                              apkg_package **out) {
+/* `in`: the state the entry is checked under (ak_package_read_in). */
+apkg_status ak_verified_entry(apkg_ctx *c, const apkg_snapshot *in,
+                              const char *entry, apkg_package **out) {
     ak_json j = {0};
     char *d = NULL, *s = NULL, *adoption = NULL, drawer[AK_PATH] = "";
     apkg_status code = APKG_OK;
@@ -484,8 +485,8 @@ apkg_status ak_verified_entry(apkg_ctx *c, const char *entry,
     if (!code) {
         apkg_bytes db = {(unsigned char *)d, strlen(d)},
                    sb = {(unsigned char *)s, strlen(s)};
-        code = unsigned_entry ? ak_unsigned_package(c, db, out)
-                              : apkg_package_read(c, db, sb, out, NULL);
+        code = unsigned_entry ? ak_unsigned_package(c, in, db, out)
+                              : ak_package_read_in(c, in, db, sb, out, NULL);
         if (!code && adoption) {
             (*out)->adoption = adoption;
             adoption = NULL;
@@ -610,7 +611,7 @@ apkg_status ak_plan_state(apkg_ctx *c, const apkg_snapshot *s,
                 code = APKG_NOMEM;
                 goto done;
             }
-            code = ak_verified_entry(c, entry, &packages[k]);
+            code = ak_verified_entry(c, s, entry, &packages[k]);
             free(entry);
             if (code)
                 goto done;
@@ -726,7 +727,7 @@ apkg_status ak_plan_state(apkg_ctx *c, const apkg_snapshot *s,
                 if (identical)
                     continue;
             }
-            code = ak_verified_entry(c, s->records[i], &old);
+            code = ak_verified_entry(c, s, s->records[i], &old);
             if (code)
                 goto done;
             /* A signed build may replace an unsigned entry; the way back is
@@ -996,7 +997,7 @@ static apkg_status one(apkg_ctx *c, const apkg_snapshot *s, apkg_text name,
             apkg_package *old = NULL;
             found = 1;
             if (nw) {
-                code = ak_verified_entry(c, s->records[i], &old);
+                code = ak_verified_entry(c, s, s->records[i], &old);
                 if (code) {
                     free(entries.data);
                     return code;

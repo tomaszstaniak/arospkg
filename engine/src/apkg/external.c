@@ -428,7 +428,7 @@ static apkg_status describe(apkg_ctx *c, const apkg_snapshot *s, const ak_archiv
         code = (apkg_status)d.bad;
         goto done;
     }
-    code = ak_unsigned_package(c, (apkg_bytes){(const unsigned char *)d.data, d.size}, out);
+    code = ak_unsigned_package(c, NULL, (apkg_bytes){(const unsigned char *)d.data, d.size}, out);
     if (!code && !((*out)->adoption = evidence_of(a, digest)))
         code = APKG_NOMEM;
     if (code) {

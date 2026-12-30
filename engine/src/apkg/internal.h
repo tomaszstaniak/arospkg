@@ -281,7 +281,9 @@ int ak_relations_valid(const ak_json *, int);
 int ak_requirement_matches(const ak_json *, int, const apkg_package *);
 apkg_status ak_relations_check(apkg_package *const *, size_t);
 void ak_relations_unmet(apkg_package *const *, size_t, char who[256], char what[256]);
-apkg_status ak_verified_entry(apkg_ctx *, const char *, apkg_package **);
+apkg_status ak_package_read_in(apkg_ctx *, const apkg_snapshot *, apkg_bytes, apkg_bytes,
+                               apkg_package **, apkg_error **);
+apkg_status ak_verified_entry(apkg_ctx *, const apkg_snapshot *, const char *, apkg_package **);
 typedef struct {
     char *entries;
     apkg_package **packages;
@@ -752,7 +754,7 @@ int ak_entry_archive(const ak_json *, int);
 int ak_record_archive(const char *record);
 int ak_package_archive(const apkg_package *);
 void ak_archive_fact(const char *record, const char *name, char *out, size_t);
-apkg_status ak_unsigned_package(apkg_ctx *, apkg_bytes, apkg_package **);
+apkg_status ak_unsigned_package(apkg_ctx *, const apkg_snapshot *, apkg_bytes, apkg_package **);
 int ak_adoption_protected(const ak_json *, const char *);
 /* The drawer of the archive a package is installed without (drawer.c). */
 int ak_drawer_only(const ak_json *descriptor, char[AK_PATH]);

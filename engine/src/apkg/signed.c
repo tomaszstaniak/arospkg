@@ -74,8 +74,16 @@ done:
 apkg_status apkg_package_read(apkg_ctx *c, apkg_bytes descriptor,
                               apkg_bytes signature, apkg_package **out,
                               apkg_error **e) {
+    return ak_package_read_in(c, NULL, descriptor, signature, out, e);
+}
+/* The same under the policy and target of a state already read, for every
+ * entry of one plan; without one the root is read. */
+apkg_status ak_package_read_in(apkg_ctx *c, const apkg_snapshot *in,
+                               apkg_bytes descriptor, apkg_bytes signature,
+                               apkg_package **out, apkg_error **e) {
     apkg_package *p = NULL;
-    apkg_snapshot *s = NULL;
+    apkg_snapshot *own = NULL;
+    const apkg_snapshot *s = in;
     ak_json policy = {0};
     apkg_status r = APKG_INVALID;
     char key[65];
@@ -143,9 +151,12 @@ apkg_status apkg_package_read(apkg_ctx *c, apkg_bytes descriptor,
         r = APKG_INVALID;
         goto fail;
     }
-    r = apkg_snapshot_read(c, &s, e);
-    if (r != APKG_OK)
-        goto done;
+    if (!s) {
+        r = apkg_snapshot_read(c, &own, e);
+        if (r != APKG_OK)
+            goto done;
+        s = own;
+    }
     if (s->view.state != APKG_ROOT_READY) {
         r = s->view.state == APKG_ROOT_PENDING ? APKG_RECOVERY_REQUIRED
                                                : APKG_POLICY;
@@ -175,7 +186,7 @@ fail:
         ak_fail(e, r, "signed descriptor refused", "");
 done:
     ak_json_free(&policy);
-    apkg_snapshot_free(s);
+    apkg_snapshot_free(own);
     apkg_package_free(p);
     return r;
 }

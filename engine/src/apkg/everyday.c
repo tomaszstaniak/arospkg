@@ -359,8 +359,93 @@ static int before_import(const char *root, const char *name, const char *version
     loose_free(x);
     return -1;
 }
+/* When each of `n` installed names was put there: the time of the newest
+ * finished operation whose new state has another entry for the name than its
+ * old state had. The state lists each entry once, so its text is compared.
+ * One pass, newest first, reads an operation's states once for all names. */
+#define AK_DAY_WHEN 24 /* "2026-12-30T12:00:00Z" */
+typedef struct {
+    time_t at;
+    char *folder;
+} ak_day_op;
+static int newest_first(const void *a, const void *b) {
+    const ak_day_op *x = a, *y = b;
+    return x->at < y->at ? 1 : x->at > y->at ? -1 : 0;
+}
+static int state_of(const char *op, const char *leaf, ak_json *j) {
+    char path[AK_PATH];
+    unsigned char *raw = NULL;
+    size_t n;
+    memset(j, 0, sizeof *j);
+    int bad = ak_path(path, op, leaf) || ak_read(path, &raw, &n, INDEX_MAX) || ak_json_parse(raw, n, j);
+    free(raw);
+    return bad ? -1 : 0;
+}
+static int entry_at(const ak_json *j, const char *name) {
+    int a = j->count ? ak_member(j, ak_member(j, 0, "body"), "installed") : -1;
+    for (size_t i = (size_t)a + 1; a >= 0 && i < j->tokens[a].next; i = j->tokens[i].next)
+        if (ak_equal(j, ak_member(j, ak_member(j, ak_member(j, (int)i, "descriptor"), "body"), "name"), name))
+            return (int)i;
+    return -1;
+}
+static int same_entry(const ak_json *a, int i, const ak_json *b, int k) {
+    size_t n = a->tokens[i].end - a->tokens[i].start;
+    return n == b->tokens[k].end - b->tokens[k].start && !memcmp(a->text + a->tokens[i].start, b->text + b->tokens[k].start, n);
+}
+static void installed_when(const char *root, char *const *names, size_t n, char (*out)[AK_DAY_WHEN]) {
+    char folder[AK_PATH], path[AK_PATH];
+    ak_day_op *ops = NULL;
+    size_t nops = 0, room = 0, left = n;
+    struct dirent *f;
+    DIR *dir;
+    for (size_t i = 0; i < n; i++)
+        out[i][0] = 0;
+    if (!n || ak_root_data_path(root, "history", folder, 0) || !(dir = opendir(folder)))
+        return;
+    while ((f = readdir(dir))) {
+        char op[AK_PATH];
+        struct stat st;
+        if (f->d_name[0] == '.' || ak_path(op, folder, f->d_name) || ak_path(path, op, "decision") || pkg_fs_stat(path, &st))
+            continue;
+        if (nops == room) {
+            ak_day_op *more = realloc(ops, (room = room ? room * 2 : 32) * sizeof *more);
+            if (!more)
+                break;
+            ops = more;
+        }
+        if (!(ops[nops].folder = ak_copy(op, strlen(op))))
+            break;
+        ops[nops++].at = st.st_mtime;
+    }
+    closedir(dir);
+    if (nops > 1)
+        qsort(ops, nops, sizeof *ops, newest_first);
+    for (size_t k = 0; k < nops && left; k++) {
+        ak_json after, before;
+        struct tm *g = ops[k].at > 0 ? gmtime(&ops[k].at) : NULL;
+        if (!g || state_of(ops[k].folder, "new-state", &after))
+            continue;
+        if (state_of(ops[k].folder, "old-state", &before))
+            memset(&before, 0, sizeof before);
+        for (size_t i = 0; i < n; i++) {
+            if (out[i][0])
+                continue;
+            int is = entry_at(&after, names[i]), was = is < 0 ? -1 : entry_at(&before, names[i]);
+            if (is >= 0 && (was < 0 || !same_entry(&after, is, &before, was))) {
+                strftime(out[i], sizeof out[i], "%Y-%m-%dT%H:%M:%SZ", g);
+                left--;
+            }
+        }
+        ak_json_free(&after);
+        ak_json_free(&before);
+    }
+    for (size_t k = 0; k < nops; k++)
+        free(ops[k].folder);
+    free(ops);
+}
+
 static apkg_status record(const char *root, const apkg_snapshot *s, size_t i, unsigned want, const loose *x,
-                          ak_day_record *out, apkg_error **e) {
+                          const char *when, ak_day_record *out, apkg_error **e) {
     apkg_inspection *in = NULL;
     ak_json j = {0};
     ak_buf b = {0};
@@ -406,8 +491,6 @@ static apkg_status record(const char *root, const apkg_snapshot *s, size_t i, un
         loose_copy(&b, &old, 0, "archive_size");
         loose_copy(&b, &old, 0, "post_install_notes");
     } else if (want & AK_DAY_CONTENTS) {
-        char when[32];
-        ak_day_installed_when(root, name, when, sizeof when);
         member(&b, "installed", when);
     }
     ak_buf_add(&b, ",\n  \"reason\": \"%s\", \"relations_schema\": 1",
@@ -481,6 +564,7 @@ static apkg_status own_records(const char *root, unsigned want, const loose *x, 
     apkg_open_options o = {0};
     apkg_ctx *c = NULL;
     apkg_snapshot *s = NULL;
+    char (*when)[AK_DAY_WHEN] = NULL;
     o.contract_version = APKG_CONTRACT_VERSION;
     o.struct_size = sizeof o;
     ak_client_store(&o, NULL);
@@ -490,11 +574,22 @@ static apkg_status own_records(const char *root, unsigned want, const loose *x, 
         code = apkg_snapshot_read(c, &s, e);
     if (!code && !(d->records = calloc(s->nrows ? s->nrows : 1, sizeof *d->records)))
         code = APKG_NOMEM;
+    if (!code && (want & AK_DAY_CONTENTS) && s->nrows) {
+        char **names = calloc(s->nrows, sizeof *names);
+        if (!names || !(when = calloc(s->nrows, sizeof *when)))
+            code = APKG_NOMEM;
+        for (size_t i = 0; !code && i < s->nrows; i++)
+            names[i] = (char *)s->rows[i].name.value.data;
+        if (!code)
+            installed_when(root, names, s->nrows, when);
+        free(names);
+    }
     for (size_t i = 0; !code && i < s->nrows; i++) {
-        code = record(root, s, i, want, x, &d->records[d->nrecords], e);
+        code = record(root, s, i, want, x, when ? when[i] : "", &d->records[d->nrecords], e);
         if (!code)
             d->nrecords++;
     }
+    free(when);
     apkg_snapshot_free(s);
     apkg_close(c);
     return code;
@@ -613,12 +708,13 @@ apkg_status ak_day_read(const char *root, unsigned want, ak_day *d, apkg_error *
     target = strchr(state, '\t');
     if (target++ && *target != '-')
         snprintf(d->target, sizeof d->target, "%.*s", (int)strcspn(target, "\t\n"), target);
+    int legacy = !strncmp(state, "legacy", 6) && ak_day_legacy(root);
     int ready = !strncmp(state, "ready", 5), pending = !strncmp(state, "pending", 7);
     d->absent = !strncmp(state, "absent", 6);
     apkg_client_text_free(state);
     if (!*d->target)
         ak_running_target(d->target);
-    if (ak_day_legacy(root)) {
+    if (legacy) {
         d->legacy = 1;
         d->pending = their_pending(root);
         code = their_records(root, d);
@@ -660,52 +756,6 @@ void ak_day_free(ak_day *d) {
     free(d->offers);
     free(d->index);
     memset(d, 0, sizeof *d);
-}
-
-/* The newest finished operation whose new state has another entry for the
- * name than its old state had. The state lists each entry once, so its text
- * between two names is compared, not the whole. */
-static char *entry_of(const char *state, const char *name) {
-    ak_json j = {0};
-    char *found = NULL;
-    if (ak_json_parse(state, strlen(state), &j))
-        return NULL;
-    int a = ak_member(&j, ak_member(&j, 0, "body"), "installed");
-    for (size_t i = (size_t)a + 1; a >= 0 && i < j.tokens[a].next; i = j.tokens[i].next)
-        if (ak_equal(&j, ak_member(&j, ak_member(&j, ak_member(&j, (int)i, "descriptor"), "body"), "name"), name))
-            found = ak_slice(&j, (int)i);
-    ak_json_free(&j);
-    return found;
-}
-void ak_day_installed_when(const char *root, const char *name, char *out, size_t size) {
-    char folder[AK_PATH], op[AK_PATH], path[AK_PATH];
-    struct dirent *f;
-    time_t best = 0;
-    DIR *dir;
-    out[0] = 0;
-    if (ak_root_data_path(root, "history", folder, 0) || !(dir = opendir(folder)))
-        return;
-    while ((f = readdir(dir))) {
-        unsigned char *before = NULL, *after = NULL;
-        struct stat st;
-        size_t n;
-        if (f->d_name[0] == '.' || ak_path(op, folder, f->d_name) || ak_path(path, op, "decision") || pkg_fs_stat(path, &st) ||
-            st.st_mtime <= best || ak_path(path, op, "new-state") || ak_read(path, &after, &n, INDEX_MAX))
-            continue;
-        if (ak_path(path, op, "old-state") || ak_read(path, &before, &n, INDEX_MAX))
-            before = NULL;
-        char *is = entry_of((char *)after, name), *was = before ? entry_of((char *)before, name) : NULL;
-        if (is && (!was || strcmp(is, was)))
-            best = st.st_mtime;
-        free(is);
-        free(was);
-        free(before);
-        free(after);
-    }
-    closedir(dir);
-    struct tm *g = best ? gmtime(&best) : NULL;
-    if (g)
-        strftime(out, size, "%Y-%m-%dT%H:%M:%SZ", g);
 }
 
 /* ---- what a refresh brought ---------------------------------------------- */

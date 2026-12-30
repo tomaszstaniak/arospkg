@@ -258,7 +258,7 @@ apkg_status ak_resolve_metadata(apkg_ctx *c, const apkg_snapshot *snapshot,
         goto done;
     }
     for (i = 0; i < snapshot->nrows; i++) {
-        code = ak_verified_entry(c, snapshot->records[i], &s.pool[i]);
+        code = ak_verified_entry(c, snapshot, snapshot->records[i], &s.pool[i]);
         if (code)
             goto done;
         s.selected[i] = 1;
@@ -279,7 +279,7 @@ apkg_status ak_resolve_metadata(apkg_ctx *c, const apkg_snapshot *snapshot,
         ak_buf_add(&record, "\"descriptor\":%s,\"signature\":%s}", p->raw,
                    p->signature);
         code = record.bad ? (apkg_status)record.bad
-                          : ak_verified_entry(c, record.data,
+                          : ak_verified_entry(c, snapshot, record.data,
                                               &s.pool[s.installed + i]);
         free(record.data);
         if (code)

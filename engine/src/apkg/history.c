@@ -380,7 +380,7 @@ apkg_status apkg_plan_rollback_package(apkg_ctx *c, const apkg_snapshot *s, apkg
     if (code == APKG_INTEGRITY)
         ak_fail(e, code, "the record of the earlier version is damaged", p->path);
     if (!code) {
-        code = ak_verified_entry(c, p->record, &old);
+        code = ak_verified_entry(c, NULL, p->record, &old);
         if (code == APKG_TRUST || code == APKG_POLICY)
             ak_fail(e, code, "the earlier version is not signed by a key this system trusts now", wanted);
     }

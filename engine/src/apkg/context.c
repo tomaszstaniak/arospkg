@@ -81,9 +81,18 @@ void apkg_error_free(apkg_error *e) {
     }
 }
 int ak_path(char *o, const char *a, const char *b) {
-    int n = snprintf(o, AK_PATH, "%s%s%s", a,
-                     (*a && a[strlen(a) - 1] == ':') ? "" : "/", b);
-    return n < 0 || n >= AK_PATH ? -1 : 0;
+    /* Every file the engine looks at comes through here. */
+    size_t n = strlen(a), m = strlen(b);
+    int slash = !n || a[n - 1] != ':';
+    if (n + (size_t)slash + m >= AK_PATH) {
+        snprintf(o, AK_PATH, "%s%s%s", a, slash ? "/" : "", b);
+        return -1;
+    }
+    memcpy(o, a, n);
+    if (slash)
+        o[n++] = '/';
+    memcpy(o + n, b, m + 1);
+    return 0;
 }
 int ak_store_path(const apkg_ctx *c, const char *kind, char out[AK_PATH]) {
     if (*c->store)
@@ -442,11 +451,18 @@ static int string_field(const ak_json *j, int o, const char *key, char **out) {
     *out = malloc(n);
     return *out ? ak_string(j, i, *out, n) : -1;
 }
-static int pending(apkg_ctx *c, int *out) {
-    char p[AK_PATH];
+/* Whether the journal at `at` (pending) is there. */
+static int journal_there(const char *at, int *out) {
+    int n = *at ? ak_exists(at) : 0;
+    *out = n > 0 ? n : 0;
+    return n < 0 ? -1 : 0;
+}
+/* Whether an operation is under way, and where its journal is or would be:
+ * "" when this root has no such place. */
+static int pending(apkg_ctx *c, int *out, char p[AK_PATH]) {
     ak_layout L;
-    int n;
     *out = 0;
+    *p = 0;
     /* A layout this engine does not know is not a pending transaction (the
      * state read refuses it); memory or a read that fails is an error, never
      * "nothing pending". */
@@ -467,12 +483,8 @@ static int pending(apkg_ctx *c, int *out) {
     if (c->data_known == 2)
         strcpy(c->data_cache, *L.adopt ? L.adopt : L.data);
     if (ak_layout_path(&L, "transaction", p))
-        return 0;
-    n = ak_exists(p);
-    if (n < 0)
-        return -1;
-    *out = n;
-    return 0;
+        *p = 0;
+    return journal_there(p, out);
 }
 static int legacy_pending(apkg_ctx *c, uint64_t *count) {
     char db[AK_PATH], txns[AK_PATH];
@@ -648,14 +660,14 @@ apkg_status ak_snapshot(apkg_ctx *c, apkg_snapshot **out, apkg_error **err) {
     apkg_snapshot *s = NULL;
     unsigned char *raw = NULL, *again = NULL;
     size_t len = 0, nagain = 0;
-    char path[AK_PATH], meta[AK_PATH];
+    char path[AK_PATH], meta[AK_PATH], journal[AK_PATH], later[AK_PATH];
     ak_json j = {0};
     int pend, pend2, exists, b, arr;
     size_t i;
     static const char *const fields[] = {"generation", "installed", "policy",
                                          "root_id", "target"};
     errno = 0;
-    if (pending(c, &pend))
+    if (pending(c, &pend, journal))
         return errno == ENOMEM ? APKG_NOMEM
                                : ak_fail(err, APKG_IO, "cannot read the state of an interrupted operation", c->root);
     s = calloc(1, sizeof *s);
@@ -702,7 +714,7 @@ apkg_status ak_snapshot(apkg_ctx *c, apkg_snapshot **out, apkg_error **err) {
             s->view.diagnostic =
                 text("legacy metadata needs validated migration");
         }
-        if (pending(c, &pend2))
+        if (pending(c, &pend2, later))
             goto io;
         if (pend2 != pend || !ak_physical(c->anchor, &c->binding))
             goto stale;
@@ -735,7 +747,7 @@ apkg_status ak_snapshot(apkg_ctx *c, apkg_snapshot **out, apkg_error **err) {
             /* The volume's home holds only other roots' data: this root is
              * not set up (docs/fusion/layout.md). */
             s->view.state = APKG_ROOT_ABSENT;
-            if (pending(c, &pend2))
+            if (pending(c, &pend2, later))
                 goto io;
             if (pend2 != pend || !ak_physical(c->anchor, &c->binding))
                 goto stale;
@@ -984,7 +996,9 @@ apkg_status ak_snapshot(apkg_ctx *c, apkg_snapshot **out, apkg_error **err) {
         }
     }
 unchanged:
-    if (ak_read(path, &again, &nagain, c->object_max) || pending(c, &pend2))
+    /* The same state names the same journal: only whether it is there can
+     * have changed since the state was first read. */
+    if (ak_read(path, &again, &nagain, c->object_max) || journal_there(journal, &pend2))
         goto io;
     if (len != nagain || memcmp(raw, again, len) || pend != pend2)
         goto stale;
