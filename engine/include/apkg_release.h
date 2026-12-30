@@ -6,7 +6,7 @@
 /* The release of apkg and PkgManager built from this tree: the one place
    that names it. A release raises it; nothing else does. */
 #ifndef APKG_RELEASE /* a test of the update between two releases names its own */
-#define APKG_RELEASE "1.1.0"
+#define APKG_RELEASE "1.1.1"
 #endif
 
 /* What the sources of this build were, passed by the build as PKG_BUILD_ID:
