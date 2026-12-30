@@ -432,7 +432,7 @@ test-apkg: build/test_preparation_memory build/test_channel_memory build/libapkg
 # system with no curl (AROS), on plain http here: TLS is that system's own.
 build/libapkg-test-client.dylib: $(APKG_ENGINE) $(APKG_SERVICES) include/apkg.h include/pkg_ameta.h include/pkg_fs.h src/apkg/internal.h src/apkg/changes.inc
 	@mkdir -p build
-	$(CC) -std=c99 -Wall -Wextra -Werror -Wno-format-truncation -O1 -DAPKG_HTTP_CLIENT -DAPKG_TESTING -fPIC -shared -Iinclude -Isrc/apkg $(APKG_ENGINE) $(APKG_SERVICES) -o $@
+	$(CC) -std=c99 -Wall -Wextra -Werror -Wno-format-truncation -O1 -DAPKG_HTTP_CLIENT -DAPKG_TESTING -fPIC -shared -Iinclude -Isrc/apkg $(APKG_ENGINE) $(APKG_SERVICES) -lz -o $@
 .PHONY: test-apkg-http-client
 test-apkg-http-client: build/libapkg-test-client.dylib build/apkg build/apkg-core
 	cd tests/apkg && APKG_TEST_LIBRARY=$(CURDIR)/build/libapkg-test-client.dylib python3 -m unittest -v test_http_channel test_fetch.FetchThroughLibrary

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 John Knipper
 import ctypes as C
+import gzip
 from contextlib import contextmanager
 import hashlib
 import http.server
@@ -52,6 +53,14 @@ def serve(directory):
     self.send_response(302);self.send_header('Location',server.address+server.prefix+self.path);self.send_header('Content-Length','0');self.end_headers();return
    if self.path.startswith('/real/'):self.path=self.path[5:]
    elif mode=='moved' and self.path.startswith(server.prefix+'/'):self.path=self.path[len(server.prefix):]
+   if mode.startswith('gzip') and self.headers.get('Accept-Encoding')=='gzip' and (directory/self.path.lstrip('/')).is_file():
+    server.packed.append(self.path);data=(directory/self.path.lstrip('/')).read_bytes()
+    if mode=='gzip-other':data=data[:-2]+b' '+data[-2:]
+    data=gzip.compress(bytes(64<<20) if mode=='gzip-bomb' else data)
+    if mode=='gzip-short':data=data[:-9]
+    if mode=='gzip-more':data+=b'x'
+    if mode=='gzip-plain':data=b'no stream'
+    self.send_response(200);self.send_header('Content-Encoding','gzip');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data);return
    if self.path.startswith('/archives/') and mode in ('tamper','short','slow','missing','stall'):
     if mode=='missing':self.send_error(404);return
     data=(directory/self.path.lstrip('/')).read_bytes()
@@ -67,7 +76,7 @@ def serve(directory):
     except OSError:pass
     return
    super().do_GET()
- server=http.server.ThreadingHTTPServer(('127.0.0.1',0),Handler);server.mode='normal';server.requests=[];server.release=threading.Event();thread=threading.Thread(target=server.serve_forever,kwargs=dict(poll_interval=0.02),daemon=True);thread.start()
+ server=http.server.ThreadingHTTPServer(('127.0.0.1',0),Handler);server.mode='normal';server.requests=[];server.packed=[];server.release=threading.Event();thread=threading.Thread(target=server.serve_forever,kwargs=dict(poll_interval=0.02),daemon=True);thread.start()
  try:yield f'http://127.0.0.1:{server.server_port}',server
  finally:server.release.set();server.shutdown();server.server_close();thread.join(timeout=3)
 
@@ -107,6 +116,17 @@ class HttpChannels(unittest.TestCase):
     self.assertEqual(http_open(c,url)[0],1)
    with serve(endpoint) as (url,server):
     server.mode='oversized-current';self.assertEqual(http_open(c,url)[0],3);server.mode='redirect';code,ch=http_open(c,url);self.assertEqual(code,0);lib.apkg_channel_free(ch);self.assertTrue(any(path.startswith('/real/') for path in server.requests));self.assertEqual((root/'.apkg/state').read_bytes(),before);self.assertFalse(store_dir(root,'archives').exists());lib.apkg_close(c)
+ @unittest.skipUnless('client' in os.environ.get('APKG_TEST_LIBRARY',''),'the inherited client only')
+ def test_a_packed_list_is_checked_as_the_server_has_it(self):
+  with tempfile.TemporaryDirectory() as d:
+   d=Path(d);package,endpoint,published=fixture(d);root=d/'root';before=state(root,policy=seed());code,c=open_ctx(root,1)
+   with serve(endpoint) as (url,server):
+    for mode,expected in (('gzip-short',18),('gzip-more',18),('gzip-plain',18),('gzip-bomb',3),('gzip-other',10)):
+     with self.subTest(mode=mode):
+      server.mode=mode;self.assertEqual(http_open(c,url)[0],expected);self.assertEqual((root/'.apkg/state').read_bytes(),before)
+    # The reference, the small signature and the archives travel as they are.
+    del server.packed[:];server.mode='gzip';code,ch=http_open(c,url);self.assertEqual(code,0);self.assertEqual([p.rsplit('/',1)[1] for p in server.packed],['channel.json'])
+    code,obj=fetch(c,ch);self.assertEqual(code,0);self.assertFalse([p for p in server.packed if p.startswith('/archives/')]);lib.apkg_package_free(obj);lib.apkg_channel_free(ch);lib.apkg_close(c)
  @unittest.skipUnless('client' in os.environ.get('APKG_TEST_LIBRARY',''),'the inherited client only')
  def test_an_address_that_sends_every_file_on_is_asked_once(self):
   with tempfile.TemporaryDirectory() as d:

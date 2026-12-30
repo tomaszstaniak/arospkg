@@ -640,6 +640,7 @@ int pkg_fs_random_typed(void *buf, size_t len)
 #endif
 
 struct pkg_net_condition *pkg_net_condition;
+int pkg_net_gzip;
 
 /* The USB controller of the Raspberry Pi (usb2otg.device, seen in nightly
  * 20261214) does not end a transfer with an empty packet when its length is a
@@ -2548,8 +2549,10 @@ static int http_get_once(const char *url, int tls, int fd, char *location, size_
     c = conn_take(host, port, tls, allow_reuse, &reused, err, errlen);
     if (c == NULL) return -1;
     t0 = pkg_fs_now_ms();
+    if (pkg_net_gzip) pkg_net_gzip = 1;
     rl = (size_t)snprintf(req, sizeof req, "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: " PKG_USER_AGENT
-                          "\r\nConnection: keep-alive%s%s\r\n\r\n", path, host,
+                          "\r\nConnection: keep-alive%s%s%s\r\n\r\n", path, host,
+                          pkg_net_gzip ? "\r\nAccept-Encoding: gzip" : "",
                           pkg_net_condition && pkg_net_condition->known[0] ? "\r\nIf-None-Match: " : "",
                           pkg_net_condition ? pkg_net_condition->known : "");
     if (net_write(c->sock, c->tls, req, rl) != (ssize_t)rl) {
@@ -2619,6 +2622,11 @@ static int http_get_once(const char *url, int tls, int fd, char *location, size_
                     memcpy(pkg_net_condition->now, v, vl);
                     pkg_net_condition->now[vl] = '\0';
                 }
+            }
+            if (k > 17 && strncasecmp(line + 2, "Content-Encoding:", 17) == 0 && pkg_net_gzip && code == 200) {
+                const char *v = line + 19;
+                while (*v == ' ') v++;
+                if (eol - v == 4 && strncasecmp(v, "gzip", 4) == 0) pkg_net_gzip = 2;
             }
             if (k > 9 && strncasecmp(line + 2, "Location:", 9) == 0 && location) {
                 const char *v = line + 11;

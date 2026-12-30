@@ -17,6 +17,7 @@
 #include <stdlib.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <zlib.h>
 #elif defined(__APPLE__) || defined(__linux__)
 #include <fcntl.h>
 #include <poll.h>
@@ -124,6 +125,68 @@ static void ak_transfer_path(char out[AK_PATH]) {
 #endif
 }
 #endif
+#ifdef AK_HTTP_CLIENT
+/* The gzip stream in `file`, unpacked: exactly what the server has, or
+ * nothing. A list in text is a fifth as large on the way. No more than
+ * `maximum` bytes come out of it, whatever it says. */
+static apkg_status gunzip(int file, uint64_t maximum, unsigned char **out, size_t *size) {
+    static const size_t first = 262144;
+    unsigned char in[16384], *text = NULL;
+    size_t room = 0, n = 0;
+    apkg_status code = APKG_OK;
+    int zr = Z_OK;
+    z_stream z;
+    memset(&z, 0, sizeof z);
+    if (inflateInit2(&z, 15 + 16) != Z_OK)
+        return APKG_NOMEM;
+    while (!code && zr != Z_STREAM_END) {
+        if (!z.avail_in) {
+            ssize_t got = read(file, in, sizeof in);
+            if (got <= 0) {
+                code = got ? APKG_IO : APKG_NETWORK;
+                break;
+            }
+            z.next_in = in;
+            z.avail_in = (uInt)got;
+        }
+        if (n == room) {
+            /* One byte more than may come out tells that more does. */
+            size_t grown = room ? room * 2 : first;
+            if (grown > maximum + 1)
+                grown = (size_t)maximum + 1;
+            unsigned char *more = grown > room ? realloc(text, grown + 1) : NULL;
+            if (!more) {
+                code = grown > room ? APKG_NOMEM : APKG_LIMIT;
+                break;
+            }
+            text = more;
+            room = grown;
+        }
+        z.next_out = text + n;
+        z.avail_out = (uInt)(room - n);
+        zr = inflate(&z, Z_NO_FLUSH);
+        n = room - z.avail_out;
+        if (zr == Z_MEM_ERROR)
+            code = APKG_NOMEM;
+        else if (zr != Z_OK && zr != Z_STREAM_END && zr != Z_BUF_ERROR)
+            code = APKG_NETWORK;
+        else if (n > maximum)
+            code = APKG_LIMIT;
+    }
+    /* Nothing follows the stream. */
+    if (!code && (z.avail_in || read(file, in, 1) != 0))
+        code = APKG_NETWORK;
+    inflateEnd(&z);
+    if (code) {
+        free(text);
+        return code;
+    }
+    text[n] = 0;
+    *out = text;
+    *size = n;
+    return APKG_OK;
+}
+#endif
 static char ak_why[240];
 const char *ak_http_why(void) { return ak_why; }
 static unsigned transfers;
@@ -166,7 +229,12 @@ static apkg_status http_get(const char *url, uint64_t maximum, int output,
     ak_transfer.progress = progress;
     ak_transfer.stopped = APKG_OK;
     pkg_net_on_body = ak_transfer_body;
+    /* Lists and descriptions; not the few bytes of a reference, nor a file
+     * that is written out as it comes. */
+    pkg_net_gzip = output < 0 && !typed && maximum > 16384;
     fetched = pkg_net_get(url, path, ak_why, sizeof ak_why);
+    int packed = pkg_net_gzip == 2;
+    pkg_net_gzip = 0;
     absent = fetched == 1 || strstr(ak_why, " answered HTTP 403 ") != NULL;
     if (!fetched || ak_transfer.stopped)
         ak_why[0] = 0;
@@ -181,6 +249,17 @@ static apkg_status http_get(const char *url, uint64_t maximum, int output,
     if (file < 0 || fstat(file, &info) || info.st_size < 0 ||
         (uint64_t)info.st_size > maximum) {
         code = file < 0 ? APKG_IO : APKG_LIMIT;
+        goto done;
+    }
+    if (packed) {
+        size_t n = 0;
+        code = gunzip(file, maximum, &memory, &n);
+        if (!code) {
+            *bytes = memory;
+            memory = NULL;
+            if (size)
+                *size = n;
+        }
         goto done;
     }
     if (output < 0) {

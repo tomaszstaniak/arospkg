@@ -135,6 +135,10 @@ struct pkg_net_condition {
     int same;
 };
 extern struct pkg_net_condition *pkg_net_condition;
+/* Set to 1 before pkg_net_get: the server may answer with a gzip stream. The
+ * file then holds that stream as it came, and this is 2; else it is 1 still.
+ * The caller unpacks it. 0, the default, asks for the plain file. */
+extern int pkg_net_gzip;
 extern void (*pkg_fs_on_tick)(void);
 /* Wait for socket readiness while servicing the activity callback.
  * Used by the POSIX/AROS network transport, including TLS's socket layer. */
