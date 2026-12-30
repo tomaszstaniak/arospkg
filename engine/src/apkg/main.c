@@ -1,6 +1,11 @@
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 John Knipper */
 #define _POSIX_C_SOURCE 200809L
+#ifdef __AROS__
+/* Request alloca before stdlib.h for the DOS inline varargs in progress.h. */
+#define __AROS_ENABLE_ALLOCA__
+#include <alloca.h>
+#endif
 #include "apkg_release.h"
 #ifdef APKG_RELEASE_UPDATE
 #include "selfupdate.h"
