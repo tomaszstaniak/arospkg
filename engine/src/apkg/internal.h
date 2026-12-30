@@ -350,6 +350,8 @@ apkg_status ak_source_keep(const char *root, const ak_source *,
 apkg_status ak_source_kept(apkg_ctx *, const ak_source *, apkg_channel **,
                            ak_source_kept_info *);
 void ak_source_offer(const char *root, const ak_source *);
+/* The head of a kept index file alone (source_config.c). */
+apkg_status ak_source_config_head(const char *path, apkg_id *, char endpoint[4096], int *kept);
 void ak_source_kept_facts(const char *root, const ak_source *,
                           ak_source_kept_info *);
 void ak_source_forget(const char *root, const char *name);

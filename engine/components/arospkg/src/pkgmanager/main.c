@@ -451,6 +451,7 @@ static void row_images_make(const char *term, int enabled_sources)
 {
     int i, sources = pm_apps_show_source(&apps, enabled_sources);
     const char *widest = "Install";
+    char drawer[PKG_MAXPATH];
     if (sources != row_sources) {
         row_sources = sources;
         SetAttrs(lst_list, MUIA_List_Format, (IPTR)(sources ? ",BAR,BAR,BAR,BAR," : ",BAR,BAR,BAR,"), TAG_DONE);
@@ -466,6 +467,7 @@ static void row_images_make(const char *term, int enabled_sources)
         return;
     }
     row_n = apps.n;
+    pm_media_dir(root, NULL, drawer, sizeof drawer);
     /* The buttons are as wide as the longest word on one in this view. */
     for (i = 0; i < apps.n; i++)
         if (passes_filters(&apps.v[i], term) && strlen(row_label(&apps.v[i])) > strlen(widest)) widest = row_label(&apps.v[i]);
@@ -480,7 +482,7 @@ static void row_images_make(const char *term, int enabled_sources)
         }
         /* The catalogue's small icon, or the one the installed program came
            with. */
-        if (!pm_media_icon_small(root, apps.v[i].name, path, sizeof path) &&
+        if (!pm_media_icon_small(root, drawer, apps.v[i].name, path, sizeof path) &&
             !pm_media_own_icon(apps.v[i].program, path, sizeof path)) continue;
         if (!(o = pic_new(PM_ICON_SMALL_W, PM_ICON_SMALL_H, 0, 1, 0))) continue;
         if (pic_set(o, path, NULL, 0) != 0) { MUI_DisposeObject(o); continue; }
@@ -798,23 +800,32 @@ static void release_read(void)
     rel.read = rel.distribution[0] != 0;
 }
 
-static void sources_read(void)
+/* What the applications drawer says of itself and of its sources. The rows
+   and what they are compared with later (facts_of) come from one reading. */
+typedef struct { char *list, *json, state[sizeof apps_state], diag[sizeof apps_diag]; } root_lists;
+static void lists_free(root_lists *l) { apkg_client_text_free(l->list); apkg_client_text_free(l->json); memset(l, 0, sizeof *l); }
+static void lists_read(root_lists *l)
+{
+    memset(l, 0, sizeof *l);
+    root_state_read(root, l->state, sizeof l->state, l->diag, sizeof l->diag);
+    if (apkg_client_source_list_format(root, 0, &l->list, NULL) != APKG_OK) l->list = NULL;
+    if (l->list && apkg_client_source_list_format(root, 1, &l->json, NULL) != APKG_OK) l->json = NULL;
+}
+
+static void sources_read(const root_lists *l)
 {
     char *text = NULL;
     apkg_error *e = NULL;
     memset(&srcs, 0, sizeof srcs);
-    root_state_read(root, apps_state, sizeof apps_state, apps_diag, sizeof apps_diag);
+    snprintf(apps_state, sizeof apps_state, "%s", l->state);
+    snprintf(apps_diag, sizeof apps_diag, "%s", l->diag);
     root_state_read(sys_root, sys_state, sizeof sys_state, sys_diag, sizeof sys_diag);
     release_read();
-    if (apkg_client_source_list_format(root, 0, &text, &e) == APKG_OK && pm_sources_parse(text, &srcs) != 0)
+    if (l->list && pm_sources_parse(l->list, &srcs) != 0)
         logline("source list: unexpected line");
-    apkg_client_text_free(text); apkg_error_free(e);
-    text = NULL; e = NULL;
     memset(&arch_src, 0, sizeof arch_src);
-    if (!strcmp(apps_state, "ready") && apkg_client_source_list_format(root, 1, &text, NULL) == APKG_OK)
-        pm_archives_source(text, &arch_src);
-    apkg_client_text_free(text);
-    text = NULL;
+    if (!strcmp(apps_state, "ready") && l->json)
+        pm_archives_source(l->json, &arch_src);
     /* Only the system root names the source of system updates; the
        applications drawer's sources never become candidates for it. */
     if (strcmp(sys_state, "ready") || apkg_client_system_source_get(sys_root, 0, &text, &e) != APKG_OK ||
@@ -922,31 +933,26 @@ static char refresh_said[600];      /* of the refresh the pictures followed */
    over the same facts uses the rows there are: reading the catalogue again
    takes seconds on a slow machine. */
 static char *rows_facts;
-static char *facts_now(void)
+static char *facts_of(const root_lists *l, char **installed, int *may_have_archives)
 {
-    char *list = NULL, *inst, *out = NULL, *at = NULL, state[24], diag[40];
-    apkg_error *e = NULL;
-    apkg_status code = apkg_client_source_list_format(root, 0, &list, &e), ic;
+    char *inst = NULL, *out = NULL, *at = NULL;
+    apkg_status ic;
     pm_places now;
     int i;
-    apkg_error_free(e);
-    root_state_read(root, state, sizeof state, diag, sizeof diag);
-    if (code == APKG_OK && list && (inst = installed_lines(root, &ic, NULL)) != NULL) {
-        size_t n = strlen(list) + strlen(inst) + strlen(state) + 3;
-        if ((out = (char *)malloc(n))) snprintf(out, n, "%s\n%s\n%s", state, list, inst);
-        free(inst);
+    if (l->list && (inst = installed_lines(root, &ic, may_have_archives)) != NULL) {
+        size_t n = strlen(l->list) + strlen(inst) + strlen(l->state) + 3;
+        if ((out = (char *)malloc(n))) snprintf(out, n, "%s\n%s\n%s", l->state, l->list, inst);
     }
-    apkg_client_text_free(list);
+    if (installed) *installed = inst; else free(inst);
     /* AROS Archives is only in the JSON form. Its age comes first there and
        changes by itself; the switch and the time of its index follow. */
-    if (out && apkg_client_source_list_format(root, 1, &list, NULL) == APKG_OK) {
-        const char *k = strstr(list, "\"archives\":{");
+    if (out && l->json) {
+        const char *k = strstr(l->json, "\"archives\":{");
         if (k && (k = strstr(k, "\"enabled\":")) != NULL) {
             size_t n = strlen(out) + strlen(k) + 2;
             char *more = (char *)malloc(n);
             if (more) { snprintf(more, n, "%s\n%.*s", out, (int)strcspn(k, "}"), k); free(out); out = more; }
         }
-        apkg_client_text_free(list);
     }
     /* And each place: whether it is there, and what is in it. */
     if (out && apkg_client_places(root, &at, NULL) == APKG_OK && pm_places_parse(at, &now) == 0) {
@@ -963,6 +969,15 @@ static char *facts_now(void)
         pm_places_free(&now);
     }
     apkg_client_text_free(at);
+    return out;
+}
+static char *facts_now(void)
+{
+    root_lists l;
+    char *out;
+    lists_read(&l);
+    out = facts_of(&l, NULL, NULL);
+    lists_free(&l);
     return out;
 }
 static int rows_current(void)
@@ -1022,16 +1037,19 @@ static void places_read(void)
 
 static void catalogue_read(void)
 {
-    char *json = NULL, *inst;
+    char *json = NULL, *inst = NULL;
     apkg_error *e = NULL;
-    apkg_status sc, ic;
+    apkg_status sc, ic = APKG_OK;
+    root_lists lists;
     int may_have_archives = 0;
     int enabled = 0, kept = 0, i, newest_at = -1;
     long long newest = -1;
     pm_apps_free(&apps);
-    sources_read();
+    lists_read(&lists);
+    sources_read(&lists);
     free(rows_facts);
-    rows_facts = facts_now();
+    rows_facts = facts_of(&lists, &inst, &may_have_archives);
+    lists_free(&lists);
     for (i = 0; i < srcs.n; i++) {
         long long at = pm_utc_seconds(srcs.v[i].fetched);
         if (!srcs.v[i].enabled) continue;
@@ -1043,13 +1061,14 @@ static void catalogue_read(void)
         /* Not imported: what arospkg 0.8 has, read as the Shell reads it. */
         char *old = pm_view_legacy_search(root);
         sc = APKG_NOT_FOUND;
+        free(inst);
         inst = pm_view_legacy_installed(root);
         ic = inst ? APKG_OK : APKG_IO;
         if (pm_apps_build(old, inst, &apps) != 0) pm_apps_build(NULL, inst, &apps);
         free(old);
     } else {
         sc = enabled ? apkg_client_source_search(root, "", 1, &json, &e) : APKG_NOT_FOUND;
-        inst = installed_lines(root, &ic, &may_have_archives);
+        if (!inst) inst = installed_lines(root, &ic, &may_have_archives);
         if (pm_apps_build(sc == APKG_OK ? json : NULL, inst, &apps) != 0) {
             logline("catalogue: the search answer could not be read");
             pm_apps_build(NULL, inst, &apps);

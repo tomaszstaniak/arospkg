@@ -35,11 +35,12 @@ static int ends(const char *s, const char *end)
 int main(void)
 {
     static pm_media_files m;
-    char root[] = "/tmp/pm-media-XXXXXX", path[700], cmd[80];
+    char root[] = "/tmp/pm-media-XXXXXX", path[700], cmd[80], drawer[700];
     if (!mkdtemp(root)) return 1;
     pm_media_get(root, "folio", NULL, &m);
     CHECK(!m.icon[0] && !m.nshots);
-    CHECK(!pm_media_icon_small(root, "folio", path, sizeof path) && !path[0]);
+    pm_media_dir(root, NULL, drawer, sizeof drawer);
+    CHECK(!pm_media_icon_small(root, drawer, "folio", path, sizeof path) && !path[0]);
 
     put(root, "media/folio/icon.png", NULL, 64, 64);
     put(root, "media/folio/icon-small.png", NULL, 24, 24);
@@ -49,7 +50,8 @@ int main(void)
     pm_media_get(root, "folio", NULL, &m);
     CHECK(ends(m.icon, "/media/folio/icon.png") && !strstr(m.icon, "own"));
     CHECK(m.nshots == 2 && ends(m.shot[1], "3.png") && !strcmp(m.caption[1], "three"));
-    CHECK(pm_media_icon_small(root, "folio", path, sizeof path) && ends(path, "/media/folio/icon-small.png"));
+    pm_media_dir(root, NULL, drawer, sizeof drawer);
+    CHECK(pm_media_icon_small(root, drawer, "folio", path, sizeof path) && ends(path, "/media/folio/icon-small.png"));
 
     /* The catalogue's go first, and its screenshots are not mixed with them. */
     put(root, "own/media/folio/icon.png", NULL, 64, 64);

@@ -36,8 +36,9 @@ typedef struct {
 /* What the drawer holds for `id`, checked; no network. `r` (may be NULL)
    says whether the record's gallery is the one here. */
 void pm_media_get(const char *root, const char *id, const pm_prec *r, pm_media_files *m);
-/* The small icon of `id` for a list row: 1 and its path, or 0. */
-int  pm_media_icon_small(const char *root, const char *id, char *out, size_t n);
+/* The small icon of `id` for a list row: 1 and its path, or 0. `drawer` is
+   what pm_media_dir(root, NULL) gives, asked once for all the rows. */
+int  pm_media_icon_small(const char *root, const char *drawer, const char *id, char *out, size_t n);
 /* The icon the program itself came with (PROGRAM.info), for an installed
    application the catalogue has no picture of: 1 when it is a truecolour PNG
    of at most 64x64, as arospkg 0.8 showed it. */

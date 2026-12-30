@@ -47,25 +47,58 @@ const apkg_source_config_view *
 apkg_source_config_get(const apkg_source_config *c) {
     return c ? &c->view : NULL;
 }
-static apkg_status decode_config(apkg_source_config *c,size_t size) {
-    if(size<HEADER||memcmp(c->bytes,magic,sizeof magic-2))return APKG_INVALID;
-    unsigned version=c->bytes[sizeof magic-2];
+/* The lengths of the parts, from the first `have` bytes of a file of `size`. */
+static apkg_status decode_head(const unsigned char *b,size_t have,size_t size,size_t n[5],size_t *header) {
+    if(size<HEADER||have<HEADER||memcmp(b,magic,sizeof magic-2))return APKG_INVALID;
+    unsigned version=b[sizeof magic-2];
     if(version!=1&&version!=2)return APKG_INVALID;
-    size_t header=HEADER+(version==2?8:0);
-    if(size<header)return APKG_INVALID;
-    const unsigned char *lengths=c->bytes+sizeof magic-1+16;
-    size_t n[5]={get32(lengths),get32(lengths+4),get32(lengths+8),0,0};
+    *header=HEADER+(version==2?8:0);
+    if(size<*header||have<*header)return APKG_INVALID;
+    const unsigned char *lengths=b+sizeof magic-1+16;
+    n[0]=get32(lengths);n[1]=get32(lengths+4);n[2]=get32(lengths+8);n[3]=n[4]=0;
     if(version==2){n[3]=get32(lengths+12);n[4]=get32(lengths+16);}
-    size_t remaining=size-header;
+    size_t remaining=size-*header;
     for(size_t i=0;i<5;i++){if(n[i]>remaining)return APKG_INVALID;remaining-=n[i];}
-    if(remaining||!endpoint_valid((const char *)c->bytes+header,n[0])||
+    if(remaining||n[0]>have-*header||!endpoint_valid((const char *)b+*header,n[0])||
         ((n[1]==0)!=(n[2]==0))||((n[3]==0)!=(n[4]==0))||(n[3]&&!n[1]))return APKG_INVALID;
+    return APKG_OK;
+}
+static apkg_status decode_config(apkg_source_config *c,size_t size) {
+    size_t n[5],header;
+    apkg_status code=decode_head(c->bytes,size,size,n,&header);
+    if(code)return code;
     memcpy(c->view.id.bytes,c->bytes+sizeof magic-1,16);
     memcpy(c->endpoint,c->bytes+header,n[0]);
     c->view.endpoint=(apkg_text){c->endpoint,n[0]};
     size_t at=header+n[0];
     apkg_bytes *parts[]={&c->view.observation,&c->view.signature,&c->view.previous_observation,&c->view.previous_signature};
     for(size_t i=0;i<4;i++){*parts[i]=(apkg_bytes){c->bytes+at,n[i+1]};at+=n[i+1];}
+    return APKG_OK;
+}
+/* Whose snapshot the file holds, without reading the snapshot: the lists of
+ * sources ask that several times, and a snapshot has megabytes. The file is
+ * refused as apkg_source_config_read refuses it; what the snapshot is worth
+ * is found out where it is used. *kept: there is a snapshot. */
+apkg_status ak_source_config_head(const char *path,apkg_id *id,char endpoint[4096],int *kept) {
+    unsigned char head[HEADER+8+4096];
+    pkg_fs_reader in;
+    struct stat st;
+    size_t have=0,n[5],header,want;
+    if(pkg_fs_reader_open(&in,path,NULL,&st))return io_status();
+    if(st.st_size<0||(uint64_t)st.st_size>CONFIG_MAX){pkg_fs_reader_close(&in);return APKG_LIMIT;}
+    want=(size_t)st.st_size<sizeof head?(size_t)st.st_size:sizeof head;
+    while(have<want){
+        ssize_t r=pkg_fs_reader_read(&in,head+have,want-have);
+        if(r<=0){pkg_fs_reader_close(&in);return APKG_IO;}
+        have+=(size_t)r;
+    }
+    if(pkg_fs_reader_close(&in))return APKG_IO;
+    apkg_status code=decode_head(head,have,(size_t)st.st_size,n,&header);
+    if(code)return code;
+    memcpy(id->bytes,head+sizeof magic-1,16);
+    memcpy(endpoint,head+header,n[0]);
+    endpoint[n[0]]=0;
+    *kept=n[1]!=0;
     return APKG_OK;
 }
 apkg_status apkg_source_config_read(const char *path,apkg_source_config **out,apkg_error **error){

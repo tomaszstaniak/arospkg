@@ -94,9 +94,9 @@ long long pm_media_age(const char *root, long long now)
     return at > 0 && now >= at ? now - at : -1;
 }
 
-int pm_media_icon_small(const char *root, const char *id, char *out, size_t n)
+int pm_media_icon_small(const char *root, const char *drawer, const char *id, char *out, size_t n)
 {
-    media_file(root, id, "icon-small.png", out, n);
+    if (!drawer[0] || snprintf(out, n, "%s/media/%s/icon-small.png", drawer, id) >= (int)n) out[0] = 0;
     if (png_file(out, PM_ICON_SMALL_W, PM_ICON_SMALL_H)) return 1;
     given_file(root, id, "icon-small.png", out, n);
     if (png_file(out, PM_ICON_SMALL_W, PM_ICON_SMALL_H)) return 1;

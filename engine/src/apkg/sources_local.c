@@ -216,22 +216,19 @@ void ak_source_kept_facts(const char *root, const ak_source *r,
     char path[AK_PATH];
     unsigned char *bytes = NULL;
     size_t size = 0;
-    apkg_source_config *config = NULL;
+    char endpoint[4096];
+    apkg_id id, kept;
+    int snapshot = 0;
     memset(info, 0, sizeof *info);
     info->fetched = -1;
     strcpy(info->published, "-");
     if (source_file(root, r->name, ".idx", path) ||
-        apkg_source_config_read(path, &config, NULL))
+        ak_source_config_head(path, &kept, endpoint, &snapshot))
         return;
-    const apkg_source_config_view *v = apkg_source_config_get(config);
-    apkg_id id;
     /* A file kept for an earlier source of the same name does not count. */
-    if (v->observation.size && !ak_hex(r->id, id.bytes, 16) &&
-        !memcmp(id.bytes, v->id.bytes, 16) &&
-        v->endpoint.size == strlen(r->endpoint) &&
-        !memcmp(v->endpoint.data, r->endpoint, v->endpoint.size))
+    if (snapshot && !ak_hex(r->id, id.bytes, 16) &&
+        !memcmp(id.bytes, kept.bytes, 16) && !strcmp(endpoint, r->endpoint))
         info->present = 1;
-    apkg_source_config_free(config);
     if (!info->present || source_file(root, r->name, ".at", path) ||
         ak_read(path, &bytes, &size, 1024))
         return;
@@ -343,17 +340,21 @@ void ak_source_forget(const char *root, const char *name) {
 /* A JSON string of arbitrary bytes: quotes, backslashes and controls
  * escaped, everything else as it is. */
 static void json_text(ak_buf *b, const char *s, size_t n) {
-    ak_buf_add(b, "\"");
+    size_t from = 0;
+    ak_buf_put(b, "\"", 1);
     for (size_t i = 0; i < n; i++) {
         unsigned char ch = (unsigned char)s[i];
+        if (ch != '"' && ch != '\\' && ch >= 0x20 && ch != 0x7f)
+            continue;
+        ak_buf_put(b, s + from, i - from);
+        from = i + 1;
         if (ch == '"' || ch == '\\')
             ak_buf_add(b, "\\%c", ch);
-        else if (ch < 0x20 || ch == 0x7f)
-            ak_buf_add(b, "\\u%04x", ch);
         else
-            ak_buf_add(b, "%c", ch);
+            ak_buf_add(b, "\\u%04x", ch);
     }
-    ak_buf_add(b, "\"");
+    ak_buf_put(b, s + from, n - from);
+    ak_buf_put(b, "\"", 1);
 }
 void ak_put_text(ak_buf *b, const char *s, size_t n) {
     json_text(b, s, n);
