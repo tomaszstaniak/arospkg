@@ -483,7 +483,9 @@ same window. **Back** returns to the list.
   stops before the next one, and the status line shows the result. Updates from
   AROS Archives follow, each with its own confirmation.
 - The window can be used while an operation runs, and further operations can be
-  queued. **Cancel** stops a download.
+  queued. Queued buttons show **Waiting**; click **Waiting** to remove the
+  program from the queue. Closing the window clears the queue, and **Cancel**
+  stops a download.
 - Without a readable catalogue, PkgManager lists the installed applications,
   and Run, Open folder, Verify, Roll back and Remove still work.
 

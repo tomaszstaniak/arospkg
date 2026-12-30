@@ -40,7 +40,7 @@ The AROS Distribution Kit and the guides for distribution maintainers are in [AR
 ## Development
 
 - [Building and versioning apkg 1.1](engine.md)
-- [Build arospkg 0.8.x from source](../README.md#arospkg-08x)
+- [Build arospkg 0.8.x from source](engine.md#building-arospkg-08x)
 - [Application folder format](rfc/0002-application-folder.md): implemented schema.
 - [Pictures in the catalogue](rfc/0003-storefront-metadata.md): icons and screenshots of packages; implemented in the client, not yet published by the public catalogue.
 - [Retired package-format draft](rfc/0001-package-format.md): links to its replacements.

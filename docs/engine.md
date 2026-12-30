@@ -110,6 +110,37 @@ An AROS stack has no guard page, and the engine needs more than the usual
 (`PKG_STACK_WANT`, `APKG_STACK_BYTES`); a new thread that calls the engine
 needs the same.
 
+## Building arospkg 0.8.x
+
+You need an x86_64 AROS cross toolchain for ABIv11 (GCC 10.5 was used) and
+the matching SDK with `libz.static.a`. The default build uses vendored
+Mbed TLS 3.6.7 and jitterentropy 3.7.0. `TLS=openssl` selects an alternative
+backend; the release archives use Mbed TLS.
+
+```sh
+TC=/path/to/toolchain SDK=/path/to/sdk sh src/build.sh       # apkg
+TC=/path/to/toolchain SDK=/path/to/sdk sh src/build-gui.sh   # PkgManager
+```
+
+`src/build-gui-mainline.sh` and `src/build-gui-raspi.sh` build PkgManager
+for mainline and the Pi. `tools/make-media.py` makes the pictures of a
+package for the media drawer of a system image; it needs Python with Pillow.
+
+`src/build-mainline.sh` and `src/build-raspi.sh` (native Raspberry Pi)
+build other targets with their matching SDKs and toolchains.
+`src/build-i386.sh` builds i386 ABIv0, which is no longer released. Mainline
+and the Pi build use system `getentropy()`.
+
+The 0.8.8 archives were made from the release commit with
+`README=release/README sh tools/make-rc.sh 0.8.8`, which packages both
+release candidates and stable releases. Without `TARGETS`, it builds all four
+released targets and needs their toolchains.
+
+`tests/run-host-tests.sh` runs the arospkg 0.8 host unit tests (ZIP, LHA,
+SHA-256, the upgrade planner, the ARexx parser, the index generator, the
+documentation examples, and `tests/test_doc_links.py`). It needs a C compiler,
+Python 3 and `lha` (lhasa).
+
 ## Release number and build identity
 
 `APKG_RELEASE` in
