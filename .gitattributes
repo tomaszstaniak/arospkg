@@ -1,0 +1,4 @@
+# The historical rc1 network test uses a prebuilt fault-injection binary.
+# Run that test from a Git checkout, not a release source archive.
+**/tests/rc1net/bin/PkgManager-entropyfail export-ignore
+**/__pycache__/** export-ignore

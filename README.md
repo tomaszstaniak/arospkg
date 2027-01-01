@@ -7,7 +7,7 @@ Find, install, update and remove AROS software from a window or the Shell.
 [AROS Packages](https://github.com/tomaszstaniak/arospkg-index), the shared
 catalogue of AROS software, and the same installed applications.
 
-This page describes **apkg 1.1.0** and PkgManager for:
+This page describes **apkg 1.1.1** and PkgManager for:
 
 - AROS x86_64 ABIv1 (mainline AROS on a PC, and the AROS Snapshots)
 - AROS x86_64 ABIv11 (distributions)
@@ -35,12 +35,12 @@ has the same content.
 
 | System | Self-extracting | ZIP |
 |---|---|---|
-| AROS x86_64 ABIv1 | [.run](https://github.com/tomaszstaniak/arospkg/releases/download/v1.1.0-r1/apkg-1.1.0-r1-aros-x86_64-abiv1-pc.run), [icon](https://github.com/tomaszstaniak/arospkg/releases/download/v1.1.0-r1/apkg-1.1.0-r1-aros-x86_64-abiv1-pc.run.info) | [.zip](https://github.com/tomaszstaniak/arospkg/releases/download/v1.1.0-r1/apkg-1.1.0-r1-aros-x86_64-abiv1-pc.zip) |
-| AROS x86_64 ABIv11 | [.run](https://github.com/tomaszstaniak/arospkg/releases/download/v1.1.0-r1/apkg-1.1.0-r1-aros-x86_64-abiv11-pc.run), [icon](https://github.com/tomaszstaniak/arospkg/releases/download/v1.1.0-r1/apkg-1.1.0-r1-aros-x86_64-abiv11-pc.run.info) | [.zip](https://github.com/tomaszstaniak/arospkg/releases/download/v1.1.0-r1/apkg-1.1.0-r1-aros-x86_64-abiv11-pc.zip) |
-| AROS Raspberry Pi AArch64 ABIv1 | [.run](https://github.com/tomaszstaniak/arospkg/releases/download/v1.1.0-r1/apkg-1.1.0-r1-aros-aarch64-abiv1-raspi.run), [icon](https://github.com/tomaszstaniak/arospkg/releases/download/v1.1.0-r1/apkg-1.1.0-r1-aros-aarch64-abiv1-raspi.run.info) | [.zip](https://github.com/tomaszstaniak/arospkg/releases/download/v1.1.0-r1/apkg-1.1.0-r1-aros-aarch64-abiv1-raspi.zip) |
+| AROS x86_64 ABIv1 | [.run](https://github.com/tomaszstaniak/arospkg/releases/download/v1.1.1-r1/apkg-1.1.1-r1-aros-x86_64-abiv1-pc.run), [icon](https://github.com/tomaszstaniak/arospkg/releases/download/v1.1.1-r1/apkg-1.1.1-r1-aros-x86_64-abiv1-pc.run.info) | [.zip](https://github.com/tomaszstaniak/arospkg/releases/download/v1.1.1-r1/apkg-1.1.1-r1-aros-x86_64-abiv1-pc.zip) |
+| AROS x86_64 ABIv11 | [.run](https://github.com/tomaszstaniak/arospkg/releases/download/v1.1.1-r1/apkg-1.1.1-r1-aros-x86_64-abiv11-pc.run), [icon](https://github.com/tomaszstaniak/arospkg/releases/download/v1.1.1-r1/apkg-1.1.1-r1-aros-x86_64-abiv11-pc.run.info) | [.zip](https://github.com/tomaszstaniak/arospkg/releases/download/v1.1.1-r1/apkg-1.1.1-r1-aros-x86_64-abiv11-pc.zip) |
+| AROS Raspberry Pi AArch64 ABIv1 | [.run](https://github.com/tomaszstaniak/arospkg/releases/download/v1.1.1-r1/apkg-1.1.1-r1-aros-aarch64-abiv1-raspi.run), [icon](https://github.com/tomaszstaniak/arospkg/releases/download/v1.1.1-r1/apkg-1.1.1-r1-aros-aarch64-abiv1-raspi.run.info) | [.zip](https://github.com/tomaszstaniak/arospkg/releases/download/v1.1.1-r1/apkg-1.1.1-r1-aros-aarch64-abiv1-raspi.zip) |
 
-[SHA256SUMS](https://github.com/tomaszstaniak/arospkg/releases/download/v1.1.0-r1/SHA256SUMS)
-· [Release notes](https://github.com/tomaszstaniak/arospkg/releases/tag/v1.1.0-r1)
+[SHA256SUMS](https://github.com/tomaszstaniak/arospkg/releases/download/v1.1.1-r1/SHA256SUMS)
+· [Release notes](https://github.com/tomaszstaniak/arospkg/releases/tag/v1.1.1-r1)
 
 The ABIv1 builds, for the PC and for the Raspberry Pi, need a nightly from
 2026-11-24 or later.
@@ -64,24 +64,24 @@ On a snapshot that comes with apkg, skip this section: PkgManager is in
    ABIv1:
 
    ```text
-   apkg-1.1.0-r1-aros-x86_64-abiv1-pc.run
+   apkg-1.1.1-r1-aros-x86_64-abiv1-pc.run
    ```
 
-   It writes the drawer `apkg-1.1.0` next to itself. If the Shell says the
+   It writes the drawer `apkg-1.1.1` next to itself. If the Shell says the
    file is not executable, type
-   `Protect apkg-1.1.0-r1-aros-x86_64-abiv1-pc.run +e` first. If you
+   `Protect apkg-1.1.1-r1-aros-x86_64-abiv1-pc.run +e` first. If you
    downloaded the ZIP, unpack it instead.
 3. Double-click **Install** in the unpacked drawer, or in a Shell:
 
    ```text
-   CD apkg-1.1.0
+   CD apkg-1.1.1
    Execute Install
    ```
 
 4. Start PkgManager: double-click it in `SYS:Tools/PackageManager`.
 
 If the installation succeeded, the last line Install shows starts with
-`RESULT ok`, and the first line of `apkg --version` is `apkg 1.1.0`.
+`RESULT ok`, and the first line of `apkg --version` is `apkg 1.1.1`.
 
 Install puts `apkg` in `C:` and PkgManager in `SYS:Tools/PackageManager`. It
 sets up `SYS:Packages` for your applications, with AROS Packages as the
@@ -239,7 +239,7 @@ To go back to arospkg 0.8, run `Back-to-0.8` in `SYS:Tools/PackageManager`
 [Going back](docs/self-update.md#going-back).
 
 Differences between versions are in the
-[1.1.0 release notes](release/notes-1.1.0.md).
+[1.1.1 release notes](release/notes-1.1.1.md).
 
 ## For application authors
 
@@ -299,7 +299,7 @@ For the arospkg 0.8.x client and catalogue tools, see
 `tests/run-host-tests.sh`.
 
 Release notes live in `release/notes-<version>.md` (latest:
-[1.1.0](release/notes-1.1.0.md)) and on the
+[1.1.1](release/notes-1.1.1.md)) and on the
 [Releases page](https://github.com/tomaszstaniak/arospkg/releases).
 
 ## Licence

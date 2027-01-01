@@ -1,6 +1,6 @@
 # arospkg documentation
 
-Current stable release: **1.1.0**. Start with the guide for your task. Each guide names the versions it applies to.
+Current stable release: **1.1.1**. Start with the guide for your task. Each guide names the versions it applies to.
 
 | I want to | Guide |
 |---|---|
@@ -20,7 +20,7 @@ For AROS x86_64 ABIv1, AROS x86_64 ABIv11 and AROS Raspberry Pi AArch64 ABIv1.
 - [Coming from arospkg 0.8](../README.md#coming-from-arospkg-08): import your applications
 - [Update apkg and PkgManager](self-update.md)
 - [Control PkgManager from ARexx](arexx.md)
-- [Release notes of apkg 1.1.0](../release/notes-1.1.0.md); [all releases](https://github.com/tomaszstaniak/arospkg/releases)
+- [Release notes of apkg 1.1.1](../release/notes-1.1.1.md); [all releases](https://github.com/tomaszstaniak/arospkg/releases)
 - AROS Snapshots with apkg set up: [using a snapshot](https://github.com/tomaszstaniak/aros-snapshots/blob/main/docs/using-a-snapshot.md)
 
 ## Publishing an application
