@@ -68,6 +68,12 @@ class RunningProgram(unittest.TestCase):
                 with self.subTest(running=running):
                     lib.apkg_client_own_program(str(s.root).encode(), running.encode())
                     self.assertEqual(states(s.root), {'apkg': expected, 'client': 'install'})
+            # The program knows its version, not the revision of its package: a
+            # later revision of the same version is not taken for a newer one.
+            s.offer(s.main, 'apkg', '1.1.1', b'rebuilt', revision=4)
+            self.assertEqual(cli('source-refresh', s.root).returncode, 0)
+            lib.apkg_client_own_program(str(s.root).encode(), b'1.1.1')
+            self.assertEqual(states(s.root)['apkg'], 'included')
             # Another drawer than the program's own is prepared for somebody else.
             lib.apkg_client_own_program(str(Path(d) / 'other').encode(), b'1.1.1')
             self.assertEqual(states(s.root)['apkg'], 'install')
@@ -76,6 +82,9 @@ class RunningProgram(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             lib.apkg_client_own_program(str(s.root).encode(), b'1.1.1')
             self.assertEqual(states(s.root)['apkg'], 'current')
+            s.offer(s.main, 'apkg', '1.1.1', b'rebuilt again', revision=5)
+            self.assertEqual(cli('source-refresh', s.root).returncode, 0)
+            self.assertEqual(states(s.root)['apkg'], 'upgrade')
             s.offer(s.main, 'apkg', '1.1.2', b'three')
             self.assertEqual(cli('source-refresh', s.root).returncode, 0)
             self.assertEqual(states(s.root)['apkg'], 'upgrade')
